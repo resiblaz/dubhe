@@ -21,6 +21,28 @@
                          Color="#3DDC97" />
         <SolidColorBrush x:Key="WorkspaceStatusIdleBrush"
                          Color="#5C6473" />
+        <SolidColorBrush x:Key="WorkspaceAgentThinkingBrush"
+                         Color="#7AA2F7" />
+        <SolidColorBrush x:Key="WorkspaceAgentThinkingBgBrush"
+                         Color="#227AA2F7" />
+        <SolidColorBrush x:Key="WorkspaceAgentThinkingBorderBrush"
+                         Color="#447AA2F7" />
+        <SolidColorBrush x:Key="WorkspaceAgentApprovalBrush"
+                         Color="#F59E0B" />
+        <SolidColorBrush x:Key="WorkspaceAgentApprovalBgBrush"
+                         Color="#26F59E0B" />
+        <SolidColorBrush x:Key="WorkspaceAgentApprovalBorderBrush"
+                         Color="#66F59E0B" />
+        <SolidColorBrush x:Key="WorkspaceAgentApprovalRowTintBrush"
+                         Color="#1AF59E0B" />
+        <SolidColorBrush x:Key="WorkspaceAgentCompletedBrush"
+                         Color="#3DDC97" />
+        <SolidColorBrush x:Key="WorkspaceAgentCompletedBgBrush"
+                         Color="#223DDC97" />
+        <SolidColorBrush x:Key="WorkspaceAgentCompletedBorderBrush"
+                         Color="#553DDC97" />
+        <SolidColorBrush x:Key="WorkspaceAgentCompletedRowTintBrush"
+                         Color="#163DDC97" />
         <SolidColorBrush x:Key="WorkspacePortBadgeBgBrush"
                          Color="#1C3DDC97" />
         <SolidColorBrush x:Key="WorkspacePortBadgeBorderBrush"
@@ -97,21 +119,84 @@
             <Setter Property="Foreground" Value="{ThemeResource WorkspaceChromeTextSecondaryBrush}" />
         </Style>
 
+        <SolidColorBrush x:Key="WorkspaceFloatingSurfaceBrush"
+                         Color="#F2141720" />
+        <SolidColorBrush x:Key="WorkspaceFloatingBorderBrush"
+                         Color="#21FFFFFF" />
+        <SolidColorBrush x:Key="WorkspaceFloatingDrawerBorderBrush"
+                         Color="#38FFFFFF" />
+        <SolidColorBrush x:Key="WorkspaceCardIdleBgBrush"
+                         Color="#08FFFFFF" />
+        <SolidColorBrush x:Key="WorkspaceCardSelectedBgBrush"
+                         Color="#220A84FF" />
+        <SolidColorBrush x:Key="WorkspaceCardSelectedBorderBrush"
+                         Color="#6B0A84FF" />
+        <SolidColorBrush x:Key="WorkspaceCardAttentionBgBrush"
+                         Color="#18F5A623" />
+        <SolidColorBrush x:Key="WorkspaceCardAttentionBorderBrush"
+                         Color="#40F5A623" />
+        <SolidColorBrush x:Key="WorkspaceOrdinalActiveBgBrush"
+                         Color="#FF0A84FF" />
+        <SolidColorBrush x:Key="WorkspaceOrdinalInactiveBgBrush"
+                         Color="#1CFFFFFF" />
+        <SolidColorBrush x:Key="WorkspaceOrdinalInactiveFgBrush"
+                         Color="#FF9AA3B5" />
+        <SolidColorBrush x:Key="WorkspacePillNeedsYouBgBrush"
+                         Color="#2DF5A623" />
+        <SolidColorBrush x:Key="WorkspacePillNeedsYouDotBrush"
+                         Color="#FFF5A623" />
+        <SolidColorBrush x:Key="WorkspacePillNeedsYouFgBrush"
+                         Color="#FFFBBF24" />
+        <SolidColorBrush x:Key="WorkspacePillRunningBgBrush"
+                         Color="#330A84FF" />
+        <SolidColorBrush x:Key="WorkspacePillRunningDotBrush"
+                         Color="#FF1496FF" />
+        <SolidColorBrush x:Key="WorkspacePillRunningFgBrush"
+                         Color="#FF66B3FF" />
+        <SolidColorBrush x:Key="WorkspacePillDoneBgBrush"
+                         Color="#2634D399" />
+        <SolidColorBrush x:Key="WorkspacePillDoneDotBrush"
+                         Color="#FF34D399" />
+        <SolidColorBrush x:Key="WorkspacePillDoneFgBrush"
+                         Color="#FF6EE7B7" />
+        <SolidColorBrush x:Key="WorkspaceAgentCountFgBrush"
+                         Color="#FFC2CAD8" />
+        <SolidColorBrush x:Key="WorkspaceAgentSepBrush"
+                         Color="#40FFFFFF" />
+        <SolidColorBrush x:Key="WorkspaceTerminalIconBgBrush"
+                         Color="#FF9AA3B5" />
+        <SolidColorBrush x:Key="WorkspaceTerminalIconCutoutBrush"
+                         Color="#FF141720" />
+        <SolidColorBrush x:Key="WorkspaceFloatingModeActiveBgBrush"
+                         Color="#2B0A84FF" />
+        <SolidColorBrush x:Key="WorkspaceFloatingModeActiveFgBrush"
+                         Color="#FF66B3FF" />
+        <SolidColorBrush x:Key="WorkspaceCreateButtonBgBrush"
+                         Color="#290A84FF" />
+        <SolidColorBrush x:Key="WorkspaceCreateButtonFgBrush"
+                         Color="#FF66B3FF" />
+        <LinearGradientBrush x:Key="WorkspaceAgyRainbowBrush"
+                             StartPoint="0,1"
+                             EndPoint="1,0">
+            <GradientStop Offset="0.0" Color="#FFEF4444" />
+            <GradientStop Offset="0.34" Color="#FFF59E0B" />
+            <GradientStop Offset="0.66" Color="#FF22C55E" />
+            <GradientStop Offset="1.0" Color="#FF3B82F6" />
+        </LinearGradientBrush>
+
         <Style x:Key="ExpandedWorkspaceItemContainerStyle"
                TargetType="ListViewItem">
-            <Setter Property="MinHeight" Value="24" />
-            <Setter Property="Margin" Value="6,1.5" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="Margin" Value="8,3" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="12" />
         </Style>
 
-        <!-- Level 0: Workspace Group Row -->
+        <!-- Flat 3-Row Workspace Summary Card (NO nested tree chevron, NO pin icon) -->
         <DataTemplate x:Key="WorkspaceRowTemplate"
                       x:DataType="local:WorkspaceSidebarRow">
-            <Grid MinHeight="40"
-                  Padding="3,5,6,5"
-                  AllowDrop="True"
+            <Grid AllowDrop="True"
                   AutomationProperties.HelpText="{x:Bind StatusText, Mode=OneWay}"
                   AutomationProperties.Name="{x:Bind AutomationName, Mode=OneWay}"
                   Background="Transparent"
@@ -120,155 +205,319 @@
                   PointerEntered="_WorkspaceItem_PointerEntered"
                   PointerExited="_WorkspaceItem_PointerExited"
                   Tag="{Binding}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="4" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <Border Grid.Column="1"
-                        Grid.ColumnSpan="3"
-                        Margin="2,0"
-                        Background="{ThemeResource AttentionPaneBorderColor}"
-                        CornerRadius="8"
+                <!-- Card Surface Base -->
+                <Border Background="{StaticResource WorkspaceCardIdleBgBrush}"
+                        CornerRadius="12"
+                        IsHitTestVisible="False" />
+                <!-- Attention tint when waiting for user -->
+                <Border Background="{StaticResource WorkspaceCardAttentionBgBrush}"
+                        BorderBrush="{StaticResource WorkspaceCardAttentionBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
                         IsHitTestVisible="False"
-                        Opacity="0.1"
-                        Visibility="{x:Bind mtu:Converters.BooleanToVisibility(ShowCollapsedUnread), Mode=OneWay}" />
-                <Border Width="2.5"
-                        Height="22"
-                        Margin="1,0,0,0"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center"
-                        Background="{StaticResource WorkspaceSelectionIndicatorBrush}"
-                        CornerRadius="1.5"
+                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(NeedsYouBadgeText), Mode=OneWay}" />
+                <!-- Active selected highlight -->
+                <Border Background="{StaticResource WorkspaceCardSelectedBgBrush}"
+                        BorderBrush="{StaticResource WorkspaceCardSelectedBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
                         IsHitTestVisible="False"
                         Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsSelected), Mode=OneWay}" />
 
-                <Button Grid.Column="1"
-                        Width="20"
-                        Height="22"
-                        MinWidth="20"
-                        Margin="2,0,0,0"
-                        Padding="0"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Click="_Chevron_Click"
-                        Content="{x:Bind ChevronGlyph, Mode=OneWay}"
-                        CornerRadius="4"
-                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                        FontSize="9"
-                        Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
-                        IsTabStop="False"
-                        Tag="{Binding}" />
-
-                <StackPanel Grid.Column="2"
-                            Margin="4,0,4,0"
-                            VerticalAlignment="Center"
-                            Spacing="2">
-                    <Grid>
+                <StackPanel Padding="11,10,11,10"
+                            Spacing="7">
+                    <!-- Row 1: Workspace Name + Hover Close X (NO left number badge, NO pin) -->
+                    <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock FontSize="13"
+
+                        <TextBlock Grid.Column="0"
+                                   VerticalAlignment="Center"
+                                   FontSize="14"
                                    FontWeight="SemiBold"
+                                   Foreground="#FFF2F4F8"
                                    Text="{x:Bind Title, Mode=OneWay}"
                                    TextTrimming="CharacterEllipsis"
                                    ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
-                        <Border Grid.Column="1"
-                                MaxWidth="54"
-                                Margin="4,0,0,0"
-                                Padding="4,0"
-                                VerticalAlignment="Center"
-                                Background="{ThemeResource WorkspaceChromeStatusFillBrush}"
-                                CornerRadius="4"
-                                ToolTipService.ToolTip="{x:Bind StatusText, Mode=OneWay}"
-                                Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(StatusText), Mode=OneWay}">
-                            <TextBlock FontSize="9"
-                                       Opacity="0.82"
-                                       Text="{x:Bind StatusText, Mode=OneWay}"
-                                       TextTrimming="CharacterEllipsis" />
-                        </Border>
-                        <Button Grid.Column="2"
-                                Width="18"
-                                Height="18"
-                                MinWidth="18"
-                                Margin="4,0,0,0"
-                                Padding="0"
-                                VerticalAlignment="Center"
-                                AutomationProperties.Name="{x:Bind PinAutomationName, Mode=OneWay}"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="_Pin_Click"
-                                CornerRadius="4"
-                                IsTabStop="False"
-                                Opacity="0.88"
-                                Tag="{Binding}"
-                                ToolTipService.ToolTip="{x:Bind PinActionText, Mode=OneWay}"
-                                Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsPinned), Mode=OneWay}">
-                            <Viewbox Width="11"
-                                     Height="11"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Center">
-                                <Canvas Width="16"
-                                        Height="16">
-                                    <Path Data="M 10.3,3.1 L 7.3,6.1 L 4.5,6.8 L 9.2,11.5 L 9.9,8.7 L 12.9,5.7 Z"
-                                          Fill="{StaticResource WorkspacePinFillBrush}" />
-                                    <Path Data="M 9.5,2.3 L 13.7,6.5 M 10.3,3.1 L 7.3,6.1 L 4.5,6.8 L 9.2,11.5 L 9.9,8.7 L 12.9,5.7 M 6.85,9.15 L 2.4,13.6"
-                                          Stroke="{StaticResource WorkspacePinAccentBrush}"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          StrokeStartLineCap="Round"
-                                          StrokeThickness="1.45" />
-                                </Canvas>
-                            </Viewbox>
-                        </Button>
+
+                        <Grid Grid.Column="1"
+                              VerticalAlignment="Center">
+                            <Border MinWidth="20"
+                                    Height="19"
+                                    Padding="5,0"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource WorkspaceShortcutBadgeBgBrush}"
+                                    BorderBrush="{StaticResource WorkspaceShortcutBadgeBorderBrush}"
+                                    BorderThickness="1"
+                                    Canvas.ZIndex="10"
+                                    CornerRadius="9.5"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(SwitchShortcutHintText), Mode=OneWay}">
+                                <TextBlock HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="{ThemeResource WorkspaceChromeSelectedForegroundBrush}"
+                                           Text="{x:Bind SwitchShortcutHintText, Mode=OneWay}" />
+                            </Border>
+                            <StackPanel x:Name="WorkspaceRowHoverActions"
+                                        Orientation="Horizontal"
+                                        Spacing="2"
+                                        Visibility="Collapsed">
+                                <Button x:Name="WorkspaceItemCloseButton"
+                                        x:Uid="WorkspaceSidebarCloseButton"
+                                        Width="22"
+                                        Height="22"
+                                        Padding="0"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="_Close_Click"
+                                        Content="&#xE711;"
+                                        CornerRadius="6"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                        FontSize="9.5"
+                                        Foreground="#FF9AA3B5"
+                                        IsTabStop="False"
+                                        PointerExited="_WorkspaceItemCloseButton_PointerExited"
+                                        Tag="{Binding}" />
+                            </StackPanel>
+                        </Grid>
                     </Grid>
-                    <Grid>
+
+                    <!-- Row 2: Terminal Count + Status Pills -->
+                    <Grid ColumnSpacing="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="#FF9AA3B5"
+                                   Text="{x:Bind TerminalCountText, Mode=OneWay}"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal">
+                            <Border Height="21"
+                                    Margin="5,0,0,0"
+                                    Padding="8,0"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource WorkspacePillNeedsYouBgBrush}"
+                                    CornerRadius="10.5"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(NeedsYouBadgeText), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="5">
+                                    <Ellipse Width="6"
+                                             Height="6"
+                                             VerticalAlignment="Center"
+                                             Fill="{StaticResource WorkspacePillNeedsYouDotBrush}" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource WorkspacePillNeedsYouFgBrush}"
+                                               Text="{x:Bind NeedsYouBadgeText, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Height="21"
+                                    Margin="5,0,0,0"
+                                    Padding="8,0"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource WorkspacePillRunningBgBrush}"
+                                    CornerRadius="10.5"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(RunningBadgeText), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="5">
+                                    <Ellipse Width="6"
+                                             Height="6"
+                                             VerticalAlignment="Center"
+                                             Fill="{StaticResource WorkspacePillRunningDotBrush}"
+                                             Loaded="_ThinkingIndicator_Loaded"
+                                             Unloaded="_ThinkingIndicator_Unloaded" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource WorkspacePillRunningFgBrush}"
+                                               Text="{x:Bind RunningBadgeText, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Height="21"
+                                    Margin="5,0,0,0"
+                                    Padding="8,0"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource WorkspacePillDoneBgBrush}"
+                                    CornerRadius="10.5"
+                                    IsHitTestVisible="False"
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(CompletedBadgeText), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="5">
+                                    <Ellipse Width="6"
+                                             Height="6"
+                                             VerticalAlignment="Center"
+                                             Fill="{StaticResource WorkspacePillDoneDotBrush}" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource WorkspacePillDoneFgBrush}"
+                                               Text="{x:Bind CompletedBadgeText, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Row 3: Agent & Terminal Icon-Count Breakdown + Port/Branch -->
+                    <Grid ColumnSpacing="6"
+                          Visibility="{x:Bind mtu:Converters.BooleanToVisibility(HasAgentStrip), Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock VerticalAlignment="Center"
-                                   FontFamily="Consolas"
-                                   FontSize="10.5"
-                                   Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
-                                   Text="{x:Bind DirectoryDisplay, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind WorkingDirectory, Mode=OneWay}"
-                                   Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(DirectoryDisplay), Mode=OneWay}" />
-                        <TextBlock Grid.Column="1"
-                                   MaxWidth="66"
-                                   Margin="6,0,0,0"
-                                   VerticalAlignment="Center"
-                                   FontFamily="Consolas"
-                                   FontSize="10.5"
-                                   Foreground="{ThemeResource WorkspaceChromeTextSecondaryBrush}"
-                                   Opacity="0.82"
-                                   Text="{x:Bind GitBranch, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind GitRepositoryRoot, Mode=OneWay}"
-                                   Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(GitBranch), Mode=OneWay}" />
-                        <Border Grid.Column="2"
-                                Margin="6,0,0,0"
-                                Padding="6,1"
-                                VerticalAlignment="Center"
-                                Background="{StaticResource WorkspacePortBadgeBgBrush}"
-                                BorderBrush="{StaticResource WorkspacePortBadgeBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="9"
-                                ToolTipService.ToolTip="{x:Bind ListeningPortsTooltip, Mode=OneWay}"
-                                Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(ListeningPortsDisplay), Mode=OneWay}">
-                            <StackPanel Orientation="Horizontal"
-                                        Spacing="4">
-                                <Ellipse Width="4.5"
-                                         Height="4.5"
-                                         VerticalAlignment="Center"
-                                         Fill="{StaticResource WorkspaceStatusRunningBrush}" />
-                                <TextBlock MaxWidth="48"
+
+                        <StackPanel Grid.Column="0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal">
+                            <StackPanel Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        ToolTipService.ToolTip="Antigravity (AGY)"
+                                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(AgyCountText), Mode=OneWay}">
+                                <Viewbox Width="14"
+                                         Height="14"
+                                         VerticalAlignment="Center">
+                                    <Path Width="24"
+                                          Height="24"
+                                          Data="M12 2 L21 20 H16.8 L12 10.2 L7.2 20 H3 L12 2 Z M12 13.8 L14.4 18.8 H9.6 Z"
+                                          Fill="{StaticResource WorkspaceAgyRainbowBrush}"
+                                          Stretch="Uniform" />
+                                </Viewbox>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource WorkspaceAgentCountFgBrush}"
+                                           Text="{x:Bind AgyCountText, Mode=OneWay}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        ToolTipService.ToolTip="Claude Code"
+                                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(ClaudeCountText), Mode=OneWay}">
+                                <Viewbox Width="15"
+                                         Height="12"
+                                         VerticalAlignment="Center">
+                                    <Canvas Width="11"
+                                            Height="8">
+                                        <Path Data="M 1,0 H 10 V 2 H 11 V 4 H 10 V 8 H 9 V 6 H 8 V 8 H 7 V 6 H 4 V 8 H 3 V 6 H 2 V 8 H 1 V 4 H 0 V 2 H 1 Z"
+                                              Fill="{StaticResource WorkspaceIconClaudeBrush}" />
+                                        <Rectangle Canvas.Left="2"
+                                                   Canvas.Top="2"
+                                                   Width="1.3"
+                                                   Height="1.5"
+                                                   Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                                        <Rectangle Canvas.Left="7.7"
+                                                   Canvas.Top="2"
+                                                   Width="1.3"
+                                                   Height="1.5"
+                                                   Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource WorkspaceAgentCountFgBrush}"
+                                           Text="{x:Bind ClaudeCountText, Mode=OneWay}" />
+                            </StackPanel>
+
+                            <StackPanel Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        ToolTipService.ToolTip="Codex"
+                                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(CodexCountText), Mode=OneWay}">
+                                <Viewbox Width="14"
+                                         Height="14"
+                                         VerticalAlignment="Center">
+                                    <Path Width="24"
+                                          Height="24"
+                                          Data="M 22.2819,9.8211 a 5.9847,5.9847 0 0 0 -0.5157,-4.9108 a 6.0462,6.0462 0 0 0 -6.5098,-2.9 a 6.0651,6.0651 0 0 0 -10.2757,2.1715 a 5.9847,5.9847 0 0 0 -3.9977,2.9 a 6.0462,6.0462 0 0 0 0.7427,7.0966 a 5.98,5.98 0 0 0 0.511,4.9107 a 6.051,6.051 0 0 0 6.5146,2.9001 a 5.9847,5.9847 0 0 0 4.5086,2.0108 a 6.0557,6.0557 0 0 0 5.7718,-4.2058 a 5.9894,5.9894 0 0 0 3.9977,-2.9001 a 6.0557,6.0557 0 0 0 -0.7475,-7.0729 z m -9.022,12.6081 a 4.4755,4.4755 0 0 1 -2.8764,-1.0408 l 0.1419,-0.0804 l 4.7783,-2.7582 a 0.7948,0.7948 0 0 0 0.3927,-0.6813 v -6.7369 l 2.02,1.1686 a 0.071,0.071 0 0 1 0.038,0.052 v 5.5826 a 4.504,4.504 0 0 1 -4.4945,4.4944 z m -9.6607,-4.1254 a 4.4708,4.4708 0 0 1 -0.5346,-3.0137 l 0.142,0.0852 l 4.783,2.7582 a 0.7712,0.7712 0 0 0 0.7806,0 l 5.8428,-3.3685 v 2.3324 a 0.0804,0.0804 0 0 1 -0.0332,0.0615 L 9.74,19.9502 a 4.4992,4.4992 0 0 1 -6.1408,-1.6464 z M 2.3408,7.8956 a 4.485,4.485 0 0 1 2.3655,-1.9728 V 11.6 a 0.7664,0.7664 0 0 0 0.3879,0.6765 l 5.8144,3.3543 l -2.0201,1.1685 a 0.0757,0.0757 0 0 1 -0.071,0 l -4.8303,-2.7865 A 4.504,4.504 0 0 1 2.3408,7.872 z m 16.5963,3.8558 L 13.1038,8.364 L 15.1192,7.2 a 0.0757,0.0757 0 0 1 0.071,0 l 4.8303,2.7913 a 4.4944,4.4944 0 0 1 -0.6765,8.1042 v -5.6772 a 0.79,0.79 0 0 0 -0.407,-0.667 z m 2.0107,-3.0231 l -0.142,-0.0852 l -4.7735,-2.7818 a 0.7759,0.7759 0 0 0 -0.7854,0 L 9.409,9.2297 V 6.8974 a 0.0662,0.0662 0 0 1 0.0284,-0.0615 l 4.8303,-2.7866 a 4.4992,4.4992 0 0 1 6.6802,4.66 z M 8.3065,12.863 l -2.02,-1.1638 a 0.0804,0.0804 0 0 1 -0.038,-0.0567 V 6.0742 a 4.4992,4.4992 0 0 1 7.3757,-3.4537 l -0.142,0.0805 L 8.704,5.459 a 0.7948,0.7948 0 0 0 -0.3927,0.6813 z m 1.0976,-2.3654 l 2.602,-1.4998 l 2.6069,1.4998 v 2.9994 l -2.5974,1.4997 l -2.6067,-1.4997 Z"
+                                          Fill="{StaticResource WorkspaceIconCodexBrush}"
+                                          Stretch="Uniform" />
+                                </Viewbox>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource WorkspaceAgentCountFgBrush}"
+                                           Text="{x:Bind CodexCountText, Mode=OneWay}" />
+                            </StackPanel>
+
+                            <Ellipse Width="3"
+                                     Height="3"
+                                     Margin="0,0,10,0"
+                                     VerticalAlignment="Center"
+                                     Fill="{StaticResource WorkspaceAgentSepBrush}"
+                                     Visibility="{x:Bind mtu:Converters.BooleanToVisibility(ShowAgentStripSeparator), Mode=OneWay}" />
+
+                            <StackPanel Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(PlainTerminalCountText), Mode=OneWay}">
+                                <Viewbox Width="15"
+                                         Height="12"
+                                         VerticalAlignment="Center">
+                                    <Canvas Width="16"
+                                            Height="12">
+                                        <Rectangle Width="16"
+                                                   Height="12"
+                                                   Fill="{StaticResource WorkspaceTerminalIconBgBrush}"
+                                                   RadiusX="2.5"
+                                                   RadiusY="2.5" />
+                                        <Path Data="M 4,3.5 L 6.8,6 L 4,8.5 M 8.2,8.5 H 11.8"
+                                              Stroke="{StaticResource WorkspaceTerminalIconCutoutBrush}"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round"
+                                              StrokeThickness="1.7" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource WorkspaceAgentCountFgBrush}"
+                                           Text="{x:Bind PlainTerminalCountText, Mode=OneWay}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal"
+                                    Spacing="4">
+                            <Border Padding="6,1"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource WorkspacePortBadgeBgBrush}"
+                                    BorderBrush="{StaticResource WorkspacePortBadgeBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    ToolTipService.ToolTip="{x:Bind ListeningPortsTooltip, Mode=OneWay}"
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(ListeningPortsDisplay), Mode=OneWay}">
+                                <TextBlock MaxWidth="54"
                                            VerticalAlignment="Center"
                                            FontFamily="Consolas"
                                            FontSize="9.5"
@@ -276,117 +525,19 @@
                                            Foreground="{StaticResource WorkspacePortBadgeForegroundBrush}"
                                            Text="{x:Bind ListeningPortsDisplay, Mode=OneWay}"
                                            TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                </StackPanel>
-
-                <Grid Grid.Column="3"
-                      VerticalAlignment="Center">
-                    <StackPanel x:Name="WorkspaceRowCountBadge"
-                                Margin="0,0,2,0"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal"
-                                Spacing="4">
-                        <Button Height="20"
-                                MinWidth="20"
-                                Padding="0"
-                                AutomationProperties.Name="{x:Bind NotificationAutomationName, Mode=OneWay}"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="_Notification_Click"
-                                CornerRadius="10"
-                                IsTabStop="False"
-                                Tag="{Binding}"
-                                ToolTipService.ToolTip="{x:Bind LatestNotification, Mode=OneWay}"
-                                Visibility="{x:Bind mtu:Converters.BooleanToVisibility(ShowCollapsedUnread), Mode=OneWay}">
-                            <Border Height="18"
-                                    MinWidth="18"
-                                    Padding="5,0"
-                                    Background="{ThemeResource AttentionPaneBorderColor}"
-                                    CornerRadius="9">
-                                <TextBlock HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           FontSize="10"
-                                           FontWeight="SemiBold"
-                                           Foreground="{ThemeResource AttentionPaneForegroundBrush}"
-                                           Text="{x:Bind UnreadBadgeText, Mode=OneWay}" />
                             </Border>
-                        </Button>
-                        <Border Height="18"
-                                MinWidth="18"
-                                Padding="5,0"
-                                VerticalAlignment="Center"
-                                Background="{ThemeResource WorkspaceChromeStatusFillBrush}"
-                                CornerRadius="9"
-                                IsHitTestVisible="False"
-                                Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(SurfaceCountText), Mode=OneWay}">
-                            <TextBlock HorizontalAlignment="Center"
+                            <TextBlock MaxWidth="68"
                                        VerticalAlignment="Center"
                                        FontFamily="Consolas"
                                        FontSize="10"
-                                       Opacity="0.76"
-                                       Text="{x:Bind SurfaceCountText, Mode=OneWay}" />
-                        </Border>
-                    </StackPanel>
-                    <Border MinWidth="22"
-                            Height="20"
-                            Margin="0,0,2,0"
-                            Padding="5,0"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Background="{StaticResource WorkspaceShortcutBadgeBgBrush}"
-                            BorderBrush="{StaticResource WorkspaceShortcutBadgeBorderBrush}"
-                            BorderThickness="1"
-                            Canvas.ZIndex="10"
-                            CornerRadius="10"
-                            IsHitTestVisible="False"
-                            Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(SwitchShortcutHintText), Mode=OneWay}">
-                        <TextBlock HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   FontFamily="Consolas"
-                                   FontSize="10.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{ThemeResource WorkspaceChromeSelectedForegroundBrush}"
-                                   Text="{x:Bind SwitchShortcutHintText, Mode=OneWay}" />
-                    </Border>
-                    <StackPanel x:Name="WorkspaceRowHoverActions"
-                                Orientation="Horizontal"
-                                Spacing="1"
-                                Visibility="Collapsed">
-                        <Button x:Name="WorkspaceItemAddSurfaceButton"
-                                x:Uid="WorkspaceSidebarAddSurfaceButton"
-                                Width="22"
-                                Height="22"
-                                Padding="0"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="_AddSurface_Click"
-                                Content="&#xE710;"
-                                CornerRadius="4"
-                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                FontSize="10"
-                                IsTabStop="False"
-                                PointerExited="_WorkspaceItemCloseButton_PointerExited"
-                                Tag="{Binding}" />
-                        <Button x:Name="WorkspaceItemCloseButton"
-                                x:Uid="WorkspaceSidebarCloseButton"
-                                Width="22"
-                                Height="22"
-                                Padding="0"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="_Close_Click"
-                                Content="&#xE711;"
-                                CornerRadius="4"
-                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                FontSize="9"
-                                IsTabStop="False"
-                                PointerExited="_WorkspaceItemCloseButton_PointerExited"
-                                Tag="{Binding}" />
-                    </StackPanel>
-                </Grid>
+                                       Foreground="#FF687285"
+                                       Text="{x:Bind GitBranch, Mode=OneWay}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind GitRepositoryRoot, Mode=OneWay}"
+                                       Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(GitBranch), Mode=OneWay}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
 
                 <Grid.ContextFlyout>
                     <MenuFlyout>
@@ -430,9 +581,6 @@
                         <MenuFlyoutItem x:Uid="WorkspaceSidebarSaveSnapshotMenuItem"
                                         Click="_SaveSnapshot_Click"
                                         Tag="{Binding}" />
-                        <MenuFlyoutItem Click="_Pin_Click"
-                                        Tag="{Binding}"
-                                        Text="{x:Bind PinActionText, Mode=OneWay}" />
                         <MenuFlyoutItem x:Uid="WorkspaceSidebarRenameMenuItem"
                                         Click="_Rename_Click"
                                         Tag="{Binding}" />
@@ -468,6 +616,20 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
+                <Border Grid.Column="1"
+                        Grid.ColumnSpan="3"
+                        Margin="0,0,2,0"
+                        Background="{StaticResource WorkspaceAgentApprovalRowTintBrush}"
+                        CornerRadius="5"
+                        IsHitTestVisible="False"
+                        Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsWaitingApproval), Mode=OneWay}" />
+                <Border Grid.Column="1"
+                        Grid.ColumnSpan="3"
+                        Margin="0,0,2,0"
+                        Background="{StaticResource WorkspaceAgentCompletedRowTintBrush}"
+                        CornerRadius="5"
+                        IsHitTestVisible="False"
+                        Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsCompleted), Mode=OneWay}" />
                 <Border Grid.Column="1"
                         Grid.ColumnSpan="3"
                         Margin="0,0,2,0"
@@ -556,7 +718,33 @@
                               Fill="{StaticResource WorkspaceIconAgyBrush}"
                               Stretch="Uniform" />
                     </Viewbox>
-                    <!-- Live status overlay dot (only for attention/running) -->
+                    <!-- Live status overlay dot (agent phase / attention / running) -->
+                    <Ellipse Width="6.5"
+                             Height="6.5"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Bottom"
+                             Fill="{StaticResource WorkspaceAgentApprovalBrush}"
+                             Stroke="{ThemeResource WorkspaceChromeSurfaceBrush}"
+                             StrokeThickness="1.2"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsWaitingApproval), Mode=OneWay}" />
+                    <Ellipse Width="6.5"
+                             Height="6.5"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Bottom"
+                             Fill="{StaticResource WorkspaceAgentCompletedBrush}"
+                             Stroke="{ThemeResource WorkspaceChromeSurfaceBrush}"
+                             StrokeThickness="1.2"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsCompleted), Mode=OneWay}" />
+                    <Ellipse Width="6.5"
+                             Height="6.5"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Bottom"
+                             Fill="{StaticResource WorkspaceAgentThinkingBrush}"
+                             Loaded="_ThinkingIndicator_Loaded"
+                             Stroke="{ThemeResource WorkspaceChromeSurfaceBrush}"
+                             StrokeThickness="1.2"
+                             Unloaded="_ThinkingIndicator_Unloaded"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsThinking), Mode=OneWay}" />
                     <Ellipse Width="6.5"
                              Height="6.5"
                              HorizontalAlignment="Right"
@@ -625,7 +813,52 @@
                 <StackPanel Grid.Column="3"
                             VerticalAlignment="Center"
                             Orientation="Horizontal"
-                            Spacing="2">
+                            Spacing="3">
+                    <Border Height="17"
+                            Padding="5,0"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource WorkspaceAgentApprovalBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentApprovalBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsWaitingApproval), Mode=OneWay}">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="9.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WorkspaceAgentApprovalBrush}"
+                                   Text="{x:Bind AgentPhaseBadgeText, Mode=OneWay}" />
+                    </Border>
+                    <Border Height="17"
+                            Padding="5,0"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource WorkspaceAgentCompletedBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentCompletedBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsCompleted), Mode=OneWay}">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="9.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WorkspaceAgentCompletedBrush}"
+                                   Text="{x:Bind AgentPhaseBadgeText, Mode=OneWay}" />
+                    </Border>
+                    <Border Height="17"
+                            Padding="5,0"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentThinkingBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsThinking), Mode=OneWay}">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="9.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WorkspaceAgentThinkingBrush}"
+                                   Text="{x:Bind AgentPhaseBadgeText, Mode=OneWay}" />
+                    </Border>
                     <Border Height="17"
                             MinWidth="17"
                             Padding="4,0"
@@ -709,6 +942,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <Border Width="1"
@@ -786,6 +1020,26 @@
                              Height="4.5"
                              HorizontalAlignment="Right"
                              VerticalAlignment="Bottom"
+                             Fill="{StaticResource WorkspaceAgentApprovalBrush}"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsWaitingApproval), Mode=OneWay}" />
+                    <Ellipse Width="4.5"
+                             Height="4.5"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Bottom"
+                             Fill="{StaticResource WorkspaceAgentCompletedBrush}"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsCompleted), Mode=OneWay}" />
+                    <Ellipse Width="4.5"
+                             Height="4.5"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Bottom"
+                             Fill="{StaticResource WorkspaceAgentThinkingBrush}"
+                             Loaded="_ThinkingIndicator_Loaded"
+                             Unloaded="_ThinkingIndicator_Unloaded"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsThinking), Mode=OneWay}" />
+                    <Ellipse Width="4.5"
+                             Height="4.5"
+                             HorizontalAlignment="Right"
+                             VerticalAlignment="Bottom"
                              Fill="{ThemeResource AttentionPaneBorderColor}"
                              Visibility="{x:Bind mtu:Converters.BooleanToVisibility(HasAttention), Mode=OneWay}" />
                     <Ellipse Width="4.5"
@@ -803,6 +1057,57 @@
                            Text="{x:Bind Title, Mode=OneWay}"
                            TextTrimming="CharacterEllipsis"
                            ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+
+                <StackPanel Grid.Column="4"
+                            Margin="4,0,0,0"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal">
+                    <Border Height="15"
+                            Padding="4,0"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource WorkspaceAgentApprovalBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentApprovalBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsWaitingApproval), Mode=OneWay}">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="8.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WorkspaceAgentApprovalBrush}"
+                                   Text="{x:Bind AgentPhaseBadgeText, Mode=OneWay}" />
+                    </Border>
+                    <Border Height="15"
+                            Padding="4,0"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource WorkspaceAgentCompletedBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentCompletedBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsCompleted), Mode=OneWay}">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="8.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WorkspaceAgentCompletedBrush}"
+                                   Text="{x:Bind AgentPhaseBadgeText, Mode=OneWay}" />
+                    </Border>
+                    <Border Height="15"
+                            Padding="4,0"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentThinkingBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsThinking), Mode=OneWay}">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="8.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource WorkspaceAgentThinkingBrush}"
+                                   Text="{x:Bind AgentPhaseBadgeText, Mode=OneWay}" />
+                    </Border>
+                </StackPanel>
             </Grid>
         </DataTemplate>
 
@@ -812,7 +1117,8 @@
                                                    WorkspaceTemplate="{StaticResource WorkspaceRowTemplate}" />
     </ContentPresenter.Resources>
 
-    <Border Background="{ThemeResource WorkspaceChromeSurfaceBrush}"
+    <Border x:Name="SidebarFrame"
+            Background="{ThemeResource WorkspaceChromeSurfaceBrush}"
             BorderBrush="{ThemeResource WorkspaceChromeDividerBrush}"
             BorderThickness="0,0,1,0">
         <Grid x:Name="SidebarChrome">
@@ -826,11 +1132,12 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Linear-inspired Sidebar Header: Title + Actions + Search + Segmented Filters -->
+            <!-- Seamless Flush Sidebar Header -->
             <Border x:Name="SidebarHeader"
                     Grid.Row="0"
                     Grid.Column="0"
-                    Padding="10,10,8,10"
+                    Grid.ColumnSpan="2"
+                    Padding="12,10,10,10"
                     BorderBrush="{ThemeResource WorkspaceChromeDividerBrush}"
                     BorderThickness="0,0,0,1">
                 <StackPanel Spacing="8">
@@ -843,19 +1150,45 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="SidebarTitle"
-                                   x:Uid="WorkspaceSidebarTitle"
-                                   Grid.Column="0"
-                                   Margin="2,0,4,0"
-                                   VerticalAlignment="Center"
-                                   CharacterSpacing="55"
-                                   FontSize="10.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
-                                   TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Column="0"
+                                    Margin="2,0,4,0"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal"
+                                    Spacing="7">
+                            <TextBlock x:Name="SidebarTitle"
+                                       x:Uid="WorkspaceSidebarTitle"
+                                       VerticalAlignment="Center"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="#FFF2F4F8"
+                                       TextTrimming="CharacterEllipsis" />
+                            <Border x:Name="SidebarWorkspaceCountBadge"
+                                    Height="18"
+                                    MinWidth="18"
+                                    Padding="6,0"
+                                    VerticalAlignment="Center"
+                                    Background="#14FFFFFF"
+                                    CornerRadius="9">
+                                <TextBlock x:Name="SidebarWorkspaceCountText"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#FF9AA3B5"
+                                           Text="0" />
+                            </Border>
+                        </StackPanel>
+                        <Button x:Name="SidebarUsageButton"
+                                x:Uid="WorkspaceSidebarUsageButton"
+                                Grid.Column="1"
+                                Margin="0,0,2,0"
+                                Click="_SidebarUsage_Click"
+                                Content="&#xE9D2;"
+                                Style="{StaticResource SidebarHeaderIconButtonStyle}" />
                         <Button x:Name="RemoteBridgeButton"
                                 x:Uid="WorkspaceSidebarRemoteBridgeButton"
-                                Grid.Column="1"
+                                Grid.Column="2"
                                 Margin="0,0,2,0"
                                 Style="{StaticResource SidebarHeaderIconButtonStyle}">
                             <Grid Width="22"
@@ -1137,18 +1470,13 @@
                                 </Flyout>
                             </Button.Flyout>
                         </Button>
-                        <Button x:Name="CollapseAllButton"
-                                x:Uid="WorkspaceSidebarCollapseAllButton"
-                                Grid.Column="2"
-                                Margin="0,0,2,0"
-                                Click="_CollapseAll_Click"
-                                Content="&#xE73F;"
-                                Style="{StaticResource SidebarHeaderIconButtonStyle}" />
                         <Button x:Name="SidebarCreateWorkspaceButton"
                                 x:Uid="WorkspaceSidebarCreateWorkspaceButton"
                                 Grid.Column="3"
+                                Background="{StaticResource WorkspaceCreateButtonBgBrush}"
                                 Click="_CreateWorkspace_Click"
                                 Content="&#xE710;"
+                                Foreground="{StaticResource WorkspaceCreateButtonFgBrush}"
                                 Style="{StaticResource SidebarHeaderIconButtonStyle}" />
 
                         <!-- Retained for NotificationCenterFlyout hosting and narrow-window ToggleButton compatibility -->
@@ -1350,11 +1678,56 @@
                                     Style="{StaticResource SidebarFilterPillStyle}" />
                         </Grid>
                     </Border>
+
+                    <!-- Conditional Quick-Jump Attention Banner (collapsed when 0 alerts) -->
+                    <Button x:Name="NextAttentionBannerButton"
+                            Padding="8,5"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Background="{StaticResource WorkspaceAgentApprovalBgBrush}"
+                            BorderBrush="{StaticResource WorkspaceAgentApprovalBorderBrush}"
+                            BorderThickness="1"
+                            Click="_NextAttention_Click"
+                            CornerRadius="8"
+                            Visibility="Collapsed">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Ellipse x:Name="NextAttentionBannerDot"
+                                     Width="6.5"
+                                     Height="6.5"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center"
+                                     Fill="{StaticResource WorkspaceAgentApprovalBrush}" />
+                            <TextBlock x:Name="NextAttentionBannerText"
+                                       Grid.Column="1"
+                                       VerticalAlignment="Center"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource WorkspaceAgentApprovalBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <Border Grid.Column="2"
+                                    Margin="6,0,0,0"
+                                    Padding="4,1"
+                                    VerticalAlignment="Center"
+                                    Background="#26000000"
+                                    CornerRadius="4">
+                                <TextBlock FontFamily="Consolas"
+                                           FontSize="9"
+                                           Foreground="{ThemeResource WorkspaceChromeTextSecondaryBrush}"
+                                           Text="Ctrl+Shift+U" />
+                            </Border>
+                        </Grid>
+                    </Button>
                 </StackPanel>
             </Border>
 
             <Grid Grid.Row="1"
-                  Grid.Column="0">
+                  Grid.Column="0"
+                  Grid.ColumnSpan="2">
                 <ListView x:Name="WorkspaceList"
                           x:Uid="WorkspaceSidebarList"
                           AllowDrop="True"
@@ -1395,16 +1768,16 @@
                                                     ResourceKey="TextFillColorPrimaryBrush" />
                                 </ResourceDictionary>
                                 <ResourceDictionary x:Key="Dark">
-                                    <StaticResource x:Key="ListViewItemBackgroundPointerOver"
-                                                    ResourceKey="WorkspaceChromeButtonHoverBrush" />
-                                    <StaticResource x:Key="ListViewItemBackgroundPressed"
-                                                    ResourceKey="WorkspaceChromeButtonPressedBrush" />
-                                    <StaticResource x:Key="ListViewItemBackgroundSelected"
-                                                    ResourceKey="WorkspaceChromeSelectionBrush" />
-                                    <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver"
-                                                    ResourceKey="WorkspaceChromeSelectionHoverBrush" />
-                                    <StaticResource x:Key="ListViewItemBackgroundSelectedPressed"
-                                                    ResourceKey="WorkspaceChromeSelectionPressedBrush" />
+                                    <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver"
+                                                     Color="#0DFFFFFF" />
+                                    <SolidColorBrush x:Key="ListViewItemBackgroundPressed"
+                                                     Color="#14FFFFFF" />
+                                    <SolidColorBrush x:Key="ListViewItemBackgroundSelected"
+                                                     Color="Transparent" />
+                                    <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver"
+                                                     Color="#08FFFFFF" />
+                                    <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed"
+                                                     Color="#10FFFFFF" />
                                     <StaticResource x:Key="ListViewItemForegroundPointerOver"
                                                     ResourceKey="WorkspaceChromeTextPrimaryBrush" />
                                     <StaticResource x:Key="ListViewItemForegroundSelected"
@@ -1448,12 +1821,14 @@
             <Border x:Name="SidebarFooter"
                     Grid.Row="2"
                     Grid.Column="0"
-                    Padding="10,7,8,7"
+                    Grid.ColumnSpan="2"
+                    Padding="10,7,10,8"
                     BorderBrush="{ThemeResource WorkspaceChromeDividerBrush}"
                     BorderThickness="0,1,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="SidebarFooterRemoteButton"
@@ -1488,7 +1863,7 @@
                     </Button>
                     <Border x:Name="SidebarFooterTunnelBadge"
                             Grid.Column="1"
-                            Margin="6,0,0,0"
+                            Margin="4,0,0,0"
                             Padding="6,2"
                             VerticalAlignment="Center"
                             Background="{StaticResource WorkspaceFooterTunnelBgBrush}"
@@ -1501,6 +1876,39 @@
                                    Foreground="{StaticResource WorkspaceFooterTunnelFgBrush}"
                                    Text="Tunnel" />
                     </Border>
+                    <Button x:Name="SidebarFooterUsageButton"
+                            x:Uid="WorkspaceSidebarUsageButton"
+                            Grid.Column="2"
+                            Margin="4,0,0,0"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="_SidebarUsage_Click"
+                            CornerRadius="10"
+                            IsTabStop="False">
+                        <Border Padding="7,3"
+                                Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
+                                BorderBrush="{StaticResource WorkspaceAgentThinkingBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="4">
+                                <FontIcon VerticalAlignment="Center"
+                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                          FontSize="9.5"
+                                          Foreground="{StaticResource WorkspaceAgentThinkingBrush}"
+                                          Glyph="&#xE9D2;" />
+                                <TextBlock x:Name="SidebarFooterUsageText"
+                                           x:Uid="WorkspaceSidebarUsageFooterLabel"
+                                           VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource WorkspaceFooterTunnelFgBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Button>
                 </Grid>
             </Border>
 

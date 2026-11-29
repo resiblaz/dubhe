@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "WorkspaceSidebarTreeModel.h"
+
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.System.h>
 
@@ -29,6 +31,7 @@ namespace winrt::TerminalApp::implementation
         ProgressClear,
         TerminalSendInput,
         TerminalReadContent,
+        AgentState,
     };
 
     enum class WorkspaceAutomationSplitDirection
@@ -55,12 +58,15 @@ namespace winrt::TerminalApp::implementation
         WorkspaceAutomationMethod Method{ WorkspaceAutomationMethod::List };
         std::optional<winrt::guid> WorkspaceId;
         std::optional<winrt::guid> SurfaceId;
+        std::optional<winrt::guid> PaneSessionId;
         std::optional<uint32_t> PaneId;
         WorkspaceAutomationSplitDirection SplitDirection{ WorkspaceAutomationSplitDirection::Automatic };
         float SplitSize{ 0.5f };
         winrt::hstring Text;
         winrt::hstring Title;
         winrt::hstring Body;
+        winrt::hstring AgentProvider;
+        AgentActivityPhase AgentPhase{ AgentActivityPhase::None };
         WorkspaceAutomationProgressState ProgressState{ WorkspaceAutomationProgressState::None };
         uint32_t ProgressValue{ 0 };
         uint32_t MaximumLines{ 50 };

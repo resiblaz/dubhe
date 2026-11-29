@@ -483,6 +483,91 @@ namespace winrt::TerminalApp::implementation
         return {};
     }
 
+    void WorkspaceRemoteBridge::EnsureAgentSessionHooksOnce() noexcept
+    {
+        static std::once_flag onceFlag;
+        std::call_once(onceFlag, []() noexcept {
+            try
+            {
+                if (const auto disable = wil::TryGetEnvironmentVariableW(L"WINMUX_DISABLE_AUTO_HOOK_SETUP");
+                    disable && std::wstring_view{ disable.get() } == L"1")
+                {
+                    return;
+                }
+
+                // Never mutate user home hook files when running inside unit test hosts.
+                std::wstring modulePath(MAX_PATH, L'\0');
+                const auto copied = GetModuleFileNameW(nullptr, modulePath.data(), gsl::narrow_cast<DWORD>(modulePath.size()));
+                if (copied > 0 && copied < modulePath.size())
+                {
+                    modulePath.resize(copied);
+                    auto exeName = std::filesystem::path{ modulePath }.filename().wstring();
+                    for (auto& ch : exeName)
+                    {
+                        if (ch >= L'A' && ch <= L'Z')
+                        {
+                            ch = static_cast<wchar_t>(ch - L'A' + L'a');
+                        }
+                    }
+                    if (exeName == L"testhostapp.exe" ||
+                        exeName == L"te.processhost.exe" ||
+                        exeName == L"te.exe" ||
+                        exeName.starts_with(L"vstest."))
+                    {
+                        return;
+                    }
+                }
+
+                std::wstring executablePath;
+                std::wstring commandLine;
+                std::wstring workDir;
+
+                if (const auto standaloneExe = FindStandaloneBridgeExecutable(); !standaloneExe.empty())
+                {
+                    executablePath = standaloneExe.wstring();
+                    commandLine = _quoteCommandArg(executablePath) + L" hooks ensure";
+                    workDir = standaloneExe.parent_path().wstring();
+                }
+                else
+                {
+                    const auto scriptPath = FindBridgeEntryScript();
+                    const auto nodeExe = FindNodeExecutable();
+                    if (scriptPath.empty() || nodeExe.empty())
+                    {
+                        return;
+                    }
+                    executablePath = nodeExe;
+                    commandLine = _quoteCommandArg(nodeExe) + L" " + _quoteCommandArg(scriptPath.wstring()) + L" hooks ensure";
+                    workDir = scriptPath.parent_path().parent_path().wstring();
+                }
+
+                STARTUPINFOW si{};
+                si.cb = sizeof(si);
+                si.dwFlags = STARTF_USESHOWWINDOW;
+                si.wShowWindow = SW_HIDE;
+
+                PROCESS_INFORMATION pi{};
+                if (CreateProcessW(executablePath.c_str(),
+                                   commandLine.data(),
+                                   nullptr,
+                                   nullptr,
+                                   FALSE,
+                                   CREATE_NO_WINDOW | DETACHED_PROCESS,
+                                   nullptr,
+                                   workDir.empty() ? nullptr : workDir.c_str(),
+                                   &si,
+                                   &pi))
+                {
+                    CloseHandle(pi.hThread);
+                    CloseHandle(pi.hProcess);
+                }
+            }
+            catch (...)
+            {
+            }
+        });
+    }
+
     RemoteBridgeStatus WorkspaceRemoteBridge::QueryLocalPairing(const uint16_t port, const bool refresh)
     {
         const wchar_t* verb = refresh ? L"POST" : L"GET";

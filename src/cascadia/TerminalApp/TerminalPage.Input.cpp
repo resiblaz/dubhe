@@ -532,6 +532,22 @@ namespace winrt::TerminalApp::implementation
     {
         const auto modifiers = _GetPressedModifierKeys();
 
+        if (down && vkey == VK_ESCAPE && _usageOverlayOpen)
+        {
+            _SetUsageOverlayOpen(false);
+            return true;
+        }
+
+        if (down && vkey == 'Y' &&
+            modifiers.IsCtrlPressed() &&
+            modifiers.IsShiftPressed() &&
+            !modifiers.IsAltPressed() &&
+            !modifiers.IsWinPressed())
+        {
+            _ToggleUsageOverlay();
+            return true;
+        }
+
         if (_TryHandleWorkspaceNumberKey(vkey, scanCode, down, modifiers))
         {
             return true;

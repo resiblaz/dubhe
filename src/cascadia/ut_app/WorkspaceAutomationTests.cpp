@@ -104,6 +104,19 @@ namespace TerminalAppUnitTests
         VERIFY_ARE_EQUAL(static_cast<int>(WorkspaceAutomationMethod::TerminalReadContent), static_cast<int>(readContent.Request->Method));
         VERIFY_ARE_EQUAL(25u, readContent.Request->MaximumLines);
         VERIFY_ARE_EQUAL(4096u, readContent.Request->MaximumCharacters);
+
+        const auto agentApproval = WorkspaceAutomationProtocol::ParseRequest(R"({"version":1,"id":"agent-1","method":"agent.state","params":{"workspaceId":"01020304-0506-0708-090a-0b0c0d0e0f10","paneSessionId":"22222222-3333-4444-8555-666666666666","provider":"claude","phase":"waiting_approval","title":"Claude Code","detail":"Bash: npm test"}})");
+        VERIFY_IS_TRUE(static_cast<bool>(agentApproval));
+        VERIFY_ARE_EQUAL(static_cast<int>(WorkspaceAutomationMethod::AgentState), static_cast<int>(agentApproval.Request->Method));
+        VERIFY_IS_TRUE(agentApproval.Request->PaneSessionId.has_value());
+        VERIFY_ARE_EQUAL(winrt::hstring{ L"claude" }, agentApproval.Request->AgentProvider);
+        VERIFY_ARE_EQUAL(static_cast<int>(AgentActivityPhase::WaitingApproval), static_cast<int>(agentApproval.Request->AgentPhase));
+        VERIFY_ARE_EQUAL(winrt::hstring{ L"Claude Code" }, agentApproval.Request->Title);
+        VERIFY_ARE_EQUAL(winrt::hstring{ L"Bash: npm test" }, agentApproval.Request->Text);
+
+        const auto agentEnded = WorkspaceAutomationProtocol::ParseRequest(R"({"version":1,"id":"agent-2","method":"agent.state","params":{"workspaceId":"01020304-0506-0708-090a-0b0c0d0e0f10","paneSessionId":"22222222-3333-4444-8555-666666666666","provider":"agy","phase":"ended"}})");
+        VERIFY_IS_TRUE(static_cast<bool>(agentEnded));
+        VERIFY_ARE_EQUAL(static_cast<int>(AgentActivityPhase::None), static_cast<int>(agentEnded.Request->AgentPhase));
     }
 
     void WorkspaceAutomationTests::RejectsUnsafeOrMalformedRequests()
@@ -180,6 +193,22 @@ namespace TerminalAppUnitTests
         const auto unsafeRead = WorkspaceAutomationProtocol::ParseRequest(R"({"version":1,"id":"1","method":"terminal.readContent","params":{"workspaceId":"01020304-0506-0708-090a-0b0c0d0e0f10","surfaceId":"11111111-2222-4333-8444-555555555555","paneId":0,"command":"Get-Secret"}})");
         VERIFY_IS_FALSE(static_cast<bool>(unsafeRead));
         VERIFY_ARE_EQUAL(std::string{ "invalid_params" }, unsafeRead.ErrorCode);
+
+        const auto badAgentProvider = WorkspaceAutomationProtocol::ParseRequest(R"({"version":1,"id":"1","method":"agent.state","params":{"workspaceId":"01020304-0506-0708-090a-0b0c0d0e0f10","paneSessionId":"22222222-3333-4444-8555-666666666666","provider":"gemini","phase":"thinking"}})");
+        VERIFY_IS_FALSE(static_cast<bool>(badAgentProvider));
+        VERIFY_ARE_EQUAL(std::string{ "invalid_params" }, badAgentProvider.ErrorCode);
+
+        const auto badAgentPhase = WorkspaceAutomationProtocol::ParseRequest(R"({"version":1,"id":"1","method":"agent.state","params":{"workspaceId":"01020304-0506-0708-090a-0b0c0d0e0f10","paneSessionId":"22222222-3333-4444-8555-666666666666","provider":"codex","phase":"running"}})");
+        VERIFY_IS_FALSE(static_cast<bool>(badAgentPhase));
+        VERIFY_ARE_EQUAL(std::string{ "invalid_params" }, badAgentPhase.ErrorCode);
+
+        const auto badAgentDetail = WorkspaceAutomationProtocol::ParseRequest("{\"version\":1,\"id\":\"1\",\"method\":\"agent.state\",\"params\":{\"workspaceId\":\"01020304-0506-0708-090a-0b0c0d0e0f10\",\"paneSessionId\":\"22222222-3333-4444-8555-666666666666\",\"provider\":\"claude\",\"phase\":\"thinking\",\"detail\":\"bad\\nline\"}}");
+        VERIFY_IS_FALSE(static_cast<bool>(badAgentDetail));
+        VERIFY_ARE_EQUAL(std::string{ "invalid_params" }, badAgentDetail.ErrorCode);
+
+        const auto extraAgentKey = WorkspaceAutomationProtocol::ParseRequest(R"({"version":1,"id":"1","method":"agent.state","params":{"workspaceId":"01020304-0506-0708-090a-0b0c0d0e0f10","paneSessionId":"22222222-3333-4444-8555-666666666666","provider":"claude","phase":"thinking","command":"calc.exe"}})");
+        VERIFY_IS_FALSE(static_cast<bool>(extraAgentKey));
+        VERIFY_ARE_EQUAL(std::string{ "invalid_params" }, extraAgentKey.ErrorCode);
 
         std::string oversized(WorkspaceAutomationProtocol::MaximumMessageBytes + 1, 'x');
         const auto tooLarge = WorkspaceAutomationProtocol::ParseRequest(oversized);

@@ -976,6 +976,12 @@ void Pane::_ContentGotFocusHandler(const winrt::Windows::Foundation::IInspectabl
                                    const RoutedEventArgs& /* args */)
 {
     SetAttention(false);
+    if (_agentPhase == winrt::TerminalApp::implementation::AgentActivityPhase::Completed)
+    {
+        _agentPhase = winrt::TerminalApp::implementation::AgentActivityPhase::Idle;
+        _agentDetail = {};
+        _agentStateUpdatedAt = winrt::clock::now().time_since_epoch().count();
+    }
 
     auto f = FocusState::Programmatic;
     if (const auto o = sender.try_as<winrt::Windows::UI::Xaml::Controls::Control>())
@@ -1251,6 +1257,53 @@ bool Pane::HasAttention() const noexcept
     return _attention;
 }
 
+void Pane::SetAgentActivity(const winrt::TerminalApp::implementation::AgentActivityPhase phase,
+                            winrt::hstring provider,
+                            winrt::hstring detail)
+{
+    if (phase == winrt::TerminalApp::implementation::AgentActivityPhase::None)
+    {
+        ClearAgentActivity();
+        return;
+    }
+
+    _agentPhase = phase;
+    if (!provider.empty())
+    {
+        _agentProvider = std::move(provider);
+    }
+    _agentDetail = std::move(detail);
+    _agentStateUpdatedAt = winrt::clock::now().time_since_epoch().count();
+}
+
+void Pane::ClearAgentActivity()
+{
+    _agentPhase = winrt::TerminalApp::implementation::AgentActivityPhase::None;
+    _agentProvider = {};
+    _agentDetail = {};
+    _agentStateUpdatedAt = 0;
+}
+
+winrt::TerminalApp::implementation::AgentActivityPhase Pane::AgentPhase() const noexcept
+{
+    return _agentPhase;
+}
+
+winrt::hstring Pane::AgentProvider() const noexcept
+{
+    return _agentProvider;
+}
+
+winrt::hstring Pane::AgentDetail() const noexcept
+{
+    return _agentDetail;
+}
+
+int64_t Pane::AgentStateUpdatedAt() const noexcept
+{
+    return _agentStateUpdatedAt;
+}
+
 // Method Description:
 // - Focus the current pane. Also trigger focus on the control, or if not a leaf
 //   the control belonging to the last focused leaf.
@@ -1446,6 +1499,11 @@ void Pane::_CloseChild(const bool closeFirst)
             return;
         }
         _id = remainingChild->Id();
+        _attention = remainingChild->_attention;
+        _agentPhase = remainingChild->_agentPhase;
+        _agentProvider = std::move(remainingChild->_agentProvider);
+        _agentDetail = std::move(remainingChild->_agentDetail);
+        _agentStateUpdatedAt = remainingChild->_agentStateUpdatedAt;
 
         // Revoke the old event handlers. Remove both the handlers for the panes
         // themselves closing, and remove their handlers for their controls
@@ -2328,6 +2386,11 @@ std::pair<std::shared_ptr<Pane>, std::shared_ptr<Pane>> Pane::_Split(SplitDirect
         //   Move our control, guid, isDefTermSession into the first one.
         _firstChild = std::make_shared<Pane>(_takePaneContent());
         _firstChild->_broadcastEnabled = _broadcastEnabled;
+        _firstChild->_attention = std::exchange(_attention, false);
+        _firstChild->_agentPhase = std::exchange(_agentPhase, winrt::TerminalApp::implementation::AgentActivityPhase::None);
+        _firstChild->_agentProvider = std::exchange(_agentProvider, {});
+        _firstChild->_agentDetail = std::exchange(_agentDetail, {});
+        _firstChild->_agentStateUpdatedAt = std::exchange(_agentStateUpdatedAt, 0);
     }
 
     _splitState = actualSplitType;

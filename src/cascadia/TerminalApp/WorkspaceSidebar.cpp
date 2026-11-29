@@ -97,6 +97,23 @@ namespace winrt::TerminalApp::implementation
             return lower(haystack).find(lower(needle)) != std::wstring::npos;
         }
 
+        winrt::hstring _badgeTextForAgentPhase(const AgentActivityPhase phase)
+        {
+            switch (phase)
+            {
+            case AgentActivityPhase::WaitingApproval:
+                return RS_(L"WorkspaceSidebar_AgentPhaseApproval");
+            case AgentActivityPhase::Completed:
+                return RS_(L"WorkspaceSidebar_AgentPhaseCompleted");
+            case AgentActivityPhase::Thinking:
+                return RS_(L"WorkspaceSidebar_AgentPhaseThinking");
+            case AgentActivityPhase::Idle:
+            case AgentActivityPhase::None:
+            default:
+                return {};
+            }
+        }
+
         std::vector<SidebarPaneInput> _collectLeafPanes(const winrt::com_ptr<Tab>& tabImpl,
                                                         const std::optional<uint32_t> activePaneId,
                                                         const std::unordered_map<uint32_t, SidebarProcessState>& processStates)
@@ -129,6 +146,8 @@ namespace winrt::TerminalApp::implementation
                                   std::wstring{ title };
                 entry.IsActive = focusedId.has_value() && focusedId.value() == entry.PaneId;
                 entry.HasAttention = pane->HasAttention();
+                entry.AgentPhase = pane->AgentPhase();
+                entry.AgentDetail = std::wstring{ pane->AgentDetail() };
                 const auto state = content.TaskbarState();
                 entry.IsRunning = state == 1 || state == 3;
                 bool hasLiveProcessState = false;
@@ -150,13 +169,27 @@ namespace winrt::TerminalApp::implementation
                             entry.UseExplicitIcon = true;
                             allowTitleFallback = false;
                         }
-                        else if (!procState.HasActiveChild && !procState.AllowsTitleFallbackWhenIdle)
+                        else if (!procState.HasActiveChild &&
+                                 !procState.AllowsTitleFallbackWhenIdle &&
+                                 entry.AgentPhase == AgentActivityPhase::None)
                         {
                             // Native Windows shell confirmed idle at prompt: revert stale agent title icons to Terminal.
                             entry.Icon = SidebarIconKind::Terminal;
                             entry.UseExplicitIcon = true;
                             allowTitleFallback = false;
                         }
+                    }
+                }
+                if (entry.Icon == SidebarIconKind::Terminal &&
+                    entry.AgentPhase != AgentActivityPhase::None &&
+                    !pane->AgentProvider().empty())
+                {
+                    const auto providerIcon = WorkspaceSidebarTreeModel::DetectIconKind(pane->AgentProvider());
+                    if (providerIcon != SidebarIconKind::Terminal)
+                    {
+                        entry.Icon = providerIcon;
+                        entry.UseExplicitIcon = true;
+                        allowTitleFallback = false;
                     }
                 }
                 if (allowTitleFallback && (!hasLiveProcessState || entry.Icon == SidebarIconKind::Terminal))
@@ -178,7 +211,9 @@ namespace winrt::TerminalApp::implementation
 
         const auto state = ApplicationState::SharedInstance();
         const auto savedWidth = state.WorkspaceSidebarWidth();
-        const auto usesPreviousDefault = savedWidth == PreviousDefaultExpandedWidth ||
+        const auto usesPreviousDefault = savedWidth == PreviousFloatingDefaultExpandedWidth ||
+                                         savedWidth == PreviousDefaultExpandedWidth ||
+                                         savedWidth == Legacy200DefaultExpandedWidth ||
                                          savedWidth == LegacyDefaultExpandedWidth ||
                                          savedWidth == CompactLegacyDefaultExpandedWidth;
         _expandedWidth = NormalizeExpandedWidth(savedWidth);
@@ -275,12 +310,20 @@ namespace winrt::TerminalApp::implementation
 
     double WorkspaceSidebar::NormalizeExpandedWidth(const double value) noexcept
     {
-        const auto usesPreviousDefault = value == PreviousDefaultExpandedWidth ||
+        const auto usesPreviousDefault = value == PreviousFloatingDefaultExpandedWidth ||
+                                         value == PreviousDefaultExpandedWidth ||
+                                         value == Legacy200DefaultExpandedWidth ||
                                          value == LegacyDefaultExpandedWidth ||
                                          value == CompactLegacyDefaultExpandedWidth;
         return std::clamp(usesPreviousDefault ? DefaultExpandedWidth : value,
                           MinimumExpandedWidth,
                           MaximumExpandedWidth);
+    }
+
+    void WorkspaceSidebar::SetFlatWorkspaceModeForTests(const bool flat)
+    {
+        _treeModel.SetFlatWorkspaceMode(flat);
+        RefreshTree();
     }
 
     Windows::Foundation::Collections::IObservableVector<TerminalApp::WorkspaceNotification> WorkspaceSidebar::NotificationHistory() const noexcept
@@ -687,8 +730,13 @@ namespace winrt::TerminalApp::implementation
             const auto& wsInput = inputs[node.WorkspaceInputIndex];
             WorkspaceSidebarRowData rowData{};
             rowData.Workspace = ws;
+            rowData.IsWaitingApproval = node.Status == SidebarStatusKind::WaitingApproval;
+            rowData.IsCompleted = node.Status == SidebarStatusKind::Completed;
+            rowData.IsThinking = node.Status == SidebarStatusKind::Thinking;
             rowData.HasAttention = node.Status == SidebarStatusKind::Attention;
             rowData.IsRunning = node.Status == SidebarStatusKind::Running;
+            rowData.AgentPhaseBadgeText = _badgeTextForAgentPhase(node.AgentPhase);
+            rowData.AgentPhaseDetail = winrt::hstring{ node.AgentDetail };
             rowData.IsTerminalIcon = node.Icon == SidebarIconKind::Terminal;
             rowData.IsClaudeIcon = node.Icon == SidebarIconKind::Claude;
             rowData.IsCodexIcon = node.Icon == SidebarIconKind::Codex;
@@ -722,6 +770,26 @@ namespace winrt::TerminalApp::implementation
                 rowData.IsCollapsed = node.IsCollapsed;
                 rowData.ShowCollapsedUnread = node.ShowCollapsedUnread && !ws.UnreadBadgeText().empty();
                 rowData.HasAgentResume = ws.HasAgentResume();
+                rowData.OrdinalText = winrt::to_hstring(node.WorkspaceOrdinal);
+                rowData.TerminalCountText = node.TerminalCount == 1 ?
+                                                RS_(L"WorkspaceSidebar_TerminalCountSingle") :
+                                                winrt::hstring{ RS_fmt(L"WorkspaceSidebar_TerminalCountFormat", node.TerminalCount) };
+                rowData.NeedsYouBadgeText = node.NeedsYouCount > 0 ?
+                                                winrt::hstring{ RS_fmt(L"WorkspaceSidebar_NeedsYouCountFormat", node.NeedsYouCount) } :
+                                                winrt::hstring{};
+                rowData.RunningBadgeText = node.RunningCount > 0 ?
+                                               winrt::hstring{ RS_fmt(L"WorkspaceSidebar_RunningCountFormat", node.RunningCount) } :
+                                               winrt::hstring{};
+                rowData.CompletedBadgeText = (node.NeedsYouCount == 0 && node.RunningCount == 0 && node.CompletedCount > 0) ?
+                                                 winrt::hstring{ RS_fmt(L"WorkspaceSidebar_CompletedCountFormat", node.CompletedCount) } :
+                                                 winrt::hstring{};
+                rowData.AgyCountText = node.AgyCount > 0 ? winrt::to_hstring(node.AgyCount) : winrt::hstring{};
+                rowData.ClaudeCountText = node.ClaudeCount > 0 ? winrt::to_hstring(node.ClaudeCount) : winrt::hstring{};
+                rowData.CodexCountText = node.CodexCount > 0 ? winrt::to_hstring(node.CodexCount) : winrt::hstring{};
+                rowData.PlainTerminalCountText = node.PlainTerminalCount > 0 ? winrt::to_hstring(node.PlainTerminalCount) : winrt::hstring{};
+                const bool hasAiAgents = (node.AgyCount + node.ClaudeCount + node.CodexCount) > 0;
+                rowData.ShowAgentStripSeparator = hasAiAgents && node.PlainTerminalCount > 0;
+                rowData.HasAgentStrip = hasAiAgents || node.PlainTerminalCount > 0 || !rowData.ListeningPortsDisplay.empty() || !rowData.GitBranch.empty();
             }
             else if (node.Kind == SidebarNodeKind::Surface)
             {
@@ -731,7 +799,13 @@ namespace winrt::TerminalApp::implementation
                 rowData.Kind = TerminalApp::WorkspaceSidebarRowKind::Surface;
                 rowData.Surface = surface;
                 rowData.Title = surface.Title();
-                rowData.Subtitle = winrt::hstring{ sfInput.Subtitle };
+                const auto preferAgentDetail = !node.AgentDetail.empty() &&
+                                               (node.AgentPhase == AgentActivityPhase::WaitingApproval ||
+                                                node.AgentPhase == AgentActivityPhase::Thinking ||
+                                                node.AgentPhase == AgentActivityPhase::Completed);
+                rowData.Subtitle = preferAgentDetail ?
+                                       winrt::hstring{ node.AgentDetail } :
+                                       winrt::hstring{ sfInput.Subtitle };
                 rowData.UnreadBadgeText = sfInput.UnreadCount == 0 ? winrt::hstring{} :
                                           sfInput.UnreadCount > 99 ? winrt::hstring{ L"99+" } :
                                                                      winrt::to_hstring(sfInput.UnreadCount);
@@ -882,9 +956,15 @@ namespace winrt::TerminalApp::implementation
         }
 
         const FilterHeaderState nextState{
+            projection.TotalWorkspaceCount,
+            projection.AttentionWorkspaceCount,
+            projection.RunningWorkspaceCount,
             projection.TotalSurfaceCount,
             projection.AttentionSurfaceCount,
             projection.RunningSurfaceCount,
+            projection.WaitingApprovalCount,
+            projection.CompletedCount,
+            projection.ThinkingCount,
             _treeModel.FilterMode(),
             projection.AnyWorkspaceExpanded,
             projection.IsFiltered && projection.Nodes.empty(),
@@ -895,9 +975,13 @@ namespace winrt::TerminalApp::implementation
         }
         _lastFilterHeaderState = nextState;
 
-        FilterAllButton().Content(box_value(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_FilterAll", projection.TotalSurfaceCount) }));
-        FilterAttentionButton().Content(box_value(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_FilterAttention", projection.AttentionSurfaceCount) }));
-        FilterRunningButton().Content(box_value(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_FilterRunning", projection.RunningSurfaceCount) }));
+        SidebarWorkspaceCountText().Text(winrt::to_hstring(projection.TotalWorkspaceCount));
+        const auto allCount = _treeModel.FlatWorkspaceMode() ? projection.TotalWorkspaceCount : projection.TotalSurfaceCount;
+        const auto attentionCount = _treeModel.FlatWorkspaceMode() ? projection.AttentionWorkspaceCount : projection.AttentionSurfaceCount;
+        const auto runningCount = _treeModel.FlatWorkspaceMode() ? projection.RunningWorkspaceCount : projection.RunningSurfaceCount;
+        FilterAllButton().Content(box_value(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_FilterAll", allCount) }));
+        FilterAttentionButton().Content(box_value(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_FilterAttention", attentionCount) }));
+        FilterRunningButton().Content(box_value(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_FilterRunning", runningCount) }));
 
         const auto activeBg = Application::Current().Resources().TryLookup(box_value(L"WorkspaceChromeButtonPressedBrush")).try_as<Brush>();
         const auto activeBorder = Application::Current().Resources().TryLookup(box_value(L"WorkspaceChromeDividerBrush")).try_as<Brush>();
@@ -923,12 +1007,38 @@ namespace winrt::TerminalApp::implementation
         applyPillState(FilterAttentionButton(), mode == SidebarFilterMode::Attention);
         applyPillState(FilterRunningButton(), mode == SidebarFilterMode::Running);
 
-        CollapseAllButton().Content(box_value(projection.AnyWorkspaceExpanded ? L"\uE73F" : L"\uE740"));
-        const auto collapseTooltip = projection.AnyWorkspaceExpanded ?
-                                         RS_(L"WorkspaceSidebar_CollapseAllTooltip") :
-                                         RS_(L"WorkspaceSidebar_ExpandAllTooltip");
-        ToolTipService::SetToolTip(CollapseAllButton(), box_value(collapseTooltip));
-        Automation::AutomationProperties::SetName(CollapseAllButton(), collapseTooltip);
+        if (projection.AttentionSurfaceCount == 0)
+        {
+            NextAttentionBannerButton().Visibility(Visibility::Collapsed);
+        }
+        else
+        {
+            const bool hasApproval = projection.WaitingApprovalCount > 0;
+            const auto bannerBg = Resources().TryLookup(box_value(hasApproval ? L"WorkspaceAgentApprovalBgBrush" : L"WorkspaceAgentCompletedBgBrush")).try_as<Brush>();
+            const auto bannerBorder = Resources().TryLookup(box_value(hasApproval ? L"WorkspaceAgentApprovalBorderBrush" : L"WorkspaceAgentCompletedBorderBrush")).try_as<Brush>();
+            const auto bannerAccent = Resources().TryLookup(box_value(hasApproval ? L"WorkspaceAgentApprovalBrush" : L"WorkspaceAgentCompletedBrush")).try_as<Brush>();
+            if (bannerBg)
+            {
+                NextAttentionBannerButton().Background(bannerBg);
+            }
+            if (bannerBorder)
+            {
+                NextAttentionBannerButton().BorderBrush(bannerBorder);
+            }
+            if (bannerAccent)
+            {
+                NextAttentionBannerDot().Fill(bannerAccent);
+                NextAttentionBannerText().Foreground(bannerAccent);
+            }
+            const auto bannerText = hasApproval ?
+                                        winrt::hstring{ RS_fmt(L"WorkspaceSidebar_NextAttentionApprovalBanner", projection.WaitingApprovalCount) } :
+                                        winrt::hstring{ RS_fmt(L"WorkspaceSidebar_NextAttentionBanner", projection.AttentionSurfaceCount) };
+            NextAttentionBannerText().Text(bannerText);
+            const auto tooltip = RS_(L"WorkspaceSidebar_NextAttentionTooltip");
+            ToolTipService::SetToolTip(NextAttentionBannerButton(), box_value(tooltip));
+            Automation::AutomationProperties::SetName(NextAttentionBannerButton(), bannerText);
+            NextAttentionBannerButton().Visibility(Visibility::Visible);
+        }
 
         SidebarFilterEmptyState().Visibility(projection.IsFiltered && projection.Nodes.empty() ?
                                                  Visibility::Visible :
@@ -1362,6 +1472,76 @@ namespace winrt::TerminalApp::implementation
         RefreshTree();
     }
 
+    void WorkspaceSidebar::_NextAttention_Click(const IInspectable&, const RoutedEventArgs&)
+    {
+        JumpToNextAttentionRequested.raise(*this, nullptr);
+    }
+
+    void WorkspaceSidebar::_SidebarUsage_Click(const IInspectable&, const RoutedEventArgs&)
+    {
+        ToggleUsageOverlayRequested.raise();
+    }
+
+    void WorkspaceSidebar::UpdateUsageFooterSummary(const winrt::hstring& text)
+    {
+        if (!_layoutElementsReady)
+        {
+            return;
+        }
+        SidebarFooterUsageText().Text(text.empty() ? RS_(L"WorkspaceSidebar_UsageFooterDefault") : text);
+    }
+
+    void WorkspaceSidebar::_ThinkingIndicator_Loaded(const IInspectable& sender, const RoutedEventArgs&)
+    {
+        const auto element = sender.try_as<FrameworkElement>();
+        if (!element)
+        {
+            return;
+        }
+        try
+        {
+            winrt::Windows::UI::ViewManagement::UISettings uiSettings;
+            if (!uiSettings.AnimationsEnabled())
+            {
+                element.Opacity(1.0);
+                return;
+            }
+            if (const auto existing = element.Tag().try_as<Storyboard>())
+            {
+                existing.Stop();
+            }
+            DoubleAnimation pulse{};
+            pulse.From(1.0);
+            pulse.To(0.28);
+            pulse.Duration(DurationHelper::FromTimeSpan(Windows::Foundation::TimeSpan{ std::chrono::milliseconds{ 850 } }));
+            pulse.AutoReverse(true);
+            pulse.RepeatBehavior(RepeatBehaviorHelper::Forever());
+
+            Storyboard sb{};
+            sb.Children().Append(pulse);
+            Storyboard::SetTarget(pulse, element);
+            Storyboard::SetTargetProperty(pulse, L"Opacity");
+            element.Tag(sb);
+            sb.Begin();
+        }
+        catch (...)
+        {
+        }
+    }
+
+    void WorkspaceSidebar::_ThinkingIndicator_Unloaded(const IInspectable& sender, const RoutedEventArgs&)
+    {
+        if (const auto element = sender.try_as<FrameworkElement>())
+        {
+            if (const auto sb = element.Tag().try_as<Storyboard>())
+            {
+                sb.Stop();
+            }
+            element.Tag(nullptr);
+            element.Opacity(1.0);
+        }
+    }
+
     void WorkspaceSidebar::_Resize_DragDelta(const IInspectable&, const Controls::Primitives::DragDeltaEventArgs& args)
     {
         if (IsEffectivelyExpanded())
@@ -1503,7 +1683,8 @@ namespace winrt::TerminalApp::implementation
     {
         if (const auto row = args.ClickedItem().try_as<TerminalApp::WorkspaceSidebarRow>())
         {
-            if (row.Kind() == TerminalApp::WorkspaceSidebarRowKind::Workspace &&
+            if (!_treeModel.FlatWorkspaceMode() &&
+                row.Kind() == TerminalApp::WorkspaceSidebarRowKind::Workspace &&
                 row.Workspace() &&
                 row.Workspace().IsSelected())
             {
@@ -1654,22 +1835,21 @@ namespace winrt::TerminalApp::implementation
 
     void WorkspaceSidebar::_WorkspaceItemCloseButton_PointerExited(const IInspectable& sender, const Input::PointerRoutedEventArgs& args)
     {
-        if (const auto button = sender.try_as<FrameworkElement>())
+        if (auto current = sender.try_as<FrameworkElement>())
         {
-            if (const auto stack = button.Parent().try_as<FrameworkElement>())
+            for (int depth = 0; depth < 8 && current; ++depth)
             {
-                if (const auto grid = stack.Parent().try_as<FrameworkElement>())
+                if (current.Tag().try_as<TerminalApp::WorkspaceSidebarRow>())
                 {
-                    if (const auto itemRoot = grid.Parent().try_as<FrameworkElement>())
+                    const auto position = args.GetCurrentPoint(current).Position();
+                    if (position.X < 0.0 || position.Y < 0.0 ||
+                        position.X > current.ActualWidth() || position.Y > current.ActualHeight())
                     {
-                        const auto position = args.GetCurrentPoint(itemRoot).Position();
-                        if (position.X < 0.0 || position.Y < 0.0 ||
-                            position.X > itemRoot.ActualWidth() || position.Y > itemRoot.ActualHeight())
-                        {
-                            _SetWorkspaceItemHoverVisibility(itemRoot, Visibility::Collapsed);
-                        }
+                        _SetWorkspaceItemHoverVisibility(current, Visibility::Collapsed);
                     }
+                    break;
                 }
+                current = current.Parent().try_as<FrameworkElement>();
             }
         }
     }

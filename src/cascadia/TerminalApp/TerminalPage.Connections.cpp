@@ -134,7 +134,8 @@ namespace winrt::TerminalApp::implementation
     TerminalConnection::ITerminalConnection TerminalPage::_CreateConnectionFromSettings(Profile profile,
                                                                                         IControlSettings settings,
                                                                                         const bool inheritCursor,
-                                                                                        const winrt::guid& workspaceId)
+                                                                                        const winrt::guid& workspaceId,
+                                                                                        const winrt::hstring& commandlineOverride)
     {
         static const auto textMeasurement = [&]() -> std::wstring_view {
             switch (_currentWindowSettings().TextMeasurement())
@@ -199,8 +200,9 @@ namespace winrt::TerminalApp::implementation
             // process until later, on another thread, after we've already
             // restored the CWD to its original value.
             auto newWorkingDirectory{ _evaluatePathForCwd(settings.StartingDirectory()) };
+            const auto effectiveCommandline = !commandlineOverride.empty() ? commandlineOverride : settings.Commandline();
             connection = TerminalConnection::ConptyConnection{};
-            valueSet = TerminalConnection::ConptyConnection::CreateSettings(settings.Commandline(),
+            valueSet = TerminalConnection::ConptyConnection::CreateSettings(effectiveCommandline,
                                                                             newWorkingDirectory,
                                                                             settings.StartingTitle(),
                                                                             settingsInternal->ReloadEnvironmentVariables(),

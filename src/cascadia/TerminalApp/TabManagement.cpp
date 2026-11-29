@@ -208,7 +208,7 @@ namespace winrt::TerminalApp::implementation
             if (restoredWorkspaceIndex)
             {
                 const auto resumeEntry = std::find_if(_SessionRestore().AgentResumeEntries.begin(), _SessionRestore().AgentResumeEntries.end(), [&](const auto& entry) {
-                    return entry.WorkspaceId == workspaceItem.WorkspaceId();
+                    return !entry.AutoResume && entry.WorkspaceId == workspaceItem.WorkspaceId();
                 });
                 if (resumeEntry != _SessionRestore().AgentResumeEntries.end() && WorkspaceAgentResume::IsSupported(*resumeEntry))
                 {

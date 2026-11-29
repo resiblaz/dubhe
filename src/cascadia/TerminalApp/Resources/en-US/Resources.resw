@@ -1409,10 +1409,130 @@ For all available options, run 'wt new-tab --help'.</value>
     <value>All {0}</value>
   </data>
   <data name="WorkspaceSidebar_FilterAttention" xml:space="preserve">
-    <value>Alerts {0}</value>
+    <value>Need you {0}</value>
   </data>
   <data name="WorkspaceSidebar_FilterRunning" xml:space="preserve">
-    <value>Active {0}</value>
+    <value>Running {0}</value>
+  </data>
+  <data name="WorkspaceSidebar_TerminalCountFormat" xml:space="preserve">
+    <value>{0} terminals</value>
+  </data>
+  <data name="WorkspaceSidebar_TerminalCountSingle" xml:space="preserve">
+    <value>1 terminal</value>
+  </data>
+  <data name="WorkspaceSidebar_NeedsYouCountFormat" xml:space="preserve">
+    <value>{0} need you</value>
+  </data>
+  <data name="WorkspaceSidebar_RunningCountFormat" xml:space="preserve">
+    <value>{0} running</value>
+  </data>
+  <data name="WorkspaceSidebar_CompletedCountFormat" xml:space="preserve">
+    <value>{0} done</value>
+  </data>
+  <data name="WorkspaceSidebar_SwitchToDrawerTooltip" xml:space="preserve">
+    <value>Switch to floating drawer (overlay without resizing terminal)</value>
+  </data>
+  <data name="WorkspaceSidebar_SwitchToIslandTooltip" xml:space="preserve">
+    <value>Switch to floating island (pinned on left)</value>
+  </data>
+  <data name="WorkspaceSidebar_FloatingTriggerTooltip" xml:space="preserve">
+    <value>Open floating workspace sidebar</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentPhaseApproval" xml:space="preserve">
+    <value>Approval</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentPhaseCompleted" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentPhaseThinking" xml:space="preserve">
+    <value>Working</value>
+  </data>
+  <data name="WorkspaceSidebar_NextAttentionApprovalBanner" xml:space="preserve">
+    <value>{0} awaiting approval</value>
+  </data>
+  <data name="WorkspaceSidebar_NextAttentionBanner" xml:space="preserve">
+    <value>{0} need attention</value>
+  </data>
+  <data name="WorkspaceSidebar_NextAttentionTooltip" xml:space="preserve">
+    <value>Jump to next agent needing attention (Ctrl+Shift+U)</value>
+  </data>
+  <data name="WorkspaceSidebarUsageButton.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Token usage overlay (Ctrl+Shift+Y)</value>
+  </data>
+  <data name="WorkspaceSidebarUsageButton.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Token usage overlay</value>
+  </data>
+  <data name="WorkspaceSidebarUsageFooterLabel.Text" xml:space="preserve">
+    <value>Usage</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageFooterDefault" xml:space="preserve">
+    <value>Usage</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageFooterWithTokens" xml:space="preserve">
+    <value>Usage {0}</value>
+  </data>
+  <data name="UsageOverlay_Title" xml:space="preserve">
+    <value>Usage</value>
+  </data>
+  <data name="UsageOverlay_FilterAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="UsageOverlay_TokensLast24h" xml:space="preserve">
+    <value>TOKENS · LAST 24H</value>
+  </data>
+  <data name="UsageOverlay_TokensLast7d" xml:space="preserve">
+    <value>TOKENS · LAST 7D</value>
+  </data>
+  <data name="UsageOverlay_PeakHour" xml:space="preserve">
+    <value>Peak hour · {0} · {1} tokens</value>
+  </data>
+  <data name="UsageOverlay_PeakDay" xml:space="preserve">
+    <value>Peak day · {0} · {1} tokens</value>
+  </data>
+  <data name="UsageOverlay_ByModel" xml:space="preserve">
+    <value>BY MODEL</value>
+  </data>
+  <data name="UsageOverlay_ModelCount" xml:space="preserve">
+    <value>{0} models</value>
+  </data>
+  <data name="UsageOverlay_NoModels" xml:space="preserve">
+    <value>No token usage in this window</value>
+  </data>
+  <data name="UsageOverlay_BadgeEstimate" xml:space="preserve">
+    <value>ESTIMATE</value>
+  </data>
+  <data name="UsageOverlay_BadgeLiveQuota" xml:space="preserve">
+    <value>LIVE QUOTA</value>
+  </data>
+  <data name="UsageOverlay_BadgeLocal" xml:space="preserve">
+    <value>LOCAL</value>
+  </data>
+  <data name="UsageOverlay_CacheHit" xml:space="preserve">
+    <value>Cache Hit</value>
+  </data>
+  <data name="UsageOverlay_EstWeeklyCost" xml:space="preserve">
+    <value>Est. Weekly Cost</value>
+  </data>
+  <data name="UsageOverlay_WeeklyQuota" xml:space="preserve">
+    <value>Weekly</value>
+  </data>
+  <data name="UsageOverlay_Window5h" xml:space="preserve">
+    <value>5h Window</value>
+  </data>
+  <data name="UsageOverlay_Activity7d" xml:space="preserve">
+    <value>7d Activity</value>
+  </data>
+  <data name="UsageOverlay_ActivityFormat" xml:space="preserve">
+    <value>{0} turns · {1} sessions</value>
+  </data>
+  <data name="UsageOverlay_Tokens24h7d" xml:space="preserve">
+    <value>24h / 7d</value>
+  </data>
+  <data name="UsageOverlay_FooterSource" xml:space="preserve">
+    <value>100% local offline · zero network calls · ~/.claude · ~/.codex · ~/.gemini</value>
+  </data>
+  <data name="UsageOverlay_FooterTotal" xml:space="preserve">
+    <value>Est. Weekly ~{0} · Avg Cache {1}%</value>
   </data>
   <data name="WorkspaceSidebar_PaneCountBadge" xml:space="preserve">
     <value>{0}p</value>

@@ -206,6 +206,36 @@ namespace winrt::TerminalApp::implementation
             return std::nullopt;
         }
 
+        std::optional<AgentActivityPhase> _parseAgentPhase(const winrt::hstring& value)
+        {
+            if (value == L"ended" || value == L"none")
+            {
+                return AgentActivityPhase::None;
+            }
+            if (value == L"idle")
+            {
+                return AgentActivityPhase::Idle;
+            }
+            if (value == L"thinking")
+            {
+                return AgentActivityPhase::Thinking;
+            }
+            if (value == L"waiting_approval")
+            {
+                return AgentActivityPhase::WaitingApproval;
+            }
+            if (value == L"completed")
+            {
+                return AgentActivityPhase::Completed;
+            }
+            return std::nullopt;
+        }
+
+        bool _isSupportedAgentProvider(const winrt::hstring& value) noexcept
+        {
+            return value == L"claude" || value == L"codex" || value == L"agy";
+        }
+
         std::string _stringify(const JsonObject& object)
         {
             return winrt::to_string(object.Stringify());
@@ -613,6 +643,47 @@ namespace winrt::TerminalApp::implementation
                     .PaneId = paneId,
                     .MaximumLines = maximumLines.value(),
                     .MaximumCharacters = maximumCharacters.value(),
+                },
+                .Id = std::move(id),
+            };
+        }
+
+        if (method == L"agent.state")
+        {
+            if (!_hasOnlyKeys(params, { L"workspaceId", L"paneSessionId", L"provider", L"phase", L"title", L"detail" }) ||
+                !_isValueType(params, L"workspaceId", JsonValueType::String) ||
+                !_isValueType(params, L"paneSessionId", JsonValueType::String) ||
+                !_isValueType(params, L"provider", JsonValueType::String) ||
+                !_isValueType(params, L"phase", JsonValueType::String) ||
+                (params.HasKey(L"title") && !_isValueType(params, L"title", JsonValueType::String)) ||
+                (params.HasKey(L"detail") && !_isValueType(params, L"detail", JsonValueType::String)))
+            {
+                return _parseError(std::move(id), "invalid_params", "agent.state requires workspaceId, paneSessionId, provider, phase, and optional title/detail");
+            }
+
+            const auto workspaceId = _parseWorkspaceId(params.GetNamedString(L"workspaceId"));
+            const auto paneSessionId = _parseWorkspaceId(params.GetNamedString(L"paneSessionId"));
+            const auto provider = params.GetNamedString(L"provider");
+            const auto phase = _parseAgentPhase(params.GetNamedString(L"phase"));
+            const auto title = params.HasKey(L"title") ? params.GetNamedString(L"title") : winrt::hstring{};
+            const auto detail = params.HasKey(L"detail") ? params.GetNamedString(L"detail") : winrt::hstring{};
+            if (!workspaceId || !paneSessionId || !_isSupportedAgentProvider(provider) || !phase ||
+                (!title.empty() && !_isValidText(title, 1, 128, false)) ||
+                (!detail.empty() && !_isValidText(detail, 0, 256, false)))
+            {
+                return _parseError(std::move(id), "invalid_params", "agent.state target, provider, phase, or text is invalid");
+            }
+
+            return {
+                .Request = WorkspaceAutomationRequest{
+                    .Id = id,
+                    .Method = WorkspaceAutomationMethod::AgentState,
+                    .WorkspaceId = workspaceId,
+                    .PaneSessionId = paneSessionId,
+                    .Text = detail,
+                    .Title = title,
+                    .AgentProvider = provider,
+                    .AgentPhase = phase.value(),
                 },
                 .Id = std::move(id),
             };

@@ -720,6 +720,35 @@ namespace winrt::TerminalApp::implementation
 
             return result;
         }
+
+        WorkspaceListeningPorts::RunningAgentsByRoot _mapRunningAgentsWithLookup(
+            ProcessTreeLookup& lookup,
+            const std::span<const WorkspaceListeningPorts::ProcessRecord> processes)
+        {
+            WorkspaceListeningPorts::RunningAgentsByRoot result;
+            for (const auto& process : processes)
+            {
+                if (process.ProcessId == 0 || process.ExecutableName.empty())
+                {
+                    continue;
+                }
+                const auto match = lookup.FindRoot(process.ProcessId);
+                if (match.RootPid == 0)
+                {
+                    continue;
+                }
+                if (const auto agent = _detectAgentLabel(process.ExecutableName, process.CommandLine); !agent.empty())
+                {
+                    auto& list = result[match.RootPid];
+                    const std::wstring agentName{ agent };
+                    if (std::ranges::find(list, agentName) == list.end())
+                    {
+                        list.emplace_back(std::move(agentName));
+                    }
+                }
+            }
+            return result;
+        }
     }
 
     WorkspaceListeningPorts::PortsByRootProcess WorkspaceListeningPorts::MapListenersToRoots(
@@ -757,6 +786,58 @@ namespace winrt::TerminalApp::implementation
     {
         ProcessTreeLookup lookup{ rootProcessIds, processes };
         return _mapActivityWithLookup(lookup, processes);
+    }
+
+    WorkspaceListeningPorts::RunningAgentsByRoot WorkspaceListeningPorts::MapRunningAgentsToRoots(
+        const std::span<const uint32_t> rootProcessIds,
+        const std::span<const ProcessRecord> processes)
+    {
+        ProcessTreeLookup lookup{ rootProcessIds, processes };
+        return _mapRunningAgentsWithLookup(lookup, processes);
+    }
+
+    WorkspaceListeningPorts::RunningAgentsByRoot WorkspaceListeningPorts::QueryRunningAgents(
+        const std::span<const uint32_t> rootProcessIds) noexcept
+    try
+    {
+        if (rootProcessIds.empty())
+        {
+            return {};
+        }
+
+        std::vector<ProcessRecord> processes;
+        processes.reserve(512);
+        if (!_queryProcesses(processes))
+        {
+            return {};
+        }
+
+        ProcessTreeLookup lookup{ rootProcessIds, processes };
+        _pruneCommandLineCache(lookup.Parents);
+
+        for (auto& process : processes)
+        {
+            if (process.ProcessId == 0 || process.ExecutableName.empty())
+            {
+                continue;
+            }
+            const auto lowerBase = _lowerBaseName(process.ExecutableName);
+            if (!_isWrapperProcess(lowerBase))
+            {
+                continue;
+            }
+            if (lookup.FindRoot(process.ProcessId).RootPid != 0)
+            {
+                process.CommandLine = _queryProcessCommandLineCached(process.ProcessId);
+            }
+        }
+
+        return _mapRunningAgentsWithLookup(lookup, processes);
+    }
+    catch (...)
+    {
+        LOG_CAUGHT_EXCEPTION();
+        return {};
     }
 
     WorkspaceListeningPorts::Snapshot WorkspaceListeningPorts::Query(const std::span<const uint32_t> rootProcessIds) noexcept

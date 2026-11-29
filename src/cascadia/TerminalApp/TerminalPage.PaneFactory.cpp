@@ -177,7 +177,34 @@ namespace winrt::TerminalApp::implementation
         const auto sessionId = controlSettings.DefaultSettings()->SessionId();
         const auto hasSessionId = sessionId != winrt::guid{};
 
-        auto connection = existingConnection ? existingConnection : _CreateConnectionFromSettings(profile, *controlSettings.DefaultSettings(), hasSessionId, workspaceId);
+        winrt::hstring startupCommandlineOverride;
+        if (!existingConnection &&
+            _SessionRestore().Restoring &&
+            hasSessionId &&
+            _settings.GlobalSettings().AutoResumeAgentSessions())
+        {
+            auto& entries = _SessionRestore().AgentResumeEntries;
+            const auto matchIt = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) {
+                return entry.AutoResume && entry.PaneSessionId == sessionId;
+            });
+            if (matchIt != entries.end())
+            {
+                const auto entry = *matchIt;
+                entries.erase(matchIt);
+                if (const auto resumedCommandline = WorkspaceAgentResume::TryBuildAutoResumeCommandline(entry, controlSettings.DefaultSettings()->Commandline());
+                    !resumedCommandline.empty())
+                {
+                    startupCommandlineOverride = resumedCommandline;
+                    if (controlSettings.DefaultSettings()->StartingDirectory().empty() &&
+                        Utils::IsValidDirectory(entry.WorkingDirectory.c_str()))
+                    {
+                        controlSettings.DefaultSettings()->StartingDirectory(entry.WorkingDirectory);
+                    }
+                }
+            }
+        }
+
+        auto connection = existingConnection ? existingConnection : _CreateConnectionFromSettings(profile, *controlSettings.DefaultSettings(), hasSessionId, workspaceId, startupCommandlineOverride);
         if (existingConnection)
         {
             connection.Resize(controlSettings.DefaultSettings()->InitialRows(), controlSettings.DefaultSettings()->InitialCols());

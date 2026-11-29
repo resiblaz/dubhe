@@ -366,7 +366,7 @@ namespace winrt::TerminalApp::implementation
         }
         for (auto&& entry : agentResumeEntries)
         {
-            if (WorkspaceAgentResume::IsSupported(entry) &&
+            if ((WorkspaceAgentResume::IsSupported(entry) || WorkspaceAgentResume::IsSupportedAutoResume(entry)) &&
                 std::find(_SessionRestore().StartupWorkspaceIds.begin(), _SessionRestore().StartupWorkspaceIds.end(), entry.WorkspaceId) != _SessionRestore().StartupWorkspaceIds.end())
             {
                 _SessionRestore().AgentResumeEntries.emplace_back(std::move(entry));

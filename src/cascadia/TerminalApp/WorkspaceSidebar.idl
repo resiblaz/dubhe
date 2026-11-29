@@ -40,5 +40,6 @@ namespace TerminalApp
         event Windows.Foundation.TypedEventHandler<WorkspaceSidebar, WorkspaceItemViewModel> ClearNotificationHistoryRequested;
         event Windows.Foundation.TypedEventHandler<WorkspaceSidebar, Object> MarkAllNotificationsReadRequested;
         event Windows.Foundation.TypedEventHandler<WorkspaceSidebar, Object> ClearAllNotificationHistoryRequested;
+        event Windows.Foundation.TypedEventHandler<WorkspaceSidebar, Object> JumpToNextAttentionRequested;
     }
 }

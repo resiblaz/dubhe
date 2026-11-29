@@ -12,6 +12,7 @@
 #include "../TerminalApp/WorkspaceItemViewModel.h"
 #include "../TerminalApp/WorkspaceGitBranch.h"
 #include "../TerminalApp/WorkspaceAgentResume.h"
+#include "../TerminalApp/WorkspaceListeningPorts.h"
 #include "../TerminalApp/WorkspaceSidebar.h"
 #include "../TerminalApp/ShortcutActionDispatch.h"
 #include "../TerminalApp/Tab.h"
@@ -164,6 +165,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceGitBranchParsesStructuredOutput);
         TEST_METHOD(WorkspaceListeningPortsProjectMetadata);
         TEST_METHOD(WorkspaceAgentResumeRejectsUntrustedInput);
+        TEST_METHOD(WorkspaceAgentAutoResumeBuildsSafeShellCommandsAndFiltersLiveProcesses);
         TEST_METHOD(WorkspaceSnapshotOmitsRuntimeProcessState);
         TEST_METHOD(WorkspaceSnapshotOpenIsNonConsuming);
         TEST_METHOD(WorkspaceSnapshotReopensInOwnWorkspace);
@@ -176,6 +178,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceNotificationBadgesFollowHistoryChanges);
         TEST_METHOD(WorkspaceNotificationStateTracksUnread);
         TEST_METHOD(WorkspaceNotificationRefreshIsBounded);
+        TEST_METHOD(WorkspaceAgentStatePriorityJumpAndFocusTransition);
         TEST_METHOD(PaneAttentionState);
 
         TEST_METHOD(TryDuplicateBadTab);
@@ -309,8 +312,8 @@ namespace TerminalAppLocalTests
             VERIFY_IS_NOT_NULL(sidebar.WorkspaceList());
             VERIFY_IS_NOT_NULL(sidebar.NotificationHistory());
             VERIFY_ARE_EQUAL(0u, sidebar.NotificationHistory().Size());
-            VERIFY_IS_TRUE(sidebar.ExpandedWidth() >= 152.0);
-            VERIFY_IS_TRUE(sidebar.ExpandedWidth() <= 240.0);
+            VERIFY_IS_TRUE(sidebar.ExpandedWidth() >= 180.0);
+            VERIFY_IS_TRUE(sidebar.ExpandedWidth() <= 380.0);
             const auto resizeHandle = sidebar.FindName(L"ResizeHandle").as<winrt::Windows::UI::Xaml::Controls::Primitives::Thumb>();
             VERIFY_IS_NOT_NULL(resizeHandle);
             VERIFY_IS_TRUE(resizeHandle.IsTabStop());
@@ -447,13 +450,13 @@ namespace TerminalAppLocalTests
         TestOnUIThread([&]() {
             const auto sidebar = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceSidebar>(page->_workspaceSidebar);
 
-            // Start with 1 Workspace and 1 Surface -> 2 rows (Workspace + Surface).
+            // Start with 1 Workspace and 1 Surface -> 1 flat workspace card row (no nested terminal tree).
             sidebar->RefreshTree();
-            VERIFY_ARE_EQUAL(2u, sidebar->TreeRows().Size());
+            VERIFY_ARE_EQUAL(1u, sidebar->TreeRows().Size());
             const auto initialWorkspaceRow = sidebar->TreeRows().GetAt(0);
-            const auto initialSurfaceRow = sidebar->TreeRows().GetAt(1);
             VERIFY_ARE_EQUAL(winrt::TerminalApp::WorkspaceSidebarRowKind::Workspace, initialWorkspaceRow.Kind());
-            VERIFY_ARE_EQUAL(winrt::TerminalApp::WorkspaceSidebarRowKind::Surface, initialSurfaceRow.Kind());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"1" }, initialWorkspaceRow.OrdinalText());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"1" }, initialWorkspaceRow.PlainTerminalCountText());
 
             // Repeated no-op RefreshTree must update in-place with zero row replacement and zero spurious PropertyChanged.
             uint32_t propertyChangedCount = 0;
@@ -462,12 +465,10 @@ namespace TerminalAppLocalTests
             });
             sidebar->RefreshTree();
             VERIFY_ARE_EQUAL(initialWorkspaceRow, sidebar->TreeRows().GetAt(0));
-            VERIFY_ARE_EQUAL(initialSurfaceRow, sidebar->TreeRows().GetAt(1));
             VERIFY_ARE_EQUAL(0u, propertyChangedCount);
             propRevoker.revoke();
 
-            // Split the active Surface -> 3rd-level Pane leaf rows appear (Workspace + Surface + Pane0 + Pane1),
-            // while existing Workspace and Surface row objects are preserved in-place.
+            // Split the active Surface -> sidebar stays flat (1 Workspace card), terminal count increases to 2.
             const auto firstTab = page->_GetFocusedTabImpl();
             VERIFY_IS_NOT_NULL(firstTab);
             const auto initialPaneId = firstTab->GetActivePane()->Id().value();
@@ -476,17 +477,11 @@ namespace TerminalAppLocalTests
             VERIFY_ARE_NOT_EQUAL(initialPaneId, secondPaneId);
 
             sidebar->RefreshTree();
-            VERIFY_ARE_EQUAL(4u, sidebar->TreeRows().Size());
+            VERIFY_ARE_EQUAL(1u, sidebar->TreeRows().Size());
             VERIFY_ARE_EQUAL(initialWorkspaceRow, sidebar->TreeRows().GetAt(0));
-            VERIFY_ARE_EQUAL(initialSurfaceRow, sidebar->TreeRows().GetAt(1));
-            VERIFY_ARE_EQUAL(winrt::TerminalApp::WorkspaceSidebarRowKind::Pane, sidebar->TreeRows().GetAt(2).Kind());
-            VERIFY_ARE_EQUAL(winrt::TerminalApp::WorkspaceSidebarRowKind::Pane, sidebar->TreeRows().GetAt(3).Kind());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"2" }, initialWorkspaceRow.PlainTerminalCountText());
 
-            // Activating the first Pane row jumps directly back to initialPaneId.
-            page->_WorkspaceActivateRowRequested(page->_workspaceSidebar, sidebar->TreeRows().GetAt(2));
-            VERIFY_ARE_EQUAL(initialPaneId, firstTab->GetActivePane()->Id().value());
-
-            // Add a second surface in Workspace 1 and create Workspace 2.
+            // Add a second surface in Workspace 1 and create Workspace 2 -> 2 flat workspace cards.
             const auto ws1 = page->_WorkspaceItems().GetAt(0);
             page->_OpenNewWorkspaceSurface(ws1);
             VERIFY_ARE_EQUAL(2u, ws1.SurfaceCount());
@@ -495,19 +490,12 @@ namespace TerminalAppLocalTests
             VERIFY_ARE_EQUAL(2u, page->_WorkspaceItems().Size());
             const auto ws2 = page->_WorkspaceItems().GetAt(1);
 
-            // Auto-accordion: ws2 is now selected and expanded; ws1 (unselected) is collapsed.
             sidebar->RefreshTree();
-            VERIFY_IS_TRUE(sidebar->IsWorkspaceCollapsed(ws1.WorkspaceId()));
-            VERIFY_IS_FALSE(sidebar->IsWorkspaceCollapsed(ws2.WorkspaceId()));
-            uint32_t ws1ChildrenWhileCollapsed = 0;
-            for (const auto& row : sidebar->TreeRows())
-            {
-                if (row.Workspace() == ws1 && row.Kind() != winrt::TerminalApp::WorkspaceSidebarRowKind::Workspace)
-                {
-                    ++ws1ChildrenWhileCollapsed;
-                }
-            }
-            VERIFY_ARE_EQUAL(0u, ws1ChildrenWhileCollapsed);
+            VERIFY_ARE_EQUAL(2u, sidebar->TreeRows().Size());
+            VERIFY_ARE_EQUAL(winrt::TerminalApp::WorkspaceSidebarRowKind::Workspace, sidebar->TreeRows().GetAt(0).Kind());
+            VERIFY_ARE_EQUAL(winrt::TerminalApp::WorkspaceSidebarRowKind::Workspace, sidebar->TreeRows().GetAt(1).Kind());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"1" }, sidebar->TreeRows().GetAt(0).OrdinalText());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"2" }, sidebar->TreeRows().GetAt(1).OrdinalText());
 
             // Move surface from Workspace 1 into Workspace 2 and verify invariants.
             page->_WorkspaceMoveSurfaceRequested(movedSurface, ws2, std::nullopt);
@@ -537,14 +525,13 @@ namespace TerminalAppLocalTests
             VERIFY_IS_FALSE(page->_TryHandleWorkspaceNumberKey(VK_CONTROL, 29, false, {}));
             VERIFY_IS_FALSE(page->_TryHandleWorkspaceNumberKey('J', 36, true, ctrl));
 
-            // Search filter temporarily expands unselected ws1; clearing restores accordion collapse state.
+            // Search filter narrows to matching workspace card; clearing restores both flat workspace cards.
             winrt::get_self<winrt::TerminalApp::implementation::WorkspaceItemViewModel>(ws1)->CustomName(L"AlphaOps");
             sidebar->SetSearchQueryForTests(L"alphaops");
-            VERIFY_IS_TRUE(sidebar->TreeRows().Size() >= 2u);
+            VERIFY_ARE_EQUAL(1u, sidebar->TreeRows().Size());
             VERIFY_ARE_EQUAL(ws1.WorkspaceId(), sidebar->TreeRows().GetAt(0).Workspace().WorkspaceId());
             sidebar->SetSearchQueryForTests(L"");
-            VERIFY_IS_TRUE(sidebar->IsWorkspaceCollapsed(ws1.WorkspaceId()));
-            VERIFY_IS_FALSE(sidebar->IsWorkspaceCollapsed(ws2.WorkspaceId()));
+            VERIFY_ARE_EQUAL(2u, sidebar->TreeRows().Size());
         });
     }
 
@@ -1846,6 +1833,168 @@ namespace TerminalAppLocalTests
                                                           true));
     }
 
+    void TabTests::WorkspaceAgentAutoResumeBuildsSafeShellCommandsAndFiltersLiveProcesses()
+    {
+        using namespace winrt::TerminalApp::implementation;
+
+        const winrt::guid wsId{ 0x71c3b33d, 0x1a76, 0x4ea0, { 0x8d, 0x8d, 0x5b, 0x1c, 0x96, 0xf5, 0x4c, 0x43 } };
+        const winrt::guid paneClaude{ 0xaaaa1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x01 } };
+        const winrt::guid paneCodex{ 0xbbbb1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x02 } };
+        const winrt::guid paneAgy{ 0xcccc1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x03 } };
+        const winrt::guid paneExited{ 0xdddd1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x04 } };
+        const winrt::guid paneEndedHook{ 0xeeee1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x05 } };
+
+        auto makeEntry = [&](const winrt::guid& paneId, const std::wstring_view provider, const std::wstring_view sessionId) {
+            AgentResumeInfo info{};
+            info.Version = WorkspaceAgentResume::CurrentVersion;
+            info.WorkspaceId = wsId;
+            info.PaneSessionId = paneId;
+            info.Provider = winrt::hstring{ provider };
+            info.SessionId = winrt::hstring{ sessionId };
+            info.RequiresConfirmation = false;
+            info.AutoResume = true;
+            return info;
+        };
+
+        const auto claudeInfo = makeEntry(paneClaude, L"claude", L"550e8400-e29b-41d4-a716-446655440000");
+        const auto codexInfo = makeEntry(paneCodex, L"codex", L"01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87");
+        const auto agyInfo = makeEntry(paneAgy, L"agy", L"09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87");
+        const auto unsupportedGemini = makeEntry(paneClaude, L"gemini", L"09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87");
+
+        VERIFY_IS_TRUE(WorkspaceAgentResume::IsSupportedAutoResume(claudeInfo));
+        VERIFY_IS_TRUE(WorkspaceAgentResume::IsSupportedAutoResume(codexInfo));
+        VERIFY_IS_TRUE(WorkspaceAgentResume::IsSupportedAutoResume(agyInfo));
+        VERIFY_IS_FALSE(WorkspaceAgentResume::IsSupportedAutoResume(unsupportedGemini));
+        VERIFY_IS_FALSE(WorkspaceAgentResume::IsSupported(claudeInfo));
+
+        VERIFY_ARE_EQUAL(
+            LR"(pwsh.exe -NoLogo -NoExit -Command "& 'C:\Users\dev\.local\bin\claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"pwsh.exe -NoLogo", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
+        VERIFY_ARE_EQUAL(
+            LR"(powershell.exe -NoExit -Command "& 'C:\Users\dev\AppData\Roaming\npm\codex.cmd' resume 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(codexInfo, L"powershell.exe", L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd"));
+        VERIFY_ARE_EQUAL(
+            LR"(C:\Windows\System32\cmd.exe /k ""C:\Users\dev\AppData\Local\agy\bin\agy.exe" --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(agyInfo, L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe"));
+        VERIFY_ARE_EQUAL(
+            LR"("C:\Program Files\PowerShell\7\pwsh.exe" -NoExit -Command "& 'C:\Users\dev\.local\bin\claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"C:\\Program Files\\PowerShell\\7\\pwsh.exe", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
+        VERIFY_ARE_EQUAL(
+            LR"("C:\Program Files\Git\bin\bash.exe" -i -c "'C:/Users/dev/.local/bin/claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000; exec bash -i")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"C:\\Program Files\\Git\\bin\\bash.exe", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
+
+        VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"pwsh.exe -Command echo hi", L"C:\\Tools\\claude.exe").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(codexInfo, L"cmd.exe /c dir", L"C:\\Tools\\codex.cmd").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(agyInfo, L"wsl.exe -d Ubuntu", L"C:\\Tools\\agy.exe").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"pwsh.exe", L"\\\\unc\\share\\claude.exe").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"pwsh.exe", L"C:\\Tools\\bad'quote\\claude.exe").empty());
+
+        const auto tempDir = std::filesystem::temp_directory_path() / L"winmux_agent_resume_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tempDir, ec);
+        std::filesystem::create_directories(tempDir, ec);
+        const auto cleanup = wil::scope_exit([&]() noexcept {
+            std::error_code removeEc;
+            std::filesystem::remove_all(tempDir, removeEc);
+        });
+
+        const auto fakeCli = tempDir / L"claude.exe";
+        const auto fakeTranscript = tempDir / L"transcript.jsonl";
+        {
+            std::ofstream out(fakeCli, std::ios::binary);
+            out << "stub";
+        }
+        auto preflightInfo = claudeInfo;
+        preflightInfo.TranscriptPath = winrt::hstring{ fakeTranscript.wstring() };
+        VERIFY_IS_FALSE(WorkspaceAgentResume::PassesAutoResumePreflight(preflightInfo, fakeCli.wstring()));
+        {
+            std::ofstream out(fakeTranscript, std::ios::binary);
+            out << "{}\n";
+        }
+        VERIFY_IS_TRUE(WorkspaceAgentResume::PassesAutoResumePreflight(preflightInfo, fakeCli.wstring()));
+
+        const auto sessionsFile = tempDir / L"agent-sessions.json";
+        {
+            std::ofstream out(sessionsFile, std::ios::binary);
+            out << R"({
+                "version": 1,
+                "sessionsByPane": {
+                    "aaaa1111-2222-4333-8444-555555555501": {
+                        "provider": "claude",
+                        "sessionId": "550e8400-e29b-41d4-a716-446655440000",
+                        "cwd": "C:\\repo\\claude",
+                        "transcriptPath": "C:\\tmp\\t.jsonl",
+                        "active": true,
+                        "updatedAt": 100
+                    },
+                    "bbbb1111-2222-4333-8444-555555555502": {
+                        "provider": "codex",
+                        "sessionId": "01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87",
+                        "cwd": "C:\\repo\\codex",
+                        "active": true,
+                        "updatedAt": 100
+                    },
+                    "cccc1111-2222-4333-8444-555555555503": {
+                        "provider": "agy",
+                        "sessionId": "09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87",
+                        "cwd": "C:\\repo\\agy",
+                        "active": true,
+                        "updatedAt": 100
+                    },
+                    "dddd1111-2222-4333-8444-555555555504": {
+                        "provider": "codex",
+                        "sessionId": "01958cf7-9d2b-4ecc-bc65-2e3c0fd09f88",
+                        "cwd": "C:\\repo\\exited",
+                        "active": true,
+                        "updatedAt": 100
+                    },
+                    "eeee1111-2222-4333-8444-555555555505": {
+                        "provider": "claude",
+                        "sessionId": "550e8400-e29b-41d4-a716-446655440005",
+                        "cwd": "C:\\repo\\ended",
+                        "active": false,
+                        "updatedAt": 100
+                    }
+                }
+            })";
+        }
+
+        const auto tracked = WorkspaceAgentResume::LoadTrackedAgentSessions(sessionsFile);
+        VERIFY_ARE_EQUAL(5u, tracked.size());
+
+        const std::vector<uint32_t> roots{ 100, 200, 300, 400, 500 };
+        const std::vector<WorkspaceListeningPorts::ProcessRecord> processes{
+            { 100, 1, L"pwsh.exe", L"pwsh.exe" },
+            { 101, 100, L"claude.exe", L"claude.exe" },
+            { 102, 101, L"git.exe", L"git status" },
+            { 200, 1, L"pwsh.exe", L"pwsh.exe" },
+            { 201, 200, L"node.exe", L"node C:\\Users\\dev\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" },
+            { 300, 1, L"pwsh.exe", L"pwsh.exe" },
+            { 301, 300, L"agy.exe", L"agy.exe" },
+            { 400, 1, L"pwsh.exe", L"pwsh.exe" },
+            { 500, 1, L"pwsh.exe", L"pwsh.exe" },
+            { 501, 500, L"claude.exe", L"claude.exe" },
+        };
+        const auto runningAgents = WorkspaceListeningPorts::MapRunningAgentsToRoots(roots, processes);
+
+        const std::vector<WorkspaceAgentResume::LivePaneInfo> livePanes{
+            { wsId, paneClaude, 100, L"C:\\fallback" },
+            { wsId, paneCodex, 200, L"C:\\fallback" },
+            { wsId, paneAgy, 300, L"C:\\fallback" },
+            { wsId, paneExited, 400, L"C:\\fallback" },
+            { wsId, paneEndedHook, 500, L"C:\\fallback" },
+        };
+
+        const auto collected = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, tracked, runningAgents);
+        VERIFY_ARE_EQUAL(3u, collected.size());
+        VERIFY_ARE_EQUAL(paneClaude, collected[0].PaneSessionId);
+        VERIFY_ARE_EQUAL(L"claude", collected[0].Provider);
+        VERIFY_ARE_EQUAL(L"C:\\tmp\\t.jsonl", collected[0].TranscriptPath);
+        VERIFY_ARE_EQUAL(paneCodex, collected[1].PaneSessionId);
+        VERIFY_ARE_EQUAL(L"codex", collected[1].Provider);
+        VERIFY_ARE_EQUAL(paneAgy, collected[2].PaneSessionId);
+        VERIFY_ARE_EQUAL(L"agy", collected[2].Provider);
+    }
     void TabTests::WorkspaceSnapshotOmitsRuntimeProcessState()
     {
         const auto page = _commonSetup();
@@ -2154,6 +2303,71 @@ namespace TerminalAppLocalTests
             item.MarkAllNotificationsRead();
             VERIFY_ARE_EQUAL(0u, first.TabStatus().UnreadNotificationCount());
             VERIFY_IS_TRUE(first.TabStatus().NotificationText().empty());
+        });
+    }
+
+    void TabTests::WorkspaceAgentStatePriorityJumpAndFocusTransition()
+    {
+        const auto page = _commonSetup();
+        TestOnUIThread([&]() {
+            using AgentPhase = winrt::TerminalApp::implementation::AgentActivityPhase;
+
+            page->_SidebarController().Enabled = true;
+            page->_OpenNewTab(NewTerminalArgs{ 1 });
+            page->_OpenNewTab(NewTerminalArgs{ 2 });
+
+            const auto item = page->_WorkspaceItems().GetAt(0);
+            const auto tab0 = page->_tabs.GetAt(0);
+            const auto tab1 = page->_tabs.GetAt(1);
+            const auto tab2 = page->_tabs.GetAt(2);
+            const auto tab0Impl = page->_GetTabImpl(tab0);
+            const auto tab1Impl = page->_GetTabImpl(tab1);
+            const auto tab2Impl = page->_GetTabImpl(tab2);
+            const auto pane0 = tab0Impl->GetActivePane();
+            const auto pane1 = tab1Impl->GetActivePane();
+            const auto pane2 = tab2Impl->GetActivePane();
+
+            page->_SelectTab(0);
+            page->_activated = true;
+
+            // Focused pane receiving Completed immediately downgrades to Idle without raising attention.
+            page->_HandleAgentStateUpdate(item, tab0Impl, pane0, L"claude", AgentPhase::Completed, L"Claude Code", L"Finished");
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::Idle), static_cast<int>(pane0->AgentPhase()));
+            VERIFY_IS_FALSE(pane0->HasAttention());
+
+            // Unfocused pane 1 completes, unfocused pane 2 awaits approval.
+            page->_HandleAgentStateUpdate(item, tab1Impl, pane1, L"claude", AgentPhase::Completed, L"Claude Code", L"Build done");
+            page->_HandleAgentStateUpdate(item, tab2Impl, pane2, L"codex", AgentPhase::WaitingApproval, L"Codex", L"Bash: git push");
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::Completed), static_cast<int>(pane1->AgentPhase()));
+            VERIFY_IS_TRUE(pane1->HasAttention());
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::WaitingApproval), static_cast<int>(pane2->AgentPhase()));
+            VERIFY_IS_TRUE(pane2->HasAttention());
+
+            // 1st Ctrl+Shift+U jump prioritizes WaitingApproval (tab2) over Completed (tab1),
+            // and preserves WaitingApproval until the agent transitions out of it.
+            VERIFY_IS_TRUE(page->_FocusLatestWorkspaceNotification());
+            VERIFY_ARE_EQUAL(tab2, page->_GetFocusedTab());
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::WaitingApproval), static_cast<int>(pane2->AgentPhase()));
+
+            // 2nd Ctrl+Shift+U jump cycles past focused WaitingApproval to Completed (tab1),
+            // transitioning tab1 from Completed -> Idle.
+            VERIFY_IS_TRUE(page->_FocusLatestWorkspaceNotification());
+            VERIFY_ARE_EQUAL(tab1, page->_GetFocusedTab());
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::Idle), static_cast<int>(pane1->AgentPhase()));
+            VERIFY_IS_FALSE(pane1->HasAttention());
+
+            // 3rd Ctrl+Shift+U jump returns to remaining WaitingApproval (tab2).
+            VERIFY_IS_TRUE(page->_FocusLatestWorkspaceNotification());
+            VERIFY_ARE_EQUAL(tab2, page->_GetFocusedTab());
+
+            // Transitioning tab2 to Thinking and then None clears phase and provider cleanly.
+            page->_HandleAgentStateUpdate(item, tab2Impl, pane2, L"codex", AgentPhase::Thinking, L"Codex", L"Running tests");
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::Thinking), static_cast<int>(pane2->AgentPhase()));
+            VERIFY_IS_FALSE(pane2->HasAttention());
+
+            page->_HandleAgentStateUpdate(item, tab2Impl, pane2, L"codex", AgentPhase::None, L"", L"");
+            VERIFY_ARE_EQUAL(static_cast<int>(AgentPhase::None), static_cast<int>(pane2->AgentPhase()));
+            VERIFY_IS_TRUE(pane2->AgentProvider().empty());
         });
     }
 

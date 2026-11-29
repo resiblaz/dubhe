@@ -37,6 +37,17 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring NotificationAutomationName;
         winrt::hstring NotificationHistoryCountText;
         winrt::hstring AutomationName;
+        winrt::hstring AgentPhaseBadgeText;
+        winrt::hstring AgentPhaseDetail;
+        winrt::hstring OrdinalText;
+        winrt::hstring TerminalCountText;
+        winrt::hstring NeedsYouBadgeText;
+        winrt::hstring RunningBadgeText;
+        winrt::hstring CompletedBadgeText;
+        winrt::hstring AgyCountText;
+        winrt::hstring ClaudeCountText;
+        winrt::hstring CodexCountText;
+        winrt::hstring PlainTerminalCountText;
 
         bool IsPinned{};
         bool IsSelected{};
@@ -44,6 +55,9 @@ namespace winrt::TerminalApp::implementation
         bool IsCollapsed{};
         bool IsRunning{};
         bool HasAttention{};
+        bool IsThinking{};
+        bool IsWaitingApproval{};
+        bool IsCompleted{};
         bool ShowCollapsedUnread{};
         bool HasAgentResume{};
         bool IsVimActive{};
@@ -51,6 +65,8 @@ namespace winrt::TerminalApp::implementation
         bool IsClaudeIcon{};
         bool IsCodexIcon{};
         bool IsAgyIcon{};
+        bool ShowAgentStripSeparator{};
+        bool HasAgentStrip{};
     };
 
     struct WorkspaceSidebarRow : WorkspaceSidebarRowT<WorkspaceSidebarRow>
@@ -84,6 +100,17 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring NotificationAutomationName() const noexcept { return _notificationAutomationName; }
         winrt::hstring NotificationHistoryCountText() const noexcept { return _notificationHistoryCountText; }
         winrt::hstring AutomationName() const noexcept { return _automationName; }
+        winrt::hstring AgentPhaseBadgeText() const noexcept { return _agentPhaseBadgeText; }
+        winrt::hstring AgentPhaseDetail() const noexcept { return _agentPhaseDetail; }
+        winrt::hstring OrdinalText() const noexcept { return _ordinalText; }
+        winrt::hstring TerminalCountText() const noexcept { return _terminalCountText; }
+        winrt::hstring NeedsYouBadgeText() const noexcept { return _needsYouBadgeText; }
+        winrt::hstring RunningBadgeText() const noexcept { return _runningBadgeText; }
+        winrt::hstring CompletedBadgeText() const noexcept { return _completedBadgeText; }
+        winrt::hstring AgyCountText() const noexcept { return _agyCountText; }
+        winrt::hstring ClaudeCountText() const noexcept { return _claudeCountText; }
+        winrt::hstring CodexCountText() const noexcept { return _codexCountText; }
+        winrt::hstring PlainTerminalCountText() const noexcept { return _plainTerminalCountText; }
 
         bool IsPinned() const noexcept { return _isPinned; }
         bool IsSelected() const noexcept { return _isSelected; }
@@ -91,7 +118,10 @@ namespace winrt::TerminalApp::implementation
         bool IsCollapsed() const noexcept { return _isCollapsed; }
         bool IsRunning() const noexcept { return _isRunning; }
         bool HasAttention() const noexcept { return _hasAttention; }
-        bool IsIdle() const noexcept { return !_isRunning && !_hasAttention; }
+        bool IsThinking() const noexcept { return _isThinking; }
+        bool IsWaitingApproval() const noexcept { return _isWaitingApproval; }
+        bool IsCompleted() const noexcept { return _isCompleted; }
+        bool IsIdle() const noexcept { return !_isRunning && !_hasAttention && !_isThinking && !_isWaitingApproval && !_isCompleted; }
         bool ShowCollapsedUnread() const noexcept { return _showCollapsedUnread; }
         bool HasAgentResume() const noexcept { return _hasAgentResume; }
         bool IsVimActive() const noexcept { return _isVimActive; }
@@ -99,6 +129,8 @@ namespace winrt::TerminalApp::implementation
         bool IsClaudeIcon() const noexcept { return _isClaudeIcon; }
         bool IsCodexIcon() const noexcept { return _isCodexIcon; }
         bool IsAgyIcon() const noexcept { return _isAgyIcon; }
+        bool ShowAgentStripSeparator() const noexcept { return _showAgentStripSeparator; }
+        bool HasAgentStrip() const noexcept { return _hasAgentStrip; }
 
         til::property_changed_event PropertyChanged;
 
@@ -145,6 +177,17 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring _notificationAutomationName;
         winrt::hstring _notificationHistoryCountText;
         winrt::hstring _automationName;
+        winrt::hstring _agentPhaseBadgeText;
+        winrt::hstring _agentPhaseDetail;
+        winrt::hstring _ordinalText;
+        winrt::hstring _terminalCountText;
+        winrt::hstring _needsYouBadgeText;
+        winrt::hstring _runningBadgeText;
+        winrt::hstring _completedBadgeText;
+        winrt::hstring _agyCountText;
+        winrt::hstring _claudeCountText;
+        winrt::hstring _codexCountText;
+        winrt::hstring _plainTerminalCountText;
 
         bool _isPinned{};
         bool _isSelected{};
@@ -152,6 +195,9 @@ namespace winrt::TerminalApp::implementation
         bool _isCollapsed{};
         bool _isRunning{};
         bool _hasAttention{};
+        bool _isThinking{};
+        bool _isWaitingApproval{};
+        bool _isCompleted{};
         bool _showCollapsedUnread{};
         bool _hasAgentResume{};
         bool _isVimActive{};
@@ -159,6 +205,8 @@ namespace winrt::TerminalApp::implementation
         bool _isClaudeIcon{};
         bool _isCodexIcon{};
         bool _isAgyIcon{};
+        bool _showAgentStripSeparator{};
+        bool _hasAgentStrip{};
     };
 
     struct WorkspaceSidebarRowTemplateSelector : WorkspaceSidebarRowTemplateSelectorT<WorkspaceSidebarRowTemplateSelector>

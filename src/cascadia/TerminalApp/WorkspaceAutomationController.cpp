@@ -313,6 +313,22 @@ namespace winrt::TerminalApp::implementation
                 return L"terminal";
             }
         };
+        const auto agentPhaseName = [](const AgentActivityPhase phase) -> std::wstring_view {
+            switch (phase)
+            {
+            case AgentActivityPhase::Idle:
+                return L"idle";
+            case AgentActivityPhase::Thinking:
+                return L"thinking";
+            case AgentActivityPhase::WaitingApproval:
+                return L"waiting_approval";
+            case AgentActivityPhase::Completed:
+                return L"completed";
+            case AgentActivityPhase::None:
+            default:
+                return L"none";
+            }
+        };
         const auto sidebarImpl = _page._workspaceSidebar ? winrt::get_self<implementation::WorkspaceSidebar>(_page._workspaceSidebar) : nullptr;
         const auto paneJson = [&](const std::shared_ptr<Pane>& pane, const winrt::guid& surfaceId, const bool active) {
             JsonObject value;
@@ -321,6 +337,9 @@ namespace winrt::TerminalApp::implementation
             value.Insert(L"active", JsonValue::CreateBooleanValue(active));
             value.Insert(L"connectionClosed", JsonValue::CreateBooleanValue(pane->IsConnectionClosed()));
             value.Insert(L"hasAttention", JsonValue::CreateBooleanValue(pane->HasAttention()));
+            value.Insert(L"agentPhase", JsonValue::CreateStringValue(agentPhaseName(pane->AgentPhase())));
+            value.Insert(L"agentProvider", JsonValue::CreateStringValue(pane->AgentProvider()));
+            value.Insert(L"agentDetail", JsonValue::CreateStringValue(pane->AgentDetail()));
 
             winrt::hstring paneTitle;
             if (const auto content = pane->GetContent())
@@ -370,6 +389,16 @@ namespace winrt::TerminalApp::implementation
                     {
                         allowTitleFallback = false;
                     }
+                }
+            }
+            if (agentIcon == SidebarIconKind::Terminal &&
+                pane->AgentPhase() != AgentActivityPhase::None &&
+                !pane->AgentProvider().empty())
+            {
+                agentIcon = WorkspaceSidebarTreeModel::DetectIconKind(pane->AgentProvider());
+                if (agentIcon != SidebarIconKind::Terminal)
+                {
+                    allowTitleFallback = false;
                 }
             }
             if (allowTitleFallback && agentIcon == SidebarIconKind::Terminal)
@@ -976,6 +1005,74 @@ namespace winrt::TerminalApp::implementation
             result.Insert(L"paneId", JsonValue::CreateNumberValue(request.PaneId.value()));
             result.Insert(L"text", JsonValue::CreateStringValue(content.Text));
             result.Insert(L"truncated", JsonValue::CreateBooleanValue(content.Truncated));
+            return WorkspaceAutomationProtocol::MakeResult(request.Id, result);
+        }
+        case WorkspaceAutomationMethod::AgentState:
+        {
+            const auto workspaceIndex = findWorkspace(request.WorkspaceId.value());
+            if (!workspaceIndex)
+            {
+                return WorkspaceAutomationProtocol::MakeError(request.Id, "workspace_not_found", "Workspace was not found in this window");
+            }
+
+            const auto item = _workspaceItems.GetAt(workspaceIndex.value());
+            const auto itemImpl = winrt::get_self<WorkspaceItemViewModel>(item);
+            const auto targetSessionId = request.PaneSessionId.value();
+
+            winrt::com_ptr<Tab> matchedTab;
+            std::shared_ptr<Pane> matchedPane;
+            winrt::guid matchedSurfaceId{};
+
+            for (const auto& surface : item.Surfaces())
+            {
+                const auto tabImpl = _GetTabImpl(surface);
+                if (!tabImpl || !tabImpl->GetRootPane())
+                {
+                    continue;
+                }
+                const auto candidate = tabImpl->GetRootPane()->WalkTree([&](const auto& pane) -> std::shared_ptr<Pane> {
+                    if (!pane || !pane->Id().has_value())
+                    {
+                        return nullptr;
+                    }
+                    if (const auto control = pane->GetTerminalControl())
+                    {
+                        if (const auto connection = control.Connection(); connection && connection.SessionId() == targetSessionId)
+                        {
+                            return pane;
+                        }
+                    }
+                    return nullptr;
+                });
+                if (candidate)
+                {
+                    matchedTab = tabImpl;
+                    matchedPane = candidate;
+                    matchedSurfaceId = itemImpl->SurfaceIdForTab(surface);
+                    break;
+                }
+            }
+
+            if (!matchedTab || !matchedPane || !matchedPane->Id().has_value())
+            {
+                return WorkspaceAutomationProtocol::MakeError(request.Id, "pane_not_found", "Pane session was not found in the requested workspace");
+            }
+
+            _page._HandleAgentStateUpdate(item,
+                                          matchedTab,
+                                          matchedPane,
+                                          request.AgentProvider,
+                                          request.AgentPhase,
+                                          request.Title,
+                                          request.Text);
+
+            JsonObject result;
+            result.Insert(L"workspaceId", JsonValue::CreateStringValue(::Microsoft::Console::Utils::GuidToPlainString(item.WorkspaceId())));
+            result.Insert(L"surfaceId", JsonValue::CreateStringValue(::Microsoft::Console::Utils::GuidToPlainString(matchedSurfaceId)));
+            result.Insert(L"paneId", JsonValue::CreateNumberValue(matchedPane->Id().value()));
+            result.Insert(L"provider", JsonValue::CreateStringValue(matchedPane->AgentProvider()));
+            result.Insert(L"phase", JsonValue::CreateStringValue(agentPhaseName(matchedPane->AgentPhase())));
+            result.Insert(L"accepted", JsonValue::CreateBooleanValue(true));
             return WorkspaceAutomationProtocol::MakeResult(request.Id, result);
         }
         }

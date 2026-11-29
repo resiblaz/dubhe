@@ -53,6 +53,17 @@ namespace winrt::TerminalApp::implementation
         _notificationAutomationName = std::move(next.NotificationAutomationName);
         _notificationHistoryCountText = std::move(next.NotificationHistoryCountText);
         _automationName = std::move(next.AutomationName);
+        _agentPhaseBadgeText = std::move(next.AgentPhaseBadgeText);
+        _agentPhaseDetail = std::move(next.AgentPhaseDetail);
+        _ordinalText = std::move(next.OrdinalText);
+        _terminalCountText = std::move(next.TerminalCountText);
+        _needsYouBadgeText = std::move(next.NeedsYouBadgeText);
+        _runningBadgeText = std::move(next.RunningBadgeText);
+        _completedBadgeText = std::move(next.CompletedBadgeText);
+        _agyCountText = std::move(next.AgyCountText);
+        _claudeCountText = std::move(next.ClaudeCountText);
+        _codexCountText = std::move(next.CodexCountText);
+        _plainTerminalCountText = std::move(next.PlainTerminalCountText);
 
         _isPinned = next.IsPinned;
         _isSelected = next.IsSelected;
@@ -60,6 +71,9 @@ namespace winrt::TerminalApp::implementation
         _isCollapsed = next.IsCollapsed;
         _isRunning = next.IsRunning;
         _hasAttention = next.HasAttention;
+        _isThinking = next.IsThinking;
+        _isWaitingApproval = next.IsWaitingApproval;
+        _isCompleted = next.IsCompleted;
         _showCollapsedUnread = next.ShowCollapsedUnread;
         _hasAgentResume = next.HasAgentResume;
         _isVimActive = next.IsVimActive;
@@ -67,6 +81,8 @@ namespace winrt::TerminalApp::implementation
         _isClaudeIcon = next.IsClaudeIcon;
         _isCodexIcon = next.IsCodexIcon;
         _isAgyIcon = next.IsAgyIcon;
+        _showAgentStripSeparator = next.ShowAgentStripSeparator;
+        _hasAgentStrip = next.HasAgentStrip;
     }
 
     bool WorkspaceSidebarRow::UpdateFrom(const WorkspaceSidebarRowData& next)
@@ -105,6 +121,17 @@ namespace winrt::TerminalApp::implementation
         updateField(_notificationAutomationName, next.NotificationAutomationName, L"NotificationAutomationName");
         updateField(_notificationHistoryCountText, next.NotificationHistoryCountText, L"NotificationHistoryCountText");
         updateField(_automationName, next.AutomationName, L"AutomationName");
+        updateField(_agentPhaseBadgeText, next.AgentPhaseBadgeText, L"AgentPhaseBadgeText");
+        updateField(_agentPhaseDetail, next.AgentPhaseDetail, L"AgentPhaseDetail");
+        updateField(_ordinalText, next.OrdinalText, L"OrdinalText");
+        updateField(_terminalCountText, next.TerminalCountText, L"TerminalCountText");
+        updateField(_needsYouBadgeText, next.NeedsYouBadgeText, L"NeedsYouBadgeText");
+        updateField(_runningBadgeText, next.RunningBadgeText, L"RunningBadgeText");
+        updateField(_completedBadgeText, next.CompletedBadgeText, L"CompletedBadgeText");
+        updateField(_agyCountText, next.AgyCountText, L"AgyCountText");
+        updateField(_claudeCountText, next.ClaudeCountText, L"ClaudeCountText");
+        updateField(_codexCountText, next.CodexCountText, L"CodexCountText");
+        updateField(_plainTerminalCountText, next.PlainTerminalCountText, L"PlainTerminalCountText");
 
         updateField(_isPinned, next.IsPinned, L"IsPinned");
         updateField(_isSelected, next.IsSelected, L"IsSelected");
@@ -112,6 +139,9 @@ namespace winrt::TerminalApp::implementation
         updateField(_isCollapsed, next.IsCollapsed, L"IsCollapsed");
         updateField(_isRunning, next.IsRunning, L"IsRunning");
         updateField(_hasAttention, next.HasAttention, L"HasAttention");
+        updateField(_isThinking, next.IsThinking, L"IsThinking");
+        updateField(_isWaitingApproval, next.IsWaitingApproval, L"IsWaitingApproval");
+        updateField(_isCompleted, next.IsCompleted, L"IsCompleted");
         if (IsIdle() != wasIdle)
         {
             anyChanged = true;
@@ -124,6 +154,8 @@ namespace winrt::TerminalApp::implementation
         updateField(_isClaudeIcon, next.IsClaudeIcon, L"IsClaudeIcon");
         updateField(_isCodexIcon, next.IsCodexIcon, L"IsCodexIcon");
         updateField(_isAgyIcon, next.IsAgyIcon, L"IsAgyIcon");
+        updateField(_showAgentStripSeparator, next.ShowAgentStripSeparator, L"ShowAgentStripSeparator");
+        updateField(_hasAgentStrip, next.HasAgentStrip, L"HasAgentStrip");
 
         return anyChanged;
     }
@@ -164,6 +196,17 @@ namespace winrt::TerminalApp::implementation
         updateField(_notificationAutomationName, next._notificationAutomationName, L"NotificationAutomationName");
         updateField(_notificationHistoryCountText, next._notificationHistoryCountText, L"NotificationHistoryCountText");
         updateField(_automationName, next._automationName, L"AutomationName");
+        updateField(_agentPhaseBadgeText, next._agentPhaseBadgeText, L"AgentPhaseBadgeText");
+        updateField(_agentPhaseDetail, next._agentPhaseDetail, L"AgentPhaseDetail");
+        updateField(_ordinalText, next._ordinalText, L"OrdinalText");
+        updateField(_terminalCountText, next._terminalCountText, L"TerminalCountText");
+        updateField(_needsYouBadgeText, next._needsYouBadgeText, L"NeedsYouBadgeText");
+        updateField(_runningBadgeText, next._runningBadgeText, L"RunningBadgeText");
+        updateField(_completedBadgeText, next._completedBadgeText, L"CompletedBadgeText");
+        updateField(_agyCountText, next._agyCountText, L"AgyCountText");
+        updateField(_claudeCountText, next._claudeCountText, L"ClaudeCountText");
+        updateField(_codexCountText, next._codexCountText, L"CodexCountText");
+        updateField(_plainTerminalCountText, next._plainTerminalCountText, L"PlainTerminalCountText");
 
         updateField(_isPinned, next._isPinned, L"IsPinned");
         updateField(_isSelected, next._isSelected, L"IsSelected");
@@ -171,6 +214,9 @@ namespace winrt::TerminalApp::implementation
         updateField(_isCollapsed, next._isCollapsed, L"IsCollapsed");
         updateField(_isRunning, next._isRunning, L"IsRunning");
         updateField(_hasAttention, next._hasAttention, L"HasAttention");
+        updateField(_isThinking, next._isThinking, L"IsThinking");
+        updateField(_isWaitingApproval, next._isWaitingApproval, L"IsWaitingApproval");
+        updateField(_isCompleted, next._isCompleted, L"IsCompleted");
         if (IsIdle() != wasIdle)
         {
             anyChanged = true;
@@ -183,6 +229,8 @@ namespace winrt::TerminalApp::implementation
         updateField(_isClaudeIcon, next._isClaudeIcon, L"IsClaudeIcon");
         updateField(_isCodexIcon, next._isCodexIcon, L"IsCodexIcon");
         updateField(_isAgyIcon, next._isAgyIcon, L"IsAgyIcon");
+        updateField(_showAgentStripSeparator, next._showAgentStripSeparator, L"ShowAgentStripSeparator");
+        updateField(_hasAgentStrip, next._hasAgentStrip, L"HasAgentStrip");
 
         return anyChanged;
     }

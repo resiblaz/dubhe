@@ -42,6 +42,17 @@ namespace TerminalApp
         String NotificationAutomationName { get; };
         String NotificationHistoryCountText { get; };
         String AutomationName { get; };
+        String AgentPhaseBadgeText { get; };
+        String AgentPhaseDetail { get; };
+        String OrdinalText { get; };
+        String TerminalCountText { get; };
+        String NeedsYouBadgeText { get; };
+        String RunningBadgeText { get; };
+        String CompletedBadgeText { get; };
+        String AgyCountText { get; };
+        String ClaudeCountText { get; };
+        String CodexCountText { get; };
+        String PlainTerminalCountText { get; };
 
         Boolean IsPinned { get; };
         Boolean IsSelected { get; };
@@ -49,6 +60,9 @@ namespace TerminalApp
         Boolean IsCollapsed { get; };
         Boolean IsRunning { get; };
         Boolean HasAttention { get; };
+        Boolean IsThinking { get; };
+        Boolean IsWaitingApproval { get; };
+        Boolean IsCompleted { get; };
         Boolean IsIdle { get; };
         Boolean ShowCollapsedUnread { get; };
         Boolean HasAgentResume { get; };
@@ -57,6 +71,8 @@ namespace TerminalApp
         Boolean IsClaudeIcon { get; };
         Boolean IsCodexIcon { get; };
         Boolean IsAgyIcon { get; };
+        Boolean ShowAgentStripSeparator { get; };
+        Boolean HasAgentStrip { get; };
     }
 
     [default_interface] runtimeclass WorkspaceSidebarRowTemplateSelector : Windows.UI.Xaml.Controls.DataTemplateSelector

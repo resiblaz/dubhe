@@ -60,6 +60,10 @@ namespace winrt::TerminalApp::implementation
         til::typed_event<TerminalApp::WorkspaceSidebar, TerminalApp::Tab> SplitSurfaceRequested;
         til::event<winrt::delegate<TerminalApp::WorkspaceItemViewModel, uint32_t>> ReorderWorkspaceRequested;
         til::event<winrt::delegate<TerminalApp::Tab, TerminalApp::WorkspaceItemViewModel, std::optional<uint32_t>>> MoveSurfaceRequested;
+        til::event<winrt::delegate<>> ToggleUsageOverlayRequested;
+
+        void UpdateUsageFooterSummary(const winrt::hstring& text);
+        void SetFlatWorkspaceModeForTests(bool flat);
 
         til::typed_event<TerminalApp::WorkspaceSidebar, TerminalApp::WorkspaceItemViewModel> PinRequested;
         til::typed_event<TerminalApp::WorkspaceSidebar, TerminalApp::WorkspaceItemViewModel> CloseRequested;
@@ -75,6 +79,7 @@ namespace winrt::TerminalApp::implementation
         til::typed_event<TerminalApp::WorkspaceSidebar, TerminalApp::WorkspaceItemViewModel> ClearNotificationHistoryRequested;
         til::typed_event<TerminalApp::WorkspaceSidebar, Windows::Foundation::IInspectable> MarkAllNotificationsReadRequested;
         til::typed_event<TerminalApp::WorkspaceSidebar, Windows::Foundation::IInspectable> ClearAllNotificationHistoryRequested;
+        til::typed_event<TerminalApp::WorkspaceSidebar, Windows::Foundation::IInspectable> JumpToNextAttentionRequested;
 
         void _Toggle_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _CollapseAll_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
@@ -84,6 +89,9 @@ namespace winrt::TerminalApp::implementation
         void _FilterAll_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _FilterAttention_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _FilterRunning_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _NextAttention_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _ThinkingIndicator_Loaded(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _ThinkingIndicator_Unloaded(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _Resize_DragDelta(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Controls::Primitives::DragDeltaEventArgs& args);
         void _Resize_PreviewKeyDown(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
         void _WorkspaceList_KeyDown(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
@@ -129,12 +137,15 @@ namespace winrt::TerminalApp::implementation
         void _RemoteBridgeTunnel_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _RemoteBridgeRevokeDevice_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _SidebarFooterRemote_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _SidebarUsage_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
 
     private:
-        static constexpr double MinimumExpandedWidth{ 152.0 };
-        static constexpr double MaximumExpandedWidth{ 360.0 };
-        static constexpr double DefaultExpandedWidth{ 232.0 };
-        static constexpr double PreviousDefaultExpandedWidth{ 200.0 };
+        static constexpr double MinimumExpandedWidth{ 180.0 };
+        static constexpr double MaximumExpandedWidth{ 380.0 };
+        static constexpr double DefaultExpandedWidth{ 260.0 };
+        static constexpr double PreviousFloatingDefaultExpandedWidth{ 288.0 };
+        static constexpr double PreviousDefaultExpandedWidth{ 232.0 };
+        static constexpr double Legacy200DefaultExpandedWidth{ 200.0 };
         static constexpr double LegacyDefaultExpandedWidth{ 280.0 };
         static constexpr double CompactLegacyDefaultExpandedWidth{ 176.0 };
         static constexpr double CollapsedWidth{ 0.0 };
@@ -181,9 +192,15 @@ namespace winrt::TerminalApp::implementation
         std::optional<uint32_t> _activePaneId;
         struct FilterHeaderState
         {
+            uint32_t TotalWorkspaceCount{ 0 };
+            uint32_t AttentionWorkspaceCount{ 0 };
+            uint32_t RunningWorkspaceCount{ 0 };
             uint32_t TotalSurfaceCount{ 0 };
             uint32_t AttentionSurfaceCount{ 0 };
             uint32_t RunningSurfaceCount{ 0 };
+            uint32_t WaitingApprovalCount{ 0 };
+            uint32_t CompletedCount{ 0 };
+            uint32_t ThinkingCount{ 0 };
             SidebarFilterMode FilterMode{ SidebarFilterMode::All };
             bool AnyWorkspaceExpanded{ false };
             bool ShowEmptyState{ false };

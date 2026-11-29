@@ -304,6 +304,12 @@ namespace winrt::TerminalApp::implementation
                 page->_WorkspaceMoveSurfaceRequested(surface, targetWorkspace, targetIndex);
             }
         });
+        workspaceSidebarImpl->ToggleUsageOverlayRequested([weakThis{ get_weak() }]() {
+            if (const auto page = weakThis.get())
+            {
+                page->_ToggleUsageOverlay();
+            }
+        });
 
         _workspaceSidebar.PinRequested({ get_weak(), &TerminalPage::_WorkspacePinRequested });
         _workspaceSidebar.CloseRequested({ get_weak(), &TerminalPage::_WorkspaceCloseRequested });
@@ -324,6 +330,7 @@ namespace winrt::TerminalApp::implementation
         _workspaceSidebar.ClearNotificationHistoryRequested({ get_weak(), &TerminalPage::_WorkspaceClearNotificationHistoryRequested });
         _workspaceSidebar.MarkAllNotificationsReadRequested({ get_weak(), &TerminalPage::_WorkspaceMarkAllNotificationsReadRequested });
         _workspaceSidebar.ClearAllNotificationHistoryRequested({ get_weak(), &TerminalPage::_WorkspaceClearAllNotificationHistoryRequested });
+        _workspaceSidebar.JumpToNextAttentionRequested({ get_weak(), &TerminalPage::_WorkspaceJumpToNextAttentionRequested });
         _workspaceList.SelectionChanged({ get_weak(), &TerminalPage::_WorkspaceList_SelectionChanged });
 
         auto tabRowImpl = winrt::get_self<implementation::TabRowControl>(_tabRow);

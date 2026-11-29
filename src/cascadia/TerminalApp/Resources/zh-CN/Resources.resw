@@ -1409,10 +1409,130 @@
     <value>全部 {0}</value>
   </data>
   <data name="WorkspaceSidebar_FilterAttention" xml:space="preserve">
-    <value>待关注 {0}</value>
+    <value>需要你 {0}</value>
   </data>
   <data name="WorkspaceSidebar_FilterRunning" xml:space="preserve">
     <value>运行中 {0}</value>
+  </data>
+  <data name="WorkspaceSidebar_TerminalCountFormat" xml:space="preserve">
+    <value>{0} 个终端</value>
+  </data>
+  <data name="WorkspaceSidebar_TerminalCountSingle" xml:space="preserve">
+    <value>1 个终端</value>
+  </data>
+  <data name="WorkspaceSidebar_NeedsYouCountFormat" xml:space="preserve">
+    <value>{0} 需要你</value>
+  </data>
+  <data name="WorkspaceSidebar_RunningCountFormat" xml:space="preserve">
+    <value>{0} 运行中</value>
+  </data>
+  <data name="WorkspaceSidebar_CompletedCountFormat" xml:space="preserve">
+    <value>{0} 已完成</value>
+  </data>
+  <data name="WorkspaceSidebar_SwitchToDrawerTooltip" xml:space="preserve">
+    <value>切换为悬浮抽屉（覆盖呼出，不挤压终端）</value>
+  </data>
+  <data name="WorkspaceSidebar_SwitchToIslandTooltip" xml:space="preserve">
+    <value>切换为常驻浮岛（固定悬浮在左侧）</value>
+  </data>
+  <data name="WorkspaceSidebar_FloatingTriggerTooltip" xml:space="preserve">
+    <value>展开工作区悬浮侧边栏</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentPhaseApproval" xml:space="preserve">
+    <value>审批</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentPhaseCompleted" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentPhaseThinking" xml:space="preserve">
+    <value>思考中</value>
+  </data>
+  <data name="WorkspaceSidebar_NextAttentionApprovalBanner" xml:space="preserve">
+    <value>{0} 个待审批</value>
+  </data>
+  <data name="WorkspaceSidebar_NextAttentionBanner" xml:space="preserve">
+    <value>{0} 个待处理</value>
+  </data>
+  <data name="WorkspaceSidebar_NextAttentionTooltip" xml:space="preserve">
+    <value>跳转到下一个待处理的 Agent (Ctrl+Shift+U)</value>
+  </data>
+  <data name="WorkspaceSidebarUsageButton.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>用量悬浮窗 (Ctrl+Shift+Y)</value>
+  </data>
+  <data name="WorkspaceSidebarUsageButton.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>用量悬浮窗</value>
+  </data>
+  <data name="WorkspaceSidebarUsageFooterLabel.Text" xml:space="preserve">
+    <value>用量</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageFooterDefault" xml:space="preserve">
+    <value>用量</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageFooterWithTokens" xml:space="preserve">
+    <value>用量 {0}</value>
+  </data>
+  <data name="UsageOverlay_Title" xml:space="preserve">
+    <value>用量</value>
+  </data>
+  <data name="UsageOverlay_FilterAll" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="UsageOverlay_TokensLast24h" xml:space="preserve">
+    <value>TOKENS · 近 24 小时</value>
+  </data>
+  <data name="UsageOverlay_TokensLast7d" xml:space="preserve">
+    <value>TOKENS · 近 7 天</value>
+  </data>
+  <data name="UsageOverlay_PeakHour" xml:space="preserve">
+    <value>峰值时段 · {0} · {1} tokens</value>
+  </data>
+  <data name="UsageOverlay_PeakDay" xml:space="preserve">
+    <value>峰值日期 · {0} · {1} tokens</value>
+  </data>
+  <data name="UsageOverlay_ByModel" xml:space="preserve">
+    <value>按模型分布</value>
+  </data>
+  <data name="UsageOverlay_ModelCount" xml:space="preserve">
+    <value>{0} 个模型</value>
+  </data>
+  <data name="UsageOverlay_NoModels" xml:space="preserve">
+    <value>该时段暂无模型 Token 记录</value>
+  </data>
+  <data name="UsageOverlay_BadgeEstimate" xml:space="preserve">
+    <value>本地估算</value>
+  </data>
+  <data name="UsageOverlay_BadgeLiveQuota" xml:space="preserve">
+    <value>实时配额</value>
+  </data>
+  <data name="UsageOverlay_BadgeLocal" xml:space="preserve">
+    <value>本地日志</value>
+  </data>
+  <data name="UsageOverlay_CacheHit" xml:space="preserve">
+    <value>缓存命中率</value>
+  </data>
+  <data name="UsageOverlay_EstWeeklyCost" xml:space="preserve">
+    <value>估算周费用</value>
+  </data>
+  <data name="UsageOverlay_WeeklyQuota" xml:space="preserve">
+    <value>周配额</value>
+  </data>
+  <data name="UsageOverlay_Window5h" xml:space="preserve">
+    <value>5h 窗口</value>
+  </data>
+  <data name="UsageOverlay_Activity7d" xml:space="preserve">
+    <value>7日活跃</value>
+  </data>
+  <data name="UsageOverlay_ActivityFormat" xml:space="preserve">
+    <value>{0} 轮 · {1} 会话</value>
+  </data>
+  <data name="UsageOverlay_Tokens24h7d" xml:space="preserve">
+    <value>24h / 7d</value>
+  </data>
+  <data name="UsageOverlay_FooterSource" xml:space="preserve">
+    <value>纯本地离线统计 · 零外网请求 · ~/.claude · ~/.codex · ~/.gemini</value>
+  </data>
+  <data name="UsageOverlay_FooterTotal" xml:space="preserve">
+    <value>估算周总费用 ~{0} · 综合缓存命中 {1}%</value>
   </data>
   <data name="WorkspaceSidebar_PaneCountBadge" xml:space="preserve">
     <value>{0}屏</value>

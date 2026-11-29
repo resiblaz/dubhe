@@ -26,11 +26,23 @@ namespace winrt::TerminalApp::implementation
         Pane = 2,
     };
 
+    enum class AgentActivityPhase : uint32_t
+    {
+        None = 0,
+        Idle = 1,
+        Thinking = 2,
+        WaitingApproval = 3,
+        Completed = 4,
+    };
+
     enum class SidebarStatusKind
     {
         Idle = 0,
         Running = 1,
         Attention = 2,
+        Thinking = 3,
+        WaitingApproval = 4,
+        Completed = 5,
     };
 
     enum class SidebarIconKind
@@ -51,6 +63,8 @@ namespace winrt::TerminalApp::implementation
         SidebarIconKind Icon{ SidebarIconKind::Terminal };
         bool UseExplicitIcon{};
         std::wstring ActiveProcessName;
+        AgentActivityPhase AgentPhase{ AgentActivityPhase::None };
+        std::wstring AgentDetail;
     };
 
     struct SidebarSurfaceInput
@@ -66,6 +80,8 @@ namespace winrt::TerminalApp::implementation
         SidebarIconKind Icon{ SidebarIconKind::Terminal };
         std::vector<SidebarPaneInput> Panes;
         bool UseExplicitIcon{};
+        AgentActivityPhase AgentPhase{ AgentActivityPhase::None };
+        std::wstring AgentDetail;
     };
 
     struct SidebarWorkspaceInput
@@ -81,6 +97,7 @@ namespace winrt::TerminalApp::implementation
         bool IsRunning{};
         bool HasAttention{};
         std::vector<SidebarSurfaceInput> Surfaces;
+        AgentActivityPhase AgentPhase{ AgentActivityPhase::None };
     };
 
     struct SidebarProjectedNode
@@ -99,21 +116,64 @@ namespace winrt::TerminalApp::implementation
         bool ShowCollapsedUnread{};
         SidebarStatusKind Status{ SidebarStatusKind::Idle };
         SidebarIconKind Icon{ SidebarIconKind::Terminal };
+        AgentActivityPhase AgentPhase{ AgentActivityPhase::None };
+        std::wstring AgentDetail;
+        uint32_t TerminalCount{};
+        uint32_t NeedsYouCount{};
+        uint32_t RunningCount{};
+        uint32_t CompletedCount{};
+        uint32_t AgyCount{};
+        uint32_t ClaudeCount{};
+        uint32_t CodexCount{};
+        uint32_t PlainTerminalCount{};
     };
 
     struct SidebarProjection
     {
+        uint32_t TotalWorkspaceCount{};
+        uint32_t AttentionWorkspaceCount{};
+        uint32_t RunningWorkspaceCount{};
         uint32_t TotalSurfaceCount{};
         uint32_t AttentionSurfaceCount{};
         uint32_t RunningSurfaceCount{};
         bool AnyWorkspaceExpanded{};
         bool IsFiltered{};
         std::vector<SidebarProjectedNode> Nodes;
+        uint32_t WaitingApprovalCount{};
+        uint32_t CompletedCount{};
+        uint32_t ThinkingCount{};
     };
 
     class WorkspaceSidebarTreeModel final
     {
     public:
+        static constexpr uint32_t AgentPhasePriority(const AgentActivityPhase phase) noexcept
+        {
+            switch (phase)
+            {
+            case AgentActivityPhase::WaitingApproval:
+                return 4;
+            case AgentActivityPhase::Completed:
+                return 3;
+            case AgentActivityPhase::Thinking:
+                return 2;
+            case AgentActivityPhase::Idle:
+                return 1;
+            case AgentActivityPhase::None:
+            default:
+                return 0;
+            }
+        }
+
+        static constexpr AgentActivityPhase CombineAgentPhase(const AgentActivityPhase left, const AgentActivityPhase right) noexcept
+        {
+            return AgentPhasePriority(right) > AgentPhasePriority(left) ? right : left;
+        }
+
+        static constexpr bool IsAttentionAgentPhase(const AgentActivityPhase phase) noexcept
+        {
+            return phase == AgentActivityPhase::WaitingApproval || phase == AgentActivityPhase::Completed;
+        }
         static SidebarIconKind DetectIconKind(const std::wstring_view text)
         {
             if (text.empty())
@@ -144,6 +204,16 @@ namespace winrt::TerminalApp::implementation
         void SetFilterMode(const SidebarFilterMode mode) noexcept
         {
             _filterMode = mode;
+        }
+
+        bool FlatWorkspaceMode() const noexcept
+        {
+            return _flatWorkspaceMode;
+        }
+
+        void SetFlatWorkspaceMode(const bool flat) noexcept
+        {
+            _flatWorkspaceMode = flat;
         }
 
         const std::wstring& SearchQuery() const noexcept
@@ -314,6 +384,7 @@ namespace winrt::TerminalApp::implementation
                     const auto& sf = ws.Surfaces[sfIndex];
                     ++result.TotalSurfaceCount;
 
+                    const auto sfPhase = _surfaceAgentPhase(sf);
                     const auto sfAttention = _surfaceNeedsAttention(sf);
                     const auto sfRunning = _surfaceIsRunning(sf);
                     if (sfAttention)
@@ -324,8 +395,23 @@ namespace winrt::TerminalApp::implementation
                     {
                         ++result.RunningSurfaceCount;
                     }
+                    if (sfPhase == AgentActivityPhase::WaitingApproval)
+                    {
+                        ++result.WaitingApprovalCount;
+                    }
+                    else if (sfPhase == AgentActivityPhase::Completed)
+                    {
+                        ++result.CompletedCount;
+                    }
+                    if (_surfaceHasThinking(sf))
+                    {
+                        ++result.ThinkingCount;
+                    }
 
-                    if (!_matchesFilterMode(sfAttention, sfRunning, ws.HasAttention || ws.UnreadCount > 0, ws.IsRunning))
+                    if (!_matchesFilterMode(sfAttention,
+                                            sfRunning,
+                                            ws.HasAttention || ws.UnreadCount > 0 || IsAttentionAgentPhase(ws.AgentPhase),
+                                            ws.IsRunning || ws.AgentPhase == AgentActivityPhase::Thinking))
                     {
                         continue;
                     }
@@ -338,19 +424,143 @@ namespace winrt::TerminalApp::implementation
                     matchedSurfaceIndices.push_back(sfIndex);
                 }
 
-                // When filtering/searching, hide workspaces that have no matching surfaces.
-                if (result.IsFiltered && matchedSurfaceIndices.empty())
+                auto wsPhase = ws.AgentPhase;
+                for (const auto& sf : ws.Surfaces)
+                {
+                    wsPhase = CombineAgentPhase(wsPhase, _surfaceAgentPhase(sf));
+                }
+                const auto wsAttention = ws.HasAttention || ws.UnreadCount > 0 || IsAttentionAgentPhase(wsPhase) ||
+                                         std::ranges::any_of(ws.Surfaces, [](const auto& sf) { return _surfaceNeedsAttention(sf); });
+                const auto wsRunning = ws.IsRunning || wsPhase == AgentActivityPhase::Thinking ||
+                                       std::ranges::any_of(ws.Surfaces, [](const auto& sf) { return _surfaceIsRunning(sf); });
+
+                ++result.TotalWorkspaceCount;
+                if (wsAttention)
+                {
+                    ++result.AttentionWorkspaceCount;
+                }
+                if (wsRunning)
+                {
+                    ++result.RunningWorkspaceCount;
+                }
+
+                // When filtering/searching, hide workspaces that have no matching surfaces
+                // (or in empty-surface edge cases, don't match search/filter).
+                const bool wsDirectlyMatches = ws.Surfaces.empty() && wsMatchesSearch &&
+                                               _matchesFilterMode(false, false, wsAttention, wsRunning);
+                if (result.IsFiltered && matchedSurfaceIndices.empty() && !wsDirectlyMatches)
                 {
                     continue;
                 }
 
                 // Temporarily expand matching workspaces while searching or filtering
                 // without mutating the user's accordion/manual collapse state.
-                const auto effectivelyCollapsed = wsDefaultCollapsed && !result.IsFiltered;
-                const auto wsAttention = ws.HasAttention || ws.UnreadCount > 0 ||
-                                         std::ranges::any_of(ws.Surfaces, [](const auto& sf) { return _surfaceNeedsAttention(sf); });
-                const auto wsRunning = ws.IsRunning ||
-                                       std::ranges::any_of(ws.Surfaces, [](const auto& sf) { return _surfaceIsRunning(sf); });
+                const auto effectivelyCollapsed = _flatWorkspaceMode ? true : (wsDefaultCollapsed && !result.IsFiltered);
+                uint32_t wsTerminalCount = 0;
+                uint32_t wsNeedsYouCount = 0;
+                uint32_t wsRunningCount = 0;
+                uint32_t wsCompletedCount = 0;
+                uint32_t wsAgyCount = 0;
+                uint32_t wsClaudeCount = 0;
+                uint32_t wsCodexCount = 0;
+                uint32_t wsPlainTerminalCount = 0;
+
+                const auto countIcon = [&](const SidebarIconKind icon) noexcept {
+                    switch (icon)
+                    {
+                    case SidebarIconKind::Agy:
+                        ++wsAgyCount;
+                        break;
+                    case SidebarIconKind::Claude:
+                        ++wsClaudeCount;
+                        break;
+                    case SidebarIconKind::Codex:
+                        ++wsCodexCount;
+                        break;
+                    case SidebarIconKind::Terminal:
+                    default:
+                        ++wsPlainTerminalCount;
+                        break;
+                    }
+                };
+
+                for (const auto& sf : ws.Surfaces)
+                {
+                    if (!sf.Panes.empty())
+                    {
+                        const bool singlePane = sf.Panes.size() == 1;
+                        for (const auto& pane : sf.Panes)
+                        {
+                            ++wsTerminalCount;
+                            auto paneIcon = (pane.UseExplicitIcon || pane.Icon != SidebarIconKind::Terminal) ?
+                                                pane.Icon :
+                                                DetectIconKind(pane.Title);
+                            if (singlePane && paneIcon == SidebarIconKind::Terminal && !pane.UseExplicitIcon)
+                            {
+                                paneIcon = (sf.UseExplicitIcon || sf.Icon != SidebarIconKind::Terminal) ?
+                                               sf.Icon :
+                                               DetectIconKind(sf.Title);
+                            }
+                            countIcon(paneIcon);
+
+                            const bool paneNeedsYou = pane.AgentPhase == AgentActivityPhase::WaitingApproval ||
+                                                      pane.HasAttention ||
+                                                      (singlePane && (sf.UnreadCount > 0 || sf.HasAttention || sf.AgentPhase == AgentActivityPhase::WaitingApproval));
+                            const bool paneRunning = !paneNeedsYou &&
+                                                     (pane.AgentPhase == AgentActivityPhase::Thinking ||
+                                                      pane.IsRunning ||
+                                                      (singlePane && (sf.IsRunning || sf.AgentPhase == AgentActivityPhase::Thinking)));
+                            const bool paneCompleted = !paneNeedsYou && !paneRunning &&
+                                                       (pane.AgentPhase == AgentActivityPhase::Completed ||
+                                                        (singlePane && sf.AgentPhase == AgentActivityPhase::Completed));
+                            if (paneNeedsYou)
+                            {
+                                ++wsNeedsYouCount;
+                            }
+                            else if (paneRunning)
+                            {
+                                ++wsRunningCount;
+                            }
+                            else if (paneCompleted)
+                            {
+                                ++wsCompletedCount;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        ++wsTerminalCount;
+                        const auto sfIcon = (sf.UseExplicitIcon || sf.Icon != SidebarIconKind::Terminal) ?
+                                                sf.Icon :
+                                                DetectIconKind(sf.Title);
+                        countIcon(sfIcon);
+
+                        const auto sfPhase = _surfaceAgentPhase(sf);
+                        const bool sfNeedsYou = sfPhase == AgentActivityPhase::WaitingApproval || sf.UnreadCount > 0 || sf.HasAttention;
+                        const bool sfRunning = !sfNeedsYou && (sfPhase == AgentActivityPhase::Thinking || sf.IsRunning);
+                        const bool sfCompleted = !sfNeedsYou && !sfRunning && sfPhase == AgentActivityPhase::Completed;
+                        if (sfNeedsYou)
+                        {
+                            ++wsNeedsYouCount;
+                        }
+                        else if (sfRunning)
+                        {
+                            ++wsRunningCount;
+                        }
+                        else if (sfCompleted)
+                        {
+                            ++wsCompletedCount;
+                        }
+                    }
+                }
+                if (wsNeedsYouCount == 0 && (ws.UnreadCount > 0 || ws.HasAttention || ws.AgentPhase == AgentActivityPhase::WaitingApproval))
+                {
+                    wsNeedsYouCount = 1;
+                }
+                if (wsRunningCount == 0 && wsNeedsYouCount == 0 && ws.AgentPhase == AgentActivityPhase::Thinking)
+                {
+                    wsRunningCount = 1;
+                }
 
                 SidebarProjectedNode wsNode{};
                 wsNode.Kind = SidebarNodeKind::Workspace;
@@ -359,9 +569,16 @@ namespace winrt::TerminalApp::implementation
                 wsNode.WorkspaceOrdinal = static_cast<uint32_t>(wsIndex + 1);
                 wsNode.IsCollapsed = effectivelyCollapsed;
                 wsNode.ShowCollapsedUnread = effectivelyCollapsed && (ws.UnreadCount > 0 || wsAttention);
-                wsNode.Status = wsAttention ? SidebarStatusKind::Attention :
-                                wsRunning   ? SidebarStatusKind::Running :
-                                              SidebarStatusKind::Idle;
+                wsNode.AgentPhase = wsPhase;
+                wsNode.Status = _computeStatus(wsPhase, wsAttention, wsRunning);
+                wsNode.TerminalCount = wsTerminalCount;
+                wsNode.NeedsYouCount = wsNeedsYouCount;
+                wsNode.RunningCount = wsRunningCount;
+                wsNode.CompletedCount = wsCompletedCount;
+                wsNode.AgyCount = wsAgyCount;
+                wsNode.ClaudeCount = wsClaudeCount;
+                wsNode.CodexCount = wsCodexCount;
+                wsNode.PlainTerminalCount = wsPlainTerminalCount;
                 result.Nodes.push_back(wsNode);
 
                 if (effectivelyCollapsed)
@@ -372,6 +589,7 @@ namespace winrt::TerminalApp::implementation
                 for (const auto sfIndex : matchedSurfaceIndices)
                 {
                     const auto& sf = ws.Surfaces[sfIndex];
+                    const auto sfPhase = _surfaceAgentPhase(sf);
                     const auto sfAttention = _surfaceNeedsAttention(sf);
                     const auto sfRunning = _surfaceIsRunning(sf);
 
@@ -403,9 +621,9 @@ namespace winrt::TerminalApp::implementation
                     sfNode.SurfaceId = sf.SurfaceId;
                     sfNode.WorkspaceOrdinal = static_cast<uint32_t>(wsIndex + 1);
                     sfNode.SurfaceOrdinal = static_cast<uint32_t>(sfIndex + 1);
-                    sfNode.Status = sfAttention ? SidebarStatusKind::Attention :
-                                    sfRunning   ? SidebarStatusKind::Running :
-                                                  SidebarStatusKind::Idle;
+                    sfNode.AgentPhase = sfPhase;
+                    sfNode.AgentDetail = _surfaceAgentDetail(sf, sfPhase);
+                    sfNode.Status = _computeStatus(sfPhase, sfAttention, sfRunning);
                     sfNode.Icon = sfIcon;
                     result.Nodes.push_back(sfNode);
 
@@ -430,9 +648,11 @@ namespace winrt::TerminalApp::implementation
                             paneNode.WorkspaceOrdinal = static_cast<uint32_t>(wsIndex + 1);
                             paneNode.SurfaceOrdinal = static_cast<uint32_t>(sfIndex + 1);
                             paneNode.IsLastChild = (paneIndex + 1 == sf.Panes.size());
-                            paneNode.Status = pane.HasAttention ? SidebarStatusKind::Attention :
-                                              pane.IsRunning    ? SidebarStatusKind::Running :
-                                                                  SidebarStatusKind::Idle;
+                            paneNode.AgentPhase = pane.AgentPhase;
+                            paneNode.AgentDetail = pane.AgentDetail;
+                            paneNode.Status = _computeStatus(pane.AgentPhase,
+                                                             pane.HasAttention || IsAttentionAgentPhase(pane.AgentPhase),
+                                                             pane.IsRunning || pane.AgentPhase == AgentActivityPhase::Thinking);
                             paneNode.Icon = paneIcon;
                             result.Nodes.push_back(paneNode);
                         }
@@ -445,6 +665,7 @@ namespace winrt::TerminalApp::implementation
 
     private:
         SidebarFilterMode _filterMode{ SidebarFilterMode::All };
+        bool _flatWorkspaceMode{ true };
         std::wstring _searchQuery;
         std::wstring _normalizedQuery;
         winrt::guid _selectedWorkspaceId{};
@@ -540,22 +761,89 @@ namespace winrt::TerminalApp::implementation
             return false;
         }
 
-        static bool _surfaceNeedsAttention(const SidebarSurfaceInput& sf) noexcept
+        static AgentActivityPhase _surfaceAgentPhase(const SidebarSurfaceInput& sf) noexcept
         {
-            if (sf.UnreadCount > 0 || sf.HasAttention)
+            auto phase = sf.AgentPhase;
+            for (const auto& pane : sf.Panes)
+            {
+                phase = CombineAgentPhase(phase, pane.AgentPhase);
+            }
+            return phase;
+        }
+
+        static std::wstring _surfaceAgentDetail(const SidebarSurfaceInput& sf, const AgentActivityPhase targetPhase)
+        {
+            if (targetPhase != AgentActivityPhase::None)
+            {
+                for (const auto& pane : sf.Panes)
+                {
+                    if (pane.AgentPhase == targetPhase && !pane.AgentDetail.empty())
+                    {
+                        return pane.AgentDetail;
+                    }
+                }
+            }
+            return sf.AgentDetail;
+        }
+
+        static bool _surfaceHasThinking(const SidebarSurfaceInput& sf) noexcept
+        {
+            if (sf.AgentPhase == AgentActivityPhase::Thinking)
             {
                 return true;
             }
-            return std::ranges::any_of(sf.Panes, [](const auto& pane) { return pane.HasAttention; });
+            return std::ranges::any_of(sf.Panes, [](const auto& pane) {
+                return pane.AgentPhase == AgentActivityPhase::Thinking;
+            });
+        }
+
+        static constexpr SidebarStatusKind _computeStatus(const AgentActivityPhase phase,
+                                                          const bool hasAttention,
+                                                          const bool isRunning) noexcept
+        {
+            if (phase == AgentActivityPhase::WaitingApproval)
+            {
+                return SidebarStatusKind::WaitingApproval;
+            }
+            if (phase == AgentActivityPhase::Completed)
+            {
+                return SidebarStatusKind::Completed;
+            }
+            if (hasAttention)
+            {
+                return SidebarStatusKind::Attention;
+            }
+            if (phase == AgentActivityPhase::Thinking)
+            {
+                return SidebarStatusKind::Thinking;
+            }
+            if (isRunning)
+            {
+                return SidebarStatusKind::Running;
+            }
+            return SidebarStatusKind::Idle;
+        }
+
+        static bool _surfaceNeedsAttention(const SidebarSurfaceInput& sf) noexcept
+        {
+            if (sf.UnreadCount > 0 || sf.HasAttention || IsAttentionAgentPhase(sf.AgentPhase))
+            {
+                return true;
+            }
+            return std::ranges::any_of(sf.Panes, [](const auto& pane) {
+                return pane.HasAttention || IsAttentionAgentPhase(pane.AgentPhase);
+            });
         }
 
         static bool _surfaceIsRunning(const SidebarSurfaceInput& sf) noexcept
         {
-            if (sf.IsRunning)
+            if (sf.IsRunning || sf.AgentPhase == AgentActivityPhase::Thinking)
             {
                 return true;
             }
-            return std::ranges::any_of(sf.Panes, [](const auto& pane) { return pane.IsRunning; });
+            return std::ranges::any_of(sf.Panes, [](const auto& pane) {
+                return pane.IsRunning || pane.AgentPhase == AgentActivityPhase::Thinking;
+            });
         }
 
         bool _matchesFilterMode(const bool sfAttention,

@@ -209,6 +209,65 @@ namespace winrt::TerminalApp::implementation
                 });
             }
         }
+
+        // Capture live Claude Code / Codex / Antigravity sessions running in any pane
+        // at persist time so the next launch can automatically resume them in place.
+        if (const auto trackedSessions = WorkspaceAgentResume::LoadTrackedAgentSessions(); !trackedSessions.empty())
+        {
+            std::vector<WorkspaceAgentResume::LivePaneInfo> livePanes;
+            std::vector<uint32_t> matchedRootPids;
+            for (const auto& tab : _tabs)
+            {
+                const auto item = _WorkspaceItemForTab(tab);
+                const auto tabImpl = _GetTabImpl(tab);
+                if (!item || !tabImpl || !tabImpl->GetRootPane())
+                {
+                    continue;
+                }
+                const auto workspaceId = item.WorkspaceId();
+                tabImpl->GetRootPane()->WalkTree([&](const auto& pane) {
+                    if (const auto control = pane->GetTerminalControl())
+                    {
+                        if (const auto connection = control.Connection())
+                        {
+                            const auto paneSessionId = connection.SessionId();
+                            const auto trackedIt = trackedSessions.find(paneSessionId);
+                            if (paneSessionId != winrt::guid{} && trackedIt != trackedSessions.end() && trackedIt->second.Active)
+                            {
+                                if (const auto conpty = connection.try_as<TerminalConnection::ConptyConnection>())
+                                {
+                                    if (const auto handle = reinterpret_cast<HANDLE>(conpty.RootProcessHandle()))
+                                    {
+                                        if (const auto rootPid = GetProcessId(handle); rootPid != 0)
+                                        {
+                                            livePanes.emplace_back(WorkspaceAgentResume::LivePaneInfo{
+                                                .WorkspaceId = workspaceId,
+                                                .PaneSessionId = paneSessionId,
+                                                .RootProcessId = rootPid,
+                                                .WorkingDirectory = std::wstring{ control.WorkingDirectory() },
+                                            });
+                                            matchedRootPids.emplace_back(rootPid);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            if (!matchedRootPids.empty())
+            {
+                std::sort(matchedRootPids.begin(), matchedRootPids.end());
+                matchedRootPids.erase(std::unique(matchedRootPids.begin(), matchedRootPids.end()), matchedRootPids.end());
+                const auto runningAgents = WorkspaceListeningPorts::QueryRunningAgents(matchedRootPids);
+                auto autoEntries = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, trackedSessions, runningAgents);
+                agentResumeEntries.insert(agentResumeEntries.end(),
+                                          std::make_move_iterator(autoEntries.begin()),
+                                          std::make_move_iterator(autoEntries.end()));
+            }
+        }
+
         layout.WorkspaceStateVersion(CurrentWorkspaceStateVersion);
         layout.WorkspaceIds(winrt::single_threaded_vector<winrt::guid>(std::move(workspaceIds)));
         layout.WorkspaceSurfaceIds(winrt::single_threaded_vector<winrt::guid>(std::move(workspaceSurfaceIds)));

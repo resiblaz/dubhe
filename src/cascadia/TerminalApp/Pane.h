@@ -22,6 +22,7 @@
 
 #include "TaskbarState.h"
 #include "TerminalPaneContent.h"
+#include "WorkspaceSidebarTreeModel.h"
 
 // fwdecl unittest classes
 namespace TerminalAppLocalTests
@@ -100,6 +101,14 @@ public:
     void SetActive();
     void SetAttention(bool value);
     bool HasAttention() const noexcept;
+    void SetAgentActivity(winrt::TerminalApp::implementation::AgentActivityPhase phase,
+                          winrt::hstring provider,
+                          winrt::hstring detail);
+    void ClearAgentActivity();
+    winrt::TerminalApp::implementation::AgentActivityPhase AgentPhase() const noexcept;
+    winrt::hstring AgentProvider() const noexcept;
+    winrt::hstring AgentDetail() const noexcept;
+    int64_t AgentStateUpdatedAt() const noexcept;
 
     struct BuildStartupState
     {
@@ -265,6 +274,10 @@ private:
     bool _zoomed{ false };
     bool _broadcastEnabled{ false };
     bool _attention{ false };
+    winrt::TerminalApp::implementation::AgentActivityPhase _agentPhase{ winrt::TerminalApp::implementation::AgentActivityPhase::None };
+    winrt::hstring _agentProvider;
+    winrt::hstring _agentDetail;
+    int64_t _agentStateUpdatedAt{ 0 };
 
     bool _IsLeaf() const noexcept;
     bool _HasFocusedChild() const noexcept;

@@ -20,6 +20,7 @@
 #include "WorkspaceItemViewModel.h"
 #include "WorkspaceSidebar.h"
 #include "WorkspaceAgentResume.h"
+#include "WorkspaceUsageInspector.h"
 
 #include "WindowsPackageManagerFactory.h"
 
@@ -356,6 +357,12 @@ namespace winrt::TerminalApp::implementation
 
         bool _activated{ false };
         bool _visible{ true };
+        bool _usageOverlayLoaded{ false };
+        bool _usageOverlayOpen{ false };
+        bool _usageRange7d{ false };
+        std::wstring _usageProviderFilter{ L"all" };
+        uint64_t _usageRefreshGeneration{ 0 };
+        WorkspaceUsageSnapshot _usageSnapshot{};
 
         std::vector<std::vector<Microsoft::Terminal::Settings::Model::ActionAndArgs>> _previouslyClosedPanesAndTabs{};
 
@@ -433,7 +440,8 @@ namespace winrt::TerminalApp::implementation
         winrt::Microsoft::Terminal::TerminalConnection::ITerminalConnection _CreateConnectionFromSettings(Microsoft::Terminal::Settings::Model::Profile profile,
                                                                                                             Microsoft::Terminal::Control::IControlSettings settings,
                                                                                                             bool inheritCursor,
-                                                                                                            const winrt::guid& workspaceId);
+                                                                                                            const winrt::guid& workspaceId,
+                                                                                                            const winrt::hstring& commandlineOverride = {});
         winrt::Microsoft::Terminal::TerminalConnection::ITerminalConnection _duplicateConnectionForRestart(const TerminalApp::TerminalPaneContent& paneContent,
                                                                                                              const winrt::guid& workspaceId);
         void _restartPaneConnection(const TerminalApp::TerminalPaneContent&, const winrt::Windows::Foundation::IInspectable&);
@@ -509,6 +517,29 @@ namespace winrt::TerminalApp::implementation
         void _WorkspaceClearNotificationHistoryRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceMarkAllNotificationsReadRequested(const TerminalApp::WorkspaceSidebar& sender, const IInspectable& eventArgs);
         void _WorkspaceClearAllNotificationHistoryRequested(const TerminalApp::WorkspaceSidebar& sender, const IInspectable& eventArgs);
+        void _WorkspaceJumpToNextAttentionRequested(const TerminalApp::WorkspaceSidebar& sender, const IInspectable& eventArgs);
+        void _ToggleUsageOverlay();
+        void _SetUsageOverlayOpen(bool open);
+        safe_void_coroutine _RefreshUsageOverlayAsync(bool updateOverlayUi);
+        void _RenderUsageOverlay();
+        void _UsageOverlayBackdrop_PointerPressed(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
+        void _UsageOverlayCard_PointerPressed(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
+        void _UsageOverlay_KeyDown(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _UsageRefresh_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageClose_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageRange1d_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageRange7d_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageFilterAll_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageFilterClaude_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageFilterCodex_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageFilterAgy_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _HandleAgentStateUpdate(const TerminalApp::WorkspaceItemViewModel& item,
+                                     const winrt::com_ptr<Tab>& tab,
+                                     const std::shared_ptr<Pane>& pane,
+                                     const winrt::hstring& provider,
+                                     AgentActivityPhase phase,
+                                     const winrt::hstring& title,
+                                     const winrt::hstring& detail);
         TerminalApp::WorkspaceItemViewModel _WorkspaceItemForTab(const TerminalApp::Tab& tab) const;
         TerminalApp::WorkspaceItemViewModel _WorkspaceItemForNotification(const TerminalApp::WorkspaceNotification& notification) const;
         bool _RecordWorkspaceNotification(const winrt::com_ptr<Tab>& tab, const TerminalApp::IPaneContent& content, const winrt::hstring& title, const winrt::hstring& message);

@@ -58,6 +58,7 @@ namespace winrt::TerminalApp::implementation
         static std::filesystem::path DesktopPrefsPath();
         static bool LoadAutoStartPreference() noexcept;
         static void SaveAutoStartPreference(bool enabled) noexcept;
+        static void EnsureAgentSessionHooksOnce() noexcept;
         static RemoteBridgeStatus QueryLocalPairing(uint16_t port = DefaultPort, bool refresh = false);
 
         bool IsOwnedRunning() const noexcept;

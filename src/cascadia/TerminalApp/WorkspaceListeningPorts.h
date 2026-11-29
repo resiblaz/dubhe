@@ -35,6 +35,7 @@ namespace winrt::TerminalApp::implementation
         using PortsByRootProcess = std::unordered_map<uint32_t, std::vector<uint16_t>>;
         using ProcessNamesByRoot = std::unordered_map<uint32_t, std::vector<std::wstring>>;
         using ProcessActivityByRoot = std::unordered_map<uint32_t, ProcessActivity>;
+        using RunningAgentsByRoot = std::unordered_map<uint32_t, std::vector<std::wstring>>;
 
         struct Snapshot
         {
@@ -51,6 +52,9 @@ namespace winrt::TerminalApp::implementation
                                                          std::span<const ProcessRecord> processes);
         static ProcessActivityByRoot MapProcessActivityToRoots(std::span<const uint32_t> rootProcessIds,
                                                                std::span<const ProcessRecord> processes);
+        static RunningAgentsByRoot MapRunningAgentsToRoots(std::span<const uint32_t> rootProcessIds,
+                                                           std::span<const ProcessRecord> processes);
+        static RunningAgentsByRoot QueryRunningAgents(std::span<const uint32_t> rootProcessIds) noexcept;
         static Snapshot Query(std::span<const uint32_t> rootProcessIds) noexcept;
     };
 }

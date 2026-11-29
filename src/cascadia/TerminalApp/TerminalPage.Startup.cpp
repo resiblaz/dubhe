@@ -24,6 +24,7 @@
 #include "TabRowControl.h"
 #include "TerminalSettingsCache.h"
 #include "WorkspaceListeningPorts.h"
+#include "WorkspaceRemoteBridge.h"
 
 using namespace winrt;
 using namespace winrt::Microsoft::Management::Deployment;
@@ -521,6 +522,10 @@ namespace winrt::TerminalApp::implementation
             Dispatcher().RunAsync(CoreDispatcherPriority::Low, [weak = get_weak()]() {
                 if (auto self{ weak.get() })
                 {
+                    if (self->_settings.GlobalSettings().AutoResumeAgentSessions())
+                    {
+                        WorkspaceRemoteBridge::EnsureAgentSessionHooksOnce();
+                    }
                     self->Initialized.raise(*self, nullptr);
                 }
             });
