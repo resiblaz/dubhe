@@ -21,67 +21,69 @@
         </aapt:attr>
     </path>
 
-    <!-- Soft ambient celestial glow centered behind Dubhe star -->
+    <!-- Soft ambient celestial blue glow centered behind Dubhe star -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="74"
-                android:centerY="44"
-                android:gradientRadius="46"
+                android:centerX="71.5"
+                android:centerY="40.3"
+                android:gradientRadius="42"
                 android:type="radial">
-                <item android:offset="0.0" android:color="#523DDC97" />
-                <item android:offset="0.48" android:color="#2E7AA2F7" />
+                <item android:offset="0.0" android:color="#3893C5FD" />
+                <item android:offset="0.52" android:color="#1A7AA2F7" />
                 <item android:offset="1.0" android:color="#00000000" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Subtle orbital calibration ring -->
+    <!-- High-legibility Big Dipper constellation lines culminating at Dubhe (天枢) -->
     <path
-        android:pathData="M54,20a34,34 0 1,0 0,68a34,34 0 1,0 0,-68z"
-        android:strokeColor="#14FFFFFF"
-        android:strokeWidth="0.7" />
-
-    <!-- Big Dipper constellation lines culminating at Dubhe (天枢) -->
-    <path
-        android:pathData="M24,67 L38,59 L51,62 L65,70 L74,44 L53,40 L51,62"
-        android:strokeWidth="2.4"
+        android:pathData="M27.4,70.7 L38.8,58.6 L50.2,63.9 L63.1,74.5 L71.5,40.3 L51.0,38.8 L50.2,63.9"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round">
         <aapt:attr name="android:strokeColor">
             <gradient
-                android:startX="24"
-                android:startY="68"
-                android:endX="74"
-                android:endY="44"
+                android:startX="27.4"
+                android:startY="70.7"
+                android:endX="71.5"
+                android:endY="40.3"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#8064748B" />
-                <item android:offset="0.55" android:color="#93C5FD" />
-                <item android:offset="1.0" android:color="#3DDC97" />
+                <item android:offset="0.0" android:color="#84A6D6" />
+                <item android:offset="0.52" android:color="#93C5FD" />
+                <item android:offset="1.0" android:color="#B6E0FF" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Supporting dipper stars -->
-    <path android:fillColor="#94A3B8" android:pathData="M24,67m-2.1,0a2.1,2.1 0 1,0 4.2,0a2.1,2.1 0 1,0 -4.2,0" />
-    <path android:fillColor="#CBD5E1" android:pathData="M38,59m-2.5,0a2.5,2.5 0 1,0 5.0,0a2.5,2.5 0 1,0 -5.0,0" />
-    <path android:fillColor="#93C5FD" android:pathData="M51,62m-2.7,0a2.7,2.7 0 1,0 5.4,0a2.7,2.7 0 1,0 -5.4,0" />
-    <path android:fillColor="#93C5FD" android:pathData="M65,70m-2.9,0a2.9,2.9 0 1,0 5.8,0a2.9,2.9 0 1,0 -5.8,0" />
-    <path android:fillColor="#E2E8F0" android:pathData="M53,40m-3.0,0a3.0,3.0 0 1,0 6.0,0a3.0,3.0 0 1,0 -6.0,0" />
+    <!-- Supporting dipper stars (luminous blue halo + pure white core) -->
+    <path android:fillColor="#94B6E4" android:pathData="M27.4,70.7m-3.0,0a3.0,3.0 0 1,0 6.0,0a3.0,3.0 0 1,0 -6.0,0" />
+    <path android:fillColor="#F0F6FF" android:pathData="M27.4,70.7m-2.2,0a2.2,2.2 0 1,0 4.4,0a2.2,2.2 0 1,0 -4.4,0" />
+    <path android:fillColor="#93C5FD" android:pathData="M38.8,58.6m-3.3,0a3.3,3.3 0 1,0 6.6,0a3.3,3.3 0 1,0 -6.6,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M38.8,58.6m-2.5,0a2.5,2.5 0 1,0 5.0,0a2.5,2.5 0 1,0 -5.0,0" />
+    <path android:fillColor="#93C5FD" android:pathData="M50.2,63.9m-3.4,0a3.4,3.4 0 1,0 6.8,0a3.4,3.4 0 1,0 -6.8,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M50.2,63.9m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0" />
+    <path android:fillColor="#93C5FD" android:pathData="M63.1,74.5m-3.5,0a3.5,3.5 0 1,0 7.0,0a3.5,3.5 0 1,0 -7.0,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M63.1,74.5m-2.7,0a2.7,2.7 0 1,0 5.4,0a2.7,2.7 0 1,0 -5.4,0" />
+    <path android:fillColor="#B4DAFF" android:pathData="M51.0,38.8m-3.7,0a3.7,3.7 0 1,0 7.4,0a3.7,3.7 0 1,0 -7.4,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M51.0,38.8m-2.8,0a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0" />
 
-    <!-- Radiant Dubhe (天枢) 4-point primary star at (74, 44) -->
-    <path android:pathData="M74,30 C75.3,39.5 78.5,42.7 88,44 C78.5,45.3 75.3,48.5 74,58 C72.7,48.5 69.5,45.3 60,44 C69.5,42.7 72.7,39.5 74,30 Z">
+    <!-- Radiant celestial-blue Dubhe (天枢) 4-point primary star at (71.5, 40.3) -->
+    <path android:pathData="M71.5,26.7 Q73.5,38.2 84.5,40.3 Q73.5,42.4 71.5,53.9 Q69.5,42.4 58.5,40.3 Q69.5,38.2 71.5,26.7 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="62"
-                android:startY="32"
-                android:endX="86"
-                android:endY="56"
+                android:startX="60"
+                android:startY="28"
+                android:endX="83"
+                android:endY="52"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#FFFFFF" />
-                <item android:offset="0.5" android:color="#93C5FD" />
-                <item android:offset="1.0" android:color="#3DDC97" />
+                <item android:offset="0.0" android:color="#E8F6FF" />
+                <item android:offset="0.52" android:color="#82C6FF" />
+                <item android:offset="1.0" android:color="#56B2FF" />
             </gradient>
         </aapt:attr>
     </path>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M71.5,31.9 Q72.6,39.1 79.6,40.3 Q72.6,41.5 71.5,48.7 Q70.4,41.5 63.4,40.3 Q70.4,39.1 71.5,31.9 Z" />
 </vector>

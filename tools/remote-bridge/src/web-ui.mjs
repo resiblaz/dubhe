@@ -4,16 +4,20 @@
 export const PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="bg" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0%" stop-color="#192030"/><stop offset="100%" stop-color="#0B0E14"/></linearGradient>
-    <radialGradient id="glow" cx="0.69" cy="0.41" r="0.48"><stop offset="0%" stop-color="#3DDC97" stop-opacity="0.34"/><stop offset="45%" stop-color="#7AA2F7" stop-opacity="0.18"/><stop offset="100%" stop-color="#000" stop-opacity="0"/></radialGradient>
-    <linearGradient id="line" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#64748B" stop-opacity="0.5"/><stop offset="55%" stop-color="#93C5FD"/><stop offset="100%" stop-color="#3DDC97"/></linearGradient>
-    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFF"/><stop offset="50%" stop-color="#93C5FD"/><stop offset="100%" stop-color="#3DDC97"/></linearGradient>
+    <radialGradient id="glow" cx="0.73" cy="0.32" r="0.44"><stop offset="0%" stop-color="#93C5FD" stop-opacity="0.22"/><stop offset="50%" stop-color="#7AA2F7" stop-opacity="0.10"/><stop offset="100%" stop-color="#000" stop-opacity="0"/></radialGradient>
+    <linearGradient id="line" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#84A6D6"/><stop offset="52%" stop-color="#93C5FD"/><stop offset="100%" stop-color="#B6E0FF"/></linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#E8F6FF"/><stop offset="52%" stop-color="#82C6FF"/><stop offset="100%" stop-color="#56B2FF"/></linearGradient>
   </defs>
   <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#bg)"/>
   <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#glow)"/>
-  <circle cx="256" cy="256" r="164" fill="none" stroke="#FFF" stroke-opacity="0.06" stroke-width="2" stroke-dasharray="6 10"/>
-  <polyline points="104,316 176,276 242,294 312,334 356,206 254,186 242,294" fill="none" stroke="url(#line)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="104" cy="316" r="10" fill="#94A3B8"/><circle cx="176" cy="276" r="12" fill="#CBD5E1"/><circle cx="242" cy="294" r="13" fill="#93C5FD"/><circle cx="312" cy="334" r="14" fill="#93C5FD"/><circle cx="254" cy="186" r="15" fill="#E2E8F0"/>
-  <path d="M 356 140 C 362 186 376 200 422 206 C 376 212 362 226 356 272 C 350 226 336 212 290 206 C 336 200 350 186 356 140 Z" fill="url(#star)"/>
+  <polyline points="77,369 154,287 230,323 317,394 374,164 236,154 230,323" fill="none" stroke="url(#line)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="77" cy="369" r="20" fill="#94B6E4"/><circle cx="77" cy="369" r="15" fill="#F0F6FF"/>
+  <circle cx="154" cy="287" r="22" fill="#93C5FD"/><circle cx="154" cy="287" r="17" fill="#FFF"/>
+  <circle cx="230" cy="323" r="23" fill="#93C5FD"/><circle cx="230" cy="323" r="18" fill="#FFF"/>
+  <circle cx="317" cy="394" r="24" fill="#93C5FD"/><circle cx="317" cy="394" r="19" fill="#FFF"/>
+  <circle cx="236" cy="154" r="25" fill="#B4DAFF"/><circle cx="236" cy="154" r="20" fill="#FFF"/>
+  <path d="M 374 74 Q 387 150 460 164 Q 387 178 374 254 Q 361 178 288 164 Q 361 150 374 74 Z" fill="url(#star)"/>
+  <path d="M 374 108 Q 381 156 427 164 Q 381 172 374 220 Q 367 172 321 164 Q 367 156 374 108 Z" fill="#FFF"/>
 </svg>`;
 
 export const PWA_MANIFEST_JSON = JSON.stringify(
