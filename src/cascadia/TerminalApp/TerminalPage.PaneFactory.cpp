@@ -15,6 +15,7 @@
 #include "../../types/inc/utils.hpp"
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
 #include "App.h"
+#include "AgyAccountsPane.h"
 #include "DebugTapConnection.h"
 #include "MarkdownPaneContent.h"
 #include "Remoting.h"
@@ -24,6 +25,7 @@
 #include "TabRowControl.h"
 #include "TerminalSettingsCache.h"
 #include "WorkspaceListeningPorts.h"
+#include "WorkspaceAgentResume.h"
 
 using namespace winrt;
 using namespace winrt::Microsoft::Management::Deployment;
@@ -292,6 +294,25 @@ namespace winrt::TerminalApp::implementation
             scratchPane->GetRoot().KeyDown({ get_weak(), &TerminalPage::_KeyDownHandler });
 
             content = *scratchPane;
+        }
+        else if (paneType == L"agy-accounts")
+        {
+            content = MakeAgyAccountsPane([weak = get_weak()]() {
+                const auto page = weak.get();
+                const auto executable = WorkspaceAgentResume::ResolveAgentCliPath(WorkspaceAgentResume::AgyProvider);
+                const auto shell = WorkspaceAgentResume::ResolveSystemCommandProcessorPath();
+                if (!page || executable.empty() || shell.empty())
+                {
+                    return false;
+                }
+                NewTerminalArgs args;
+                // The existing resolver accepts both agy.exe and agy.cmd.
+                args.Commandline(fmt::format(LR"("{}" /d /v:off /s /c ""{}"")", shell, executable));
+                args.Elevate(false);
+                return SUCCEEDED(page->_OpenNewTab(args));
+            });
+            content.UpdateSettings(_settings, _currentWindowSettings());
+            content.GetRoot().KeyDown({ get_weak(), &TerminalPage::_KeyDownHandler });
         }
         else if (paneType == L"settings")
         {

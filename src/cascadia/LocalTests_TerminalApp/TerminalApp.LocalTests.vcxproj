@@ -39,6 +39,7 @@
 
   <!-- ========================= Cpp Files ======================== -->
   <ItemGroup>
+    <ClCompile Include="AgyAccountSwitchTests.cpp" />
     <ClCompile Include="CommandlineTest.cpp" />
     <ClCompile Include="WorkspaceGitMetadataTests.cpp" />
     <ClCompile Include="SettingsTests.cpp" />

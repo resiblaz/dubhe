@@ -4,6 +4,7 @@
 #include "pch.h"
 
 #include "../TerminalApp/TerminalPage.h"
+#include "../TerminalApp/AgyAccountsPane.h"
 #include "../TerminalApp/WorkspaceFeatureSet.h"
 #include "../TerminalApp/WorkspaceAutomation.h"
 #include "../TerminalApp/TerminalWindow.h"
@@ -132,6 +133,8 @@ namespace TerminalAppLocalTests
         TEST_METHOD(EnsureTestsActivate);
         TEST_METHOD(TryCreateConnectionType);
         TEST_METHOD(TryCreateXamlObjects);
+        TEST_METHOD(AgyAccountsPageOpensWithoutStartingASignIn);
+        TEST_METHOD(AgyAccountsPageSelectsThroughTheProvider);
 
         TEST_METHOD(TryInitializePage);
 
@@ -244,6 +247,112 @@ namespace TerminalAppLocalTests
         // Just creating it is enough to know that everything is working.
         winrt::Microsoft::Terminal::TerminalConnection::EchoConnection conn{};
         VERIFY_IS_NOT_NULL(conn);
+    }
+
+    void TabTests::AgyAccountsPageOpensWithoutStartingASignIn()
+    {
+        VERIFY_SUCCEEDED(RunOnUIThread([]() {
+            bool launched = false;
+            auto pane = winrt::TerminalApp::implementation::MakeAgyAccountsPane([&launched]() {
+                launched = true;
+                return false;
+            });
+            VERIFY_IS_FALSE(pane.Title().empty());
+            VERIFY_IS_TRUE(pane.GetNewTerminalArgs(winrt::TerminalApp::BuildStartupKind::Persist).Type() == L"agy-accounts");
+            const auto panel = pane.GetRoot().as<ScrollViewer>().Content().as<StackPanel>();
+            bool hasSignInTerminal = false;
+            for (const auto& element : panel.Children())
+            {
+                if (const auto button = element.try_as<Button>())
+                {
+                    hasSignInTerminal = !winrt::unbox_value<winrt::hstring>(button.Content()).empty();
+                }
+            }
+            VERIFY_IS_TRUE(hasSignInTerminal);
+            pane.Close();
+            VERIFY_IS_FALSE(launched);
+        }));
+    }
+
+    void TabTests::AgyAccountsPageSelectsThroughTheProvider()
+    {
+        using namespace ::TerminalApp::AgyAccounts;
+        struct Directory : AccountProvider
+        {
+            struct Transaction : SwitchTransaction
+            {
+                explicit Transaction(std::atomic<unsigned>& selections) : Selections{ selections } {}
+                Availability FindTarget(std::wstring_view id) override { return id == L"B" ? Availability::Available : Availability::Missing; }
+                std::optional<std::wstring> PreserveCurrent() override { return L"A"; }
+                void Activate(std::wstring_view) override { ++Selections; }
+                bool ConfirmActivation() noexcept override { return Selections == 1; }
+                std::atomic<unsigned>& Selections;
+            };
+
+            AccountList List() override
+            {
+                return { { { L"A", L"Alice" }, { L"B", L"Bob" } }, Selections == 0 ? L"A" : L"B" };
+            }
+            void AddAccount() override { throw std::logic_error("unexpected add"); }
+            void RemoveAccount(std::wstring_view) override { throw std::logic_error("unexpected removal"); }
+            std::unique_ptr<SwitchTransaction> BeginSwitch() override { return std::make_unique<Transaction>(Selections); }
+            std::atomic<unsigned> Selections{};
+        };
+
+        auto directory = std::make_shared<Directory>();
+        winrt::TerminalApp::IPaneContent pane{ nullptr };
+        UIElement previous{ nullptr };
+        TestOnUIThread([&]() {
+            pane = winrt::TerminalApp::implementation::MakeAgyAccountsPane([]() { return false; }, directory);
+            const auto window = Window::Current();
+            previous = window.Content();
+            window.Content(pane.GetRoot());
+            window.Activate();
+        });
+        const auto restore = wil::scope_exit([&]() {
+            TestOnUIThread([&]() {
+                pane.Close();
+                Window::Current().Content(previous);
+                pane = nullptr;
+            });
+        });
+
+        const auto waitForBob = [&](bool selected) {
+            const auto deadline = GetTickCount64() + 5000;
+            bool matched = false;
+            while (GetTickCount64() < deadline && !matched)
+            {
+                TestOnUIThread([&]() {
+                    const auto panel = pane.GetRoot().as<ScrollViewer>().Content().as<StackPanel>();
+                    for (const auto& element : panel.Children())
+                    {
+                        const auto list = element.try_as<StackPanel>();
+                        if (!list || list.Name() != L"AgyAccountsList" || list.Children().Size() != 2)
+                        {
+                            continue;
+                        }
+                        const auto row = list.Children().GetAt(1).as<StackPanel>();
+                        VERIFY_IS_TRUE(row.Children().GetAt(0).as<TextBlock>().Text() == L"Bob");
+                        const auto button = row.Children().GetAt(1).as<StackPanel>().Children().GetAt(0).as<Button>();
+                        matched = button.IsEnabled() != selected;
+                        if (matched && !selected)
+                        {
+                            using namespace winrt::Windows::UI::Xaml::Automation;
+                            const auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(button);
+                            peer.GetPattern(Peers::PatternInterface::Invoke).as<Provider::IInvokeProvider>().Invoke();
+                        }
+                    }
+                });
+                if (!matched)
+                {
+                    Sleep(10);
+                }
+            }
+            return matched;
+        };
+        VERIFY_IS_TRUE(waitForBob(false));
+        VERIFY_IS_TRUE(waitForBob(true));
+        VERIFY_ARE_EQUAL(1u, directory->Selections.load());
     }
 
     void TabTests::TryCreateXamlObjects()

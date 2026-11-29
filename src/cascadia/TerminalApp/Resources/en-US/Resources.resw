@@ -1774,4 +1774,49 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="ConclusionSidebar_UntitledSession" xml:space="preserve">
     <value>Untitled session</value>
   </data>
+  <data name="AgyAccounts_Title" xml:space="preserve">
+    <value>Account switching</value>
+  </data>
+  <data name="AgyAccounts_NoConnection" xml:space="preserve">
+    <value>Account switching is not connected. You can open agy here for its official sign-in.</value>
+  </data>
+  <data name="AgyAccounts_OpenTerminal" xml:space="preserve">
+    <value>Open agy in a terminal</value>
+  </data>
+  <data name="AgyAccounts_LaunchFailed" xml:space="preserve">
+    <value>Could not start agy. Check that Antigravity CLI is installed.</value>
+  </data>
+  <data name="AgyAccounts_Scope" xml:space="preserve">
+    <value>New agy sessions use the selected account for this Windows user. An existing session can restore its previous sign-in when it renews.</value>
+  </data>
+  <data name="AgyAccounts_Add" xml:space="preserve">
+    <value>Add account</value>
+  </data>
+  <data name="AgyAccounts_Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="AgyAccounts_Current" xml:space="preserve">
+    <value>Current account</value>
+  </data>
+  <data name="AgyAccounts_NeedsSignIn" xml:space="preserve">
+    <value>Sign in again</value>
+  </data>
+  <data name="AgyAccounts_Switch" xml:space="preserve">
+    <value>Switch</value>
+  </data>
+  <data name="AgyAccounts_Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="AgyAccounts_Unverified" xml:space="preserve">
+    <value>Could not verify the active account. Refresh the list before trying again.</value>
+  </data>
+  <data name="AgyAccounts_Failed" xml:space="preserve">
+    <value>The account service could not complete the operation.</value>
+  </data>
+  <data name="AgyAccounts_Missing" xml:space="preserve">
+    <value>This account is no longer available.</value>
+  </data>
+  <data name="AgyAccounts_Empty" xml:space="preserve">
+    <value>No saved accounts.</value>
+  </data>
 </root>
