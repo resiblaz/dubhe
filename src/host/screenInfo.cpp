@@ -584,13 +584,23 @@ SCREEN_INFORMATION::ScrollBarState SCREEN_INFORMATION::FetchScrollBarState()
     // Fire off an event to let accessibility apps know the layout has changed.
     ServiceLocator::LocateGlobals().accessibilityNotifier.Layout();
 
-    const auto buffer = GetBufferSize();
+    // The scrollbar state always tracks the main buffer, even when an
+    // alt buffer is active. This ensures that switching the alt buffer
+    // on/off doesn't shift the window or its contents around.
+    //
+    // Since we don't handle the deferred main buffer resize (`_fAltWindowChanged`)
+    // this results in some odd behavior when resizing a horizontally scrolling window.
+    // This can be fixed by running the _AdjustScreenBuffer arithmetic here.
+    // However, this complicates the design for a feature that is rarely used nowadays.
+    const auto& mainBuffer = GetMainBuffer();
+    const auto buffer = mainBuffer.GetBufferSize();
     const auto isAltBuffer = _IsAltBuffer();
-    const auto maxSizeVer = gci.IsTerminalScrolling() ? _virtualBottom : buffer.BottomInclusive();
+    const auto maxSizeVer = gci.IsTerminalScrolling() ? mainBuffer._virtualBottom : buffer.BottomInclusive();
     const auto maxSizeHor = buffer.RightInclusive();
+    const auto viewport = mainBuffer._viewport.ToExclusive();
     return ScrollBarState{
         .maxSize = { maxSizeHor, maxSizeVer },
-        .viewport = _viewport.ToExclusive(),
+        .viewport = viewport,
         .isAltBuffer = isAltBuffer,
     };
 }
@@ -702,8 +712,7 @@ void SCREEN_INFORMATION::SetViewportSize(const til::size* const pcoordSize)
     else
     {
         // Otherwise, just store the new position and go on.
-        _viewport = Viewport::FromInclusive(NewWindow);
-        Tracing::s_TraceWindowViewport(_viewport);
+        _CommitViewport(Viewport::FromInclusive(NewWindow));
     }
 
     // Update our internal virtual bottom tracker if requested. This helps keep
@@ -890,17 +899,8 @@ void SCREEN_INFORMATION::ProcessResizeWindow(const til::rect* const prcClientNew
         }
     }
 
-    auto hr = S_FALSE;
-
-    // Only attempt to modify the buffer if something changed. Expensive operation.
-    if (coordBufferSizeOld != coordBufferSizeNew)
-    {
-        LOG_IF_FAILED(ResizeScreenBuffer(coordBufferSizeNew, FALSE));
-        // Return S_OK, to indicate we succeeded and actually did something.
-        hr = S_OK;
-    }
-
-    return hr;
+    RETURN_IF_NTSTATUS_FAILED(ResizeScreenBuffer(coordBufferSizeNew, FALSE));
+    return S_OK;
 }
 
 // Routine Description:
@@ -1115,8 +1115,7 @@ void SCREEN_INFORMATION::_InternalSetViewportSize(const til::size* const pcoordS
         _virtualBottom = srNewViewport.bottom;
     }
 
-    _viewport = newViewport;
-    Tracing::s_TraceWindowViewport(_viewport);
+    _CommitViewport(newViewport);
 
     auto& gci = ServiceLocator::LocateGlobals().getConsoleInformation();
     if (gci.HasPendingCookedRead())
@@ -1155,27 +1154,26 @@ void SCREEN_INFORMATION::_AdjustViewportSize(const til::rect* const prcClientNew
     const auto fResizeFromTop = prcClientNew->top != prcClientOld->top &&
                                 prcClientNew->bottom == prcClientOld->bottom;
 
-    const auto oldViewport = Viewport(_viewport);
-
     _InternalSetViewportSize(pcoordSize, fResizeFromTop, fResizeFromLeft);
+}
 
-    // MSFT 13194969, related to 12092729.
-    // If we're in virtual terminal mode, and the viewport dimensions change,
-    //      send a WindowBufferSizeEvent. If the client wants VT mode, then they
-    //      probably want the viewport resizes, not just the screen buffer
-    //      resizes. This does change the behavior of the API for v2 callers,
-    //      but only callers who've requested VT mode. In 12092729, we enabled
-    //      sending notifications from window resizes in cases where the buffer
-    //      didn't resize, so this applies the same expansion to resizes using
-    //      the window, not the API.
-    if (IsInVirtualTerminalInputMode())
+void SCREEN_INFORMATION::_CommitViewport(const Viewport& viewport)
+{
+    // VT TUI applications typically use SIGWINCH on UNIX and Windows has no equivalent
+    // for that. So, we just raise WINDOW_BUFFER_SIZE_EVENT as the closest alternative.
+    // With ASB or in ConPTY, viewport will match buffer size, and in that case we rely
+    // on InputBuffer to deduplicate events for us.
+    //
+    // Technically, this is a hack, and it resulted in regressions. Example: GH#281.
+    // But this was changed so long ago, that it's difficult to improve now.
+    // A more ideal solution may have been the introduction of a "VIEWPORT_EVENT".
+    if (IsActiveScreenBuffer() && IsInVirtualTerminalInputMode() && viewport.Dimensions() != _viewport.Dimensions())
     {
-        if ((_viewport.Width() != oldViewport.Width()) ||
-            (_viewport.Height() != oldViewport.Height()))
-        {
-            ScreenBufferSizeChange(GetBufferSize().Dimensions());
-        }
+        ScreenBufferSizeChange(GetBufferSize().Dimensions());
     }
+
+    _viewport = viewport;
+    Tracing::s_TraceWindowViewport(_viewport);
 }
 
 // Routine Description:
@@ -1926,11 +1924,6 @@ void SCREEN_INFORMATION::_handleDeferredResize(SCREEN_INFORMATION& siMain)
 
         ::SetActiveScreenBuffer(*psiNewAltBuffer);
 
-        // Kind of a hack until we have proper signal channels: If the client app wants window size events, send one for
-        // the new alt buffer's size (this is so WSL can update the TTY size when the MainSB.viewportWidth <
-        // MainSB.bufferWidth (which can happen with wrap text disabled))
-        ScreenBufferSizeChange(psiNewAltBuffer->GetBufferSize().Dimensions());
-
         // Tell the VT MouseInput handler that we're in the Alt buffer now
         gci.GetActiveInputBuffer()->GetTerminalInput().UseAlternateScreenBuffer();
     }
@@ -1953,9 +1946,6 @@ void SCREEN_INFORMATION::UseMainScreenBuffer()
 
         ::SetActiveScreenBuffer(*psiMain);
         psiMain->UpdateScrollBars(); // The alt had disabled scrollbars, re-enable them
-
-        // send a _coordScreenBufferSizeChangeEvent for the new Sb viewport
-        ScreenBufferSizeChange(psiMain->GetBufferSize().Dimensions());
 
         auto psiAlt = psiMain->_psiAlternateBuffer;
         psiMain->_psiAlternateBuffer = nullptr;
@@ -2146,19 +2136,17 @@ void SCREEN_INFORMATION::SetViewport(const Viewport& newViewport,
     // MSFT-33471786, GH#13193:
     // newViewport may reside anywhere outside of the valid coordScreenBufferSize.
     // For instance it might be scrolled down more than our text buffer allows to be scrolled.
-    const auto cx = gsl::narrow_cast<SHORT>(std::clamp(viewportRect.width(), 1, coordScreenBufferSize.width));
-    const auto cy = gsl::narrow_cast<SHORT>(std::clamp(viewportRect.height(), 1, coordScreenBufferSize.height));
-    const auto x = gsl::narrow_cast<SHORT>(std::clamp(viewportRect.left, 0, coordScreenBufferSize.width - cx));
-    const auto y = gsl::narrow_cast<SHORT>(std::clamp(viewportRect.top, 0, coordScreenBufferSize.height - cy));
+    const auto cx = std::clamp(viewportRect.width(), 1, coordScreenBufferSize.width);
+    const auto cy = std::clamp(viewportRect.height(), 1, coordScreenBufferSize.height);
+    const auto x = std::clamp(viewportRect.left, 0, coordScreenBufferSize.width - cx);
+    const auto y = std::clamp(viewportRect.top, 0, coordScreenBufferSize.height - cy);
 
-    _viewport = Viewport::FromExclusive({ x, y, x + cx, y + cy });
+    _CommitViewport(Viewport::FromExclusive({ x, y, x + cx, y + cy }));
 
     if (updateBottom)
     {
         UpdateBottom();
     }
-
-    Tracing::s_TraceWindowViewport(_viewport);
 }
 
 // Routine Description:

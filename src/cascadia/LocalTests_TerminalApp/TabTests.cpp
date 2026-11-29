@@ -203,6 +203,8 @@ namespace TerminalAppLocalTests
 
         TEST_METHOD(TestClampSwitchToTab);
 
+        TEST_METHOD(TestNewTabArgsOverrideProfileSettings);
+
         TEST_CLASS_SETUP(ClassSetup)
         {
             return true;
@@ -1724,14 +1726,14 @@ namespace TerminalAppLocalTests
             const auto removeHandler = wil::scope_exit([&]() noexcept { control.KeySent(keyToken); });
             const auto press = [&](const uint32_t key) {
                 const auto scanCode = static_cast<uint8_t>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
-                VERIFY_IS_TRUE(control.OnDirectKeyEvent(key, scanCode, true));
-                VERIFY_IS_TRUE(control.OnDirectKeyEvent(key, scanCode, false));
+                VERIFY_IS_TRUE(control.OnDirectKeyEvent(key, scanCode, false, true));
+                VERIFY_IS_TRUE(control.OnDirectKeyEvent(key, scanCode, false, false));
             };
             // Windows generates a character event for an unhandled Escape
             // key-down. Simulate it only after proving entry did not eat it.
-            VERIFY_IS_FALSE(control.OnDirectKeyEvent(VK_ESCAPE, 1, true));
+            VERIFY_IS_FALSE(control.OnDirectKeyEvent(VK_ESCAPE, 1, false, true));
             control.RawWriteChar(L'\x1b', 1, {});
-            control.OnDirectKeyEvent(VK_ESCAPE, 1, false);
+            control.OnDirectKeyEvent(VK_ESCAPE, 1, false, false);
             VERIFY_ARE_EQUAL(std::wstring(L"\x1b"), connection->Input);
             VERIFY_IS_TRUE(core.VimModeState() == winrt::Microsoft::Terminal::Control::VimMode::Insert);
             VERIFY_ARE_EQUAL(2, broadcasts, L"Insert must forward Escape through the original input route.");
@@ -1739,9 +1741,9 @@ namespace TerminalAppLocalTests
             connection->Input.clear();
             press(VK_F6);
             const auto wordScan = static_cast<uint8_t>(MapVirtualKeyW('E', MAPVK_VK_TO_VSC));
-            VERIFY_IS_TRUE(control.OnDirectKeyEvent('E', wordScan, true));
-            VERIFY_IS_TRUE(control.OnDirectKeyEvent('E', wordScan, true));
-            VERIFY_IS_TRUE(control.OnDirectKeyEvent('E', wordScan, false));
+            VERIFY_IS_TRUE(control.OnDirectKeyEvent('E', wordScan, false, true));
+            VERIFY_IS_TRUE(control.OnDirectKeyEvent('E', wordScan, false, true));
+            VERIFY_IS_TRUE(control.OnDirectKeyEvent('E', wordScan, false, false));
             press('B');
             press('L');
             press('V');
@@ -1758,15 +1760,15 @@ namespace TerminalAppLocalTests
 
             press(VK_F6);
             const auto insertScan = static_cast<uint8_t>(MapVirtualKeyW('I', MAPVK_VK_TO_VSC));
-            VERIFY_IS_TRUE(control.OnDirectKeyEvent('I', insertScan, true));
+            VERIFY_IS_TRUE(control.OnDirectKeyEvent('I', insertScan, false, true));
             settings.ActiveProfiles().GetAt(0).VimModeEnabled(false);
             page->SetSettings(settings, true);
             VERIFY_IS_FALSE(core.VimModeAvailable());
-            VERIFY_IS_TRUE(control.OnDirectKeyEvent('I', insertScan, false));
+            VERIFY_IS_TRUE(control.OnDirectKeyEvent('I', insertScan, false, false));
             VERIFY_ARE_EQUAL(0, broadcasts, L"Disabling Vim must not leak the release of an already consumed key.");
-            control.OnDirectKeyEvent('I', insertScan, true);
+            control.OnDirectKeyEvent('I', insertScan, false, true);
             VERIFY_ARE_EQUAL(1, broadcasts, L"Fresh input must pass through after disabling Vim.");
-            control.OnDirectKeyEvent('I', insertScan, false);
+            control.OnDirectKeyEvent('I', insertScan, false, false);
         });
     }
 
@@ -2616,9 +2618,9 @@ namespace TerminalAppLocalTests
         };
         const auto press = [&](const uint32_t key) {
             const auto scan = static_cast<uint8_t>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
-            VERIFY_IS_TRUE(control.OnDirectKeyEvent(key, scan, true));
+            VERIFY_IS_TRUE(control.OnDirectKeyEvent(key, scan, false, true));
             // Slash transfers focus to the search box before its key-up.
-            control.OnDirectKeyEvent(key, scan, false);
+            control.OnDirectKeyEvent(key, scan, false, false);
         };
         TestOnUIThread([&]() {
             control = page->_GetActiveControl();
@@ -3996,4 +3998,32 @@ namespace TerminalAppLocalTests
         });
     }
 
+    void TabTests::TestNewTabArgsOverrideProfileSettings()
+    {
+        Log::Comment(L"GH#20749: Settings from NewTerminalArgs should not be "
+                     L"replaced with the profile's settings when the tab is initialized.");
+
+        auto page = _commonSetup();
+        VERIFY_IS_NOT_NULL(page);
+
+        TestOnUIThread([&page]() {
+            NewTerminalArgs newTerminalArgs{ 0 };
+            newTerminalArgs.ColorScheme(L"Vintage");
+            page->_OpenNewTab(newTerminalArgs);
+        });
+        VERIFY_ARE_EQUAL(2u, page->_tabs.Size());
+
+        TestOnUIThread([&page, this]() {
+            const auto& activeControl{ page->_GetActiveControl() };
+            VERIFY_IS_NOT_NULL(activeControl);
+
+            Log::Comment(L"The new tab should use the scheme from the args, not the profile");
+            const auto core{ _contentManager->TryLookupCore(activeControl.ContentId()).Core() };
+            VERIFY_IS_NOT_NULL(core);
+            const til::color backgroundColor{ core.BackgroundColor() };
+            VERIFY_ARE_EQUAL(til::color{ 0xff000000 }, backgroundColor);
+        });
+        Log::Comment(L"Sleep to let events propagate");
+        Sleep(250);
+    }
 }

@@ -3,6 +3,7 @@
 
 #include "pch.h"
 #include "GlobalAppSettings.h"
+#include <DefaultSettings.h>
 #include "../../types/inc/Utils.hpp"
 #include "JsonUtils.h"
 #include "KeyChordSerialization.h"
@@ -31,6 +32,7 @@ static constexpr std::string_view LegacyInputServiceWarningKey{ "inputServiceWar
 static constexpr std::string_view LegacyWarnAboutLargePasteKey{ "largePasteWarning" };
 static constexpr std::string_view LegacyWarnAboutMultiLinePasteKey{ "multiLinePasteWarning" };
 static constexpr std::string_view LegacyConfirmCloseAllTabsKey{ "confirmCloseAllTabs" };
+static constexpr std::string_view LegacyWarningConfirmCloseAllTabsKey{ "warning.confirmCloseAllTabs" };
 static constexpr std::string_view LegacyPersistedWindowLayout{ "persistedWindowLayout" };
 
 // Method Description:
@@ -185,11 +187,17 @@ void GlobalAppSettings::LayerJson(const Json::Value& json, const OriginTag origi
     _fixupsAppliedDuringLoad = JsonUtils::GetValueForKey(json, LegacyWarnAboutMultiLinePasteKey, _WarnAboutMultiLinePaste) || _fixupsAppliedDuringLoad;
     // GH#6549 - Migrate legacy "confirmCloseAllTabs" boolean to the new
     // "confirmOnClose" enum. true -> Automatic, false -> Never.
+    // Precedence: "warning.confirmOnClose" (read below) > "warning.confirmCloseAllTabs" > "confirmCloseAllTabs".
+    for (const auto key : { LegacyConfirmCloseAllTabsKey, LegacyWarningConfirmCloseAllTabsKey })
     {
         std::optional<bool> legacyConfirmClose;
-        if (JsonUtils::GetValueForKey(json, LegacyConfirmCloseAllTabsKey, legacyConfirmClose) && legacyConfirmClose.has_value())
+        if (JsonUtils::GetValueForKey(json, key, legacyConfirmClose))
         {
-            _ConfirmOnClose = legacyConfirmClose.value() ? ConfirmOnClose::Automatic : ConfirmOnClose::Never;
+            // A null value has nothing to migrate, but we still want the key removed.
+            if (legacyConfirmClose)
+            {
+                _ConfirmOnClose = *legacyConfirmClose ? ConfirmOnClose::Automatic : ConfirmOnClose::Never;
+            }
             _fixupsAppliedDuringLoad = true;
         }
     }
@@ -206,11 +214,11 @@ void GlobalAppSettings::LayerJson(const Json::Value& json, const OriginTag origi
     // otherwise we could end up setting defaults that get persisted
     if (this->HasInitialCols())
     {
-        this->InitialCols(std::clamp(this->InitialCols(), 1, 999));
+        this->InitialCols(std::clamp(this->InitialCols(), MINIMUM_VISIBLE_CELLS, 999));
     }
     if (this->HasInitialRows())
     {
-        this->InitialRows(std::clamp(this->InitialRows(), 1, 999));
+        this->InitialRows(std::clamp(this->InitialRows(), MINIMUM_VISIBLE_CELLS, 999));
     }
     LayerActionsFrom(json, origin, true);
 

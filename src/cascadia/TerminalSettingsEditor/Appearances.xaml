@@ -491,6 +491,18 @@
             <TextBlock x:Uid="Profile_CursorHeader"
                        Style="{StaticResource TextBlockSubHeaderStyle}" />
 
+            <!--  Cursor Blinking  -->
+            <local:SettingContainer x:Name="CursorBlinking"
+                                    x:Uid="Profile_CursorBlinking"
+                                    ClearSettingValue="{x:Bind SourceProfile.ClearCursorBlinking}"
+                                    HasSettingValue="{x:Bind SourceProfile.HasCursorBlinking, Mode=OneWay}"
+                                    SettingOverrideSource="{x:Bind SourceProfile.CursorBlinkingOverrideSource, Mode=OneWay}"
+                                    Visibility="{x:Bind Appearance.IsDefault, Mode=OneWay}">
+                <ToggleSwitch VerticalAlignment="Center"
+                              IsOn="{x:Bind SourceProfile.CursorBlinking, Mode=TwoWay}"
+                              Style="{StaticResource ToggleSwitchInExpanderStyle}" />
+            </local:SettingContainer>
+
             <!--  Cursor Shape  -->
             <local:SettingContainer x:Name="CursorShape"
                                     x:Uid="Profile_CursorShape"

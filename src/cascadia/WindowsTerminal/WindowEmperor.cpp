@@ -863,8 +863,12 @@ void WindowEmperor::_dispatchSpecialKey(const MSG& msg) const
 
     const auto vkey = gsl::narrow_cast<uint32_t>(msg.wParam);
     const auto scanCode = gsl::narrow_cast<uint8_t>(msg.lParam >> 16);
+    // Bit 24 of lParam indicates an extended key (e.g. RightAlt/RightCtrl).
+    // We need to forward it, so that the key event can be translated to an
+    // INPUT_RECORD with the ENHANCED_KEY flag set (GH#18120).
+    const bool extended = (msg.lParam & 0x01000000) != 0;
     const bool keyDown = (msg.message & 1) == 0;
-    window->OnDirectKeyEvent(vkey, scanCode, keyDown);
+    window->OnDirectKeyEvent(vkey, scanCode, extended, keyDown);
 }
 
 void WindowEmperor::_dispatchCommandline(winrt::TerminalApp::CommandlineArgs args)
@@ -1198,8 +1202,11 @@ void WindowEmperor::_createMessageWindow(const wchar_t* className)
     // receive any HWND_BROADCAST messages, like WM_QUERYENDSESSION.
     // NOTE: Before CreateWindowExW() returns it invokes our WM_NCCREATE
     // message handler, which then stores the HWND in this->_window.
+    // The WS_EX_NOREDIRECTIONBITMAP flag is used to disable the GDI
+    // redirection surface for reduced memory usage, because this window
+    // is never shown and never paints anything.
     WINRT_VERIFY(CreateWindowExW(
-        /* dwExStyle    */ 0,
+        /* dwExStyle    */ WS_EX_NOREDIRECTIONBITMAP,
         /* lpClassName  */ className,
         /* lpWindowName */ L"Windows Terminal",
         /* dwStyle      */ 0,

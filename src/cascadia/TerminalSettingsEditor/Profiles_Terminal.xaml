@@ -61,6 +61,16 @@
                               Style="{StaticResource ToggleSwitchInExpanderStyle}" />
             </local:SettingContainer>
 
+            <!--  Allow Cursor Blinking  -->
+            <local:SettingContainer x:Name="AllowVtCursorBlinking"
+                                    x:Uid="Profile_AllowVtCursorBlinking"
+                                    ClearSettingValue="{x:Bind Profile.ClearAllowVtCursorBlinking}"
+                                    HasSettingValue="{x:Bind Profile.HasAllowVtCursorBlinking, Mode=OneWay}"
+                                    SettingOverrideSource="{x:Bind Profile.AllowVtCursorBlinkingOverrideSource, Mode=OneWay}">
+                <ToggleSwitch IsOn="{x:Bind Profile.AllowVtCursorBlinking, Mode=TwoWay}"
+                              Style="{StaticResource ToggleSwitchInExpanderStyle}" />
+            </local:SettingContainer>
+
             <!--  Allow VT Checksum Report  -->
             <local:SettingContainer x:Name="AllowVtChecksumReport"
                                     x:Uid="Profile_AllowVtChecksumReport"

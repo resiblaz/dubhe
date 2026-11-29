@@ -74,6 +74,13 @@
                               Style="{StaticResource ToggleSwitchInExpanderStyle}" />
             </local:SettingContainer>
 
+            <!--  Show resize overlay  -->
+            <local:SettingContainer x:Name="ShowResizeOverlay"
+                                    x:Uid="Globals_ShowResizeOverlay">
+                <ToggleSwitch IsOn="{x:Bind ViewModel.ShowResizeOverlay, Mode=TwoWay}"
+                              Style="{StaticResource ToggleSwitchInExpanderStyle}" />
+            </local:SettingContainer>
+
             <!--  Tab Switcher Mode  -->
             <local:SettingContainer x:Name="TabSwitcherMode"
                                     x:Uid="Globals_TabSwitcherMode">

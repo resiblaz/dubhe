@@ -253,6 +253,18 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         PasteFromClipboard.raise(*this, std::move(args));
     }
 
+    std::wstring ControlInteractivity::_getHyperlinkForPointerEvent(
+        const bool isLeftButton,
+        const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
+        const til::point terminalPosition) const
+    {
+        if (isLeftButton && modifiers.IsCtrlPressed())
+        {
+            return _core->GetHyperlink(terminalPosition.to_core_point());
+        }
+        return {};
+    }
+
     void ControlInteractivity::PointerPressed(const uint32_t /*pointerId*/,
                                               Control::MouseButtonState buttonState,
                                               const unsigned int pointerUpdateKind,
@@ -266,17 +278,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         const auto altEnabled = modifiers.IsAltPressed();
         const auto shiftEnabled = modifiers.IsShiftPressed();
-        const auto ctrlEnabled = modifiers.IsCtrlPressed();
 
         // Mark that this pointer event actually started within our bounds.
         // We'll need this later, for PointerMoved events.
         _pointerPressedInBounds = true;
 
         // GH#9396: we prioritize hyper-link over VT mouse events
-        auto hyperlink = _core->GetHyperlink(terminalPosition.to_core_point());
-        if (WI_IsFlagSet(buttonState, MouseButtonState::IsLeftButtonDown) &&
-            ctrlEnabled &&
-            !hyperlink.empty())
+        if (const auto hyperlink = _getHyperlinkForPointerEvent(WI_IsFlagSet(buttonState, MouseButtonState::IsLeftButtonDown), modifiers, terminalPosition); !hyperlink.empty())
         {
             const auto clickCount = _numberOfClicks(pixelPosition, timestamp);
             // Handle hyper-link only on the first click to prevent multiple activations
@@ -484,17 +492,25 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         _pointerPressedInBounds = false;
 
         const auto terminalPosition = _getTerminalPosition(til::point{ pixelPosition }, false);
+        const auto isLeftMouseRelease = pointerUpdateKind == WM_LBUTTONUP;
+
         // Short-circuit isReadOnly check to avoid warning dialog
         if (!_core->IsInReadOnlyMode() && _canSendVTMouseInput(modifiers))
         {
-            _sendMouseEventHelper(terminalPosition, pointerUpdateKind, modifiers, 0, buttonState);
+            if (const auto hyperlink = _getHyperlinkForPointerEvent(isLeftMouseRelease, modifiers, terminalPosition); !hyperlink.empty())
+            {
+                // GH#20630: Avoid emitting hyperlink clicks as VT mouse releases.
+                // We handled the hyperlink click in PointerPressed after all.
+            }
+            else
+            {
+                _sendMouseEventHelper(terminalPosition, pointerUpdateKind, modifiers, 0, buttonState);
+            }
             return;
         }
 
         // Only a left click release when copy on select is active should perform a copy.
         // Right clicks and middle clicks should not need to do anything when released.
-        const auto isLeftMouseRelease = pointerUpdateKind == WM_LBUTTONUP;
-
         if (_core->CopyOnSelect() &&
             isLeftMouseRelease &&
             _selectionNeedsToBeCopied)
@@ -630,7 +646,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // WHEEL_PAGESCROLL is a Win32 constant that represents the "scroll one page
         // at a time" setting. If we ignore it, we will scroll a truly absurd number
         // of rows.
-        const auto rowsToScroll{ _rowsToScroll == WHEEL_PAGESCROLL ? _core->ViewHeight() : _rowsToScroll };
+        const auto rowsToScroll{ _rowsToScroll == WHEEL_PAGESCROLL ? _core->ViewportSize().Height : _rowsToScroll };
         const auto newValue = rowsToScroll * rowDelta + currentOffset;
 
         // Update the Core's viewport position, and raise a
@@ -679,7 +695,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             // _core->ScrollOffset() is now set to newValue
             ScrollPositionChanged.raise(*this,
                                         winrt::make<ScrollPositionChangedArgs>(_core->ScrollOffset(),
-                                                                               _core->ViewHeight(),
+                                                                               _core->ViewportSize().Height,
                                                                                _core->BufferHeight()));
         }
     }
@@ -762,7 +778,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                                      const SHORT wheelDelta,
                                                      Control::MouseButtonState buttonState)
     {
-        const auto adjustment = _core->BufferHeight() - _core->ScrollOffset() - _core->ViewHeight();
+        const auto adjustment = _core->BufferHeight() - _core->ScrollOffset() - _core->ViewportSize().Height;
         // If the click happened outside the active region, core should get a chance to filter it out or clamp it.
         const auto adjustedY = terminalPosition.y - adjustment;
         return _core->SendMouseEvent({ terminalPosition.x, adjustedY }, pointerUpdateKind, modifiers, wheelDelta, toInternalMouseState(buttonState));
