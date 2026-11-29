@@ -117,6 +117,7 @@ fun PairingScreen(
                     code = targetCode.trim(),
                     deviceName = targetDeviceName.trim(),
                     certFingerprint = targetFp.trim(),
+                    clientKey = WinmuxRepository.getClientKey(),
                 )
                 WinmuxRepository.updateConfig(
                     BridgeConfig(

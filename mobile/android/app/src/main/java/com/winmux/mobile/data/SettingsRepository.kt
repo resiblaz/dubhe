@@ -3,7 +3,9 @@ package com.winmux.mobile.data
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import com.winmux.mobile.model.BridgeConfig
+import java.util.UUID
 
 data class ParsedPairUri(
     val lanUrl: String,
@@ -14,7 +16,22 @@ data class ParsedPairUri(
 )
 
 class SettingsRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("winmux_bridge_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("winmux_bridge_prefs", Context.MODE_PRIVATE)
+
+    fun getOrCreateClientKey(): String {
+        val androidId = runCatching {
+            Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull()?.trim().orEmpty()
+        if (androidId.isNotBlank() && androidId != "9774d56d682e549c") {
+            return "android-$androidId"
+        }
+        val existing = prefs.getString("client_key", "")?.trim().orEmpty()
+        if (existing.isNotBlank()) return existing
+        val generated = "android-${UUID.randomUUID()}"
+        prefs.edit().putString("client_key", generated).apply()
+        return generated
+    }
 
     fun loadConfig(): BridgeConfig {
         return BridgeConfig(

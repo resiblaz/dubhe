@@ -244,6 +244,7 @@ class WinmuxApiClient {
         code: String,
         deviceName: String,
         certFingerprint: String = "",
+        clientKey: String = "",
     ): PairResponse =
         withContext(Dispatchers.IO) {
             val tempConfig = BridgeConfig(
@@ -256,6 +257,11 @@ class WinmuxApiClient {
             val bodyJson = JSONObject()
                 .put("code", code.trim())
                 .put("deviceName", deviceName.ifBlank { "Android" })
+                .apply {
+                    if (clientKey.isNotBlank()) {
+                        put("clientKey", clientKey.trim())
+                    }
+                }
             val req = Request.Builder()
                 .url("${endpoint.baseUrl}/api/pair")
                 .post(bodyJson.toString().toRequestBody(jsonMediaType))

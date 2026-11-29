@@ -90,6 +90,42 @@ data class RateLimitWindow(
     val usedPercent: Double = 0.0,
     val windowMinutes: Int = 0,
     val resetsAt: String = "",
+    val resetsAtMs: Long = 0L,
+)
+
+data class UsageBucketPoint(
+    val startMs: Long = 0L,
+    val label: String = "",
+    val dateLabel: String = "",
+    val claude: Long = 0L,
+    val codex: Long = 0L,
+    val agy: Long = 0L,
+    val total: Long = 0L,
+) {
+    fun tokensFor(provider: String): Long = when (provider) {
+        "claude" -> claude
+        "codex" -> codex
+        "agy" -> agy
+        else -> total
+    }
+}
+
+data class UsageModelItem(
+    val model: String = "",
+    val provider: String = "",
+    val totalTokens: Long = 0L,
+    val inputTokens: Long = 0L,
+    val outputTokens: Long = 0L,
+    val cacheReadTokens: Long = 0L,
+    val estimatedCostUsd: Double = 0.0,
+)
+
+data class UsageTotals(
+    val last24hTokens: Long = 0L,
+    val weekTokens: Long = 0L,
+    val estimatedCost24hUsd: Double = 0.0,
+    val estimatedCostWeekUsd: Double = 0.0,
+    val cacheHitPercent: Int = 0,
 )
 
 data class AgentUsageInfo(
@@ -97,17 +133,30 @@ data class AgentUsageInfo(
     val currentModel: String = "",
     val reasoningEffort: String = "",
     val today: TokenBucket = TokenBucket(),
+    val last24h: TokenBucket = TokenBucket(),
     val week: TokenBucket = TokenBucket(),
     val latestSessionTokens: Long = 0L,
     val latestSessionModel: String = "",
     val primaryLimit: RateLimitWindow? = null,
     val secondaryLimit: RateLimitWindow? = null,
+    val estimatedCost24hUsd: Double = 0.0,
+    val estimatedCostWeekUsd: Double = 0.0,
+    val cacheHitPercent: Int = 0,
+    val sessions7d: Int = 0,
+    val turns7d: Int = 0,
+    val updatedAt: Long = 0L,
+    val rateLimitsUpdatedAt: Long = 0L,
 )
 
 data class AllUsageSummary(
     val claude: AgentUsageInfo = AgentUsageInfo("claude"),
     val codex: AgentUsageInfo = AgentUsageInfo("codex"),
     val agy: AgentUsageInfo = AgentUsageInfo("agy"),
+    val buckets24h: List<UsageBucketPoint> = emptyList(),
+    val buckets7d: List<UsageBucketPoint> = emptyList(),
+    val models24h: List<UsageModelItem> = emptyList(),
+    val models7d: List<UsageModelItem> = emptyList(),
+    val totals: UsageTotals = UsageTotals(),
     val updatedAt: Long = 0L,
 )
 
@@ -344,32 +393,108 @@ object ModelParsers {
         }
         fun parseWindow(w: JSONObject?): RateLimitWindow? {
             if (w == null) return null
+            val rawResets = w.opt("resetsAt")
+            val resetsStr = if (w.isNull("resetsAt")) "" else rawResets?.toString().orEmpty()
+            val resetsMs = when (rawResets) {
+                is Number -> {
+                    val v = rawResets.toLong()
+                    if (v > 1_000_000_000_000L) v else v * 1000L
+                }
+                is String -> runCatching { java.time.Instant.parse(rawResets).toEpochMilli() }.getOrDefault(0L)
+                else -> 0L
+            }
             return RateLimitWindow(
                 usedPercent = w.optDouble("usedPercent", 0.0),
                 windowMinutes = w.optInt("windowMinutes", 0),
-                resetsAt = if (w.isNull("resetsAt")) "" else w.optString("resetsAt"),
+                resetsAt = resetsStr,
+                resetsAtMs = resetsMs,
             )
+        }
+        fun parseBuckets(arr: JSONArray?): List<UsageBucketPoint> {
+            if (arr == null) return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val b = arr.optJSONObject(i) ?: continue
+                    add(
+                        UsageBucketPoint(
+                            startMs = b.optLong("startMs", 0L),
+                            label = b.optString("label"),
+                            dateLabel = b.optString("dateLabel"),
+                            claude = b.optLong("claude", 0L),
+                            codex = b.optLong("codex", 0L),
+                            agy = b.optLong("agy", 0L),
+                            total = b.optLong("total", 0L),
+                        )
+                    )
+                }
+            }
+        }
+        fun parseModels(arr: JSONArray?): List<UsageModelItem> {
+            if (arr == null) return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    add(
+                        UsageModelItem(
+                            model = m.optString("model"),
+                            provider = m.optString("provider"),
+                            totalTokens = m.optLong("totalTokens", 0L),
+                            inputTokens = m.optLong("inputTokens", 0L),
+                            outputTokens = m.optLong("outputTokens", 0L),
+                            cacheReadTokens = m.optLong("cacheReadTokens", 0L),
+                            estimatedCostUsd = m.optDouble("estimatedCostUsd", 0.0),
+                        )
+                    )
+                }
+            }
         }
         fun parseOne(name: String): AgentUsageInfo {
             val o = obj.optJSONObject(name) ?: return AgentUsageInfo(name)
             val latest = o.optJSONObject("latestSession")
             val limits = o.optJSONObject("rateLimits")
+            val todayBucket = parseBucket(o.optJSONObject("today"))
+            val last24hBucket = o.optJSONObject("last24h")?.let(::parseBucket) ?: todayBucket
             return AgentUsageInfo(
                 agent = name,
                 currentModel = o.optString("currentModel"),
                 reasoningEffort = o.optString("reasoningEffort"),
-                today = parseBucket(o.optJSONObject("today")),
+                today = todayBucket,
+                last24h = last24hBucket,
                 week = parseBucket(o.optJSONObject("week")),
                 latestSessionTokens = latest?.optLong("totalTokens", 0L) ?: 0L,
                 latestSessionModel = latest?.optString("model").orEmpty(),
                 primaryLimit = parseWindow(limits?.optJSONObject("primary")),
                 secondaryLimit = parseWindow(limits?.optJSONObject("secondary")),
+                estimatedCost24hUsd = o.optDouble("estimatedCost24hUsd", 0.0),
+                estimatedCostWeekUsd = o.optDouble("estimatedCostWeekUsd", 0.0),
+                cacheHitPercent = o.optInt("cacheHitPercent", 0),
+                sessions7d = o.optInt("sessions7d", 0),
+                turns7d = o.optInt("turns7d", 0),
+                updatedAt = o.optLong("updatedAt", 0L),
+                rateLimitsUpdatedAt = o.optLong("rateLimitsUpdatedAt", 0L),
             )
+        }
+        val totalsObj = obj.optJSONObject("totals")
+        val totals = if (totalsObj != null) {
+            UsageTotals(
+                last24hTokens = totalsObj.optLong("last24hTokens", 0L),
+                weekTokens = totalsObj.optLong("weekTokens", 0L),
+                estimatedCost24hUsd = totalsObj.optDouble("estimatedCost24hUsd", 0.0),
+                estimatedCostWeekUsd = totalsObj.optDouble("estimatedCostWeekUsd", 0.0),
+                cacheHitPercent = totalsObj.optInt("cacheHitPercent", 0),
+            )
+        } else {
+            UsageTotals()
         }
         return AllUsageSummary(
             claude = parseOne("claude"),
             codex = parseOne("codex"),
             agy = parseOne("agy"),
+            buckets24h = parseBuckets(obj.optJSONArray("buckets24h")),
+            buckets7d = parseBuckets(obj.optJSONArray("buckets7d")),
+            models24h = parseModels(obj.optJSONArray("models24h")),
+            models7d = parseModels(obj.optJSONArray("models7d")),
+            totals = totals,
             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
         )
     }

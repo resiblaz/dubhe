@@ -94,6 +94,8 @@ object WinmuxRepository {
         _config.value = settingsRepo.loadConfig()
     }
 
+    fun getClientKey(): String = settingsRepo.getOrCreateClientKey()
+
     fun updateConfig(newConfig: BridgeConfig) {
         settingsRepo.saveConfig(newConfig)
         _config.value = settingsRepo.loadConfig()
