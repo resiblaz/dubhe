@@ -121,6 +121,22 @@ export const PWA_INDEX_HTML = `<!doctype html>
     .q-opt.selected { border-color: var(--accent); background: rgba(79,140,255,.2); color: var(--text); }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: flex-end; justify-content: center; z-index: 50; }
     .modal { width: 100%; max-width: 560px; background: var(--surface); border-top-left-radius: 16px; border-top-right-radius: 16px; border: 1px solid var(--border); padding: 16px; max-height: 85dvh; overflow-y: auto; }
+    .usage-bento { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+    @media (min-width: 680px) { .usage-bento-top { grid-template-columns: 1.05fr .95fr; } .usage-bento-providers { grid-template-columns: repeat(3, 1fr); } }
+    .usage-card { background: #12151e; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 13px 14px; }
+    .usage-kicker { font-size: 10.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+    .usage-hero { font-size: 28px; font-weight: 700; letter-spacing: -.6px; font-variant-numeric: tabular-nums; margin-top: 6px; line-height: 1.1; }
+    .usage-sub { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 5px; }
+    .usage-bars { height: 74px; display: flex; align-items: flex-end; gap: 3px; margin-top: 12px; }
+    .usage-bar-col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+    .usage-bar-pill { width: 100%; max-width: 11px; min-height: 3px; border-radius: 999px 999px 3px 3px; background: linear-gradient(180deg, #9db9ff 0%, #688ae8 55%, #3d56a8 100%); }
+    .usage-bar-pill.zero { height: 3px !important; border-radius: 999px; background: rgba(148,163,184,.25); }
+    .usage-bar-pill.peak { background: linear-gradient(180deg, #c3d6ff 0%, #7aa2f7 48%, #4d6fd6 100%); box-shadow: 0 0 10px rgba(122,162,247,.32); }
+    .usage-axis { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 6px; }
+    .usage-track { height: 5px; border-radius: 999px; background: rgba(255,255,255,.07); overflow: hidden; flex: 1; }
+    .usage-fill { height: 100%; border-radius: 999px; }
+    .usage-swatch { width: 8px; height: 8px; border-radius: 2.5px; flex-shrink: 0; }
+    .usage-tier { font-family: var(--mono); font-size: 9px; font-weight: 700; padding: 1.5px 5px; border-radius: 4px; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -208,16 +224,33 @@ export const PWA_INDEX_HTML = `<!doctype html>
   ];
   const QUICK_KEY_MAP = Object.fromEntries(QUICK_KEYS.map((k) => [k.id, k.seq]));
 
+  const STORAGE_CLIENT_KEY = 'winmux_bridge_client_key';
+  function getOrCreateClientKey() {
+    try {
+      let key = localStorage.getItem(STORAGE_CLIENT_KEY);
+      if (!key) {
+        key = 'web-' + ((crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2)));
+        localStorage.setItem(STORAGE_CLIENT_KEY, key);
+      }
+      return key;
+    } catch {
+      return '';
+    }
+  }
+
   const state = {
     token: localStorage.getItem(STORAGE_TOKEN) || '',
     hostname: localStorage.getItem(STORAGE_HOST) || location.host,
     deviceName: localStorage.getItem(STORAGE_DEVICE) || (navigator.platform || 'Web Browser'),
+    clientKey: getOrCreateClientKey(),
     ws: null,
     wsConnected: false,
     tab: 'workspaces',
     wsFilter: 'all',
     wsSearch: '',
     decFilter: 'all',
+    usageRange: '1d',
+    usageProvider: 'all',
     snapshot: { connected: false, workspaces: [], permissions: {}, systemStatus: {} },
     decisions: [],
     questionSelections: {}, // decisionId -> { [qIndex]: string[] }
@@ -707,21 +740,152 @@ export const PWA_INDEX_HTML = `<!doctype html>
   function renderStatus() {
     const u = state.usage || {};
     const m = state.models || {};
-    const fmtTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n || 0);
-    return ['claude', 'codex', 'agy'].map((k) => {
-      const info = u[k] || {};
-      const mc = m[k] || {};
-      const opts = (mc.availableModels || []).map((name) =>
-        '<option value="' + esc(name) + '"' + (name === mc.currentModel ? ' selected' : '') + '>' + esc(name) + '</option>'
-      ).join('');
-      return '<div class="card">' +
-        '<div class="row between" style="margin-bottom:8px"><span class="agent-tag agent-' + k + '">' + k + '</span>' +
-        '<span class="mono muted">' + esc(mc.currentModel || info.currentModel || '默认') + '</span></div>' +
-        '<div class="row between muted"><span>今日 Token: <strong style="color:var(--text)">' + fmtTok(info.today?.totalTokens) + '</strong></span>' +
-        '<span>本周: <strong style="color:var(--text)">' + fmtTok(info.week?.totalTokens) + '</strong></span></div>' +
-        (opts ? '<div class="row" style="margin-top:10px"><select data-action="switch-model" data-agent="' + k + '">' + opts + '</select></div>' : '') +
-        '</div>';
+    const range = state.usageRange === '7d' ? '7d' : '1d';
+    const provFilter = state.usageProvider || 'all';
+    const fmtTok = (n) => {
+      const v = Number(n || 0);
+      if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\\.00$/, '') + 'B';
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+      return String(Math.round(v));
+    };
+    const fmtUsd = (v) => '$' + Number(v || 0).toFixed(2);
+    const fmtAgo = (ts) => {
+      if (!ts) return '--';
+      const mins = Math.max(0, Math.floor((Date.now() - Number(ts)) / 60000));
+      if (mins < 1) return '刚刚';
+      if (mins < 60) return mins + 'm前';
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 48) return hrs + 'h前';
+      return Math.floor(hrs / 24) + 'd前';
+    };
+    const fmtReset = (raw) => {
+      if (!raw) return '';
+      const ms = typeof raw === 'number' ? (raw > 1e12 ? raw : raw * 1000) : Date.parse(raw);
+      if (!Number.isFinite(ms)) return '';
+      const remMin = Math.max(0, Math.floor((ms - Date.now()) / 60000));
+      if (remMin <= 0) return '即将重置';
+      const d = Math.floor(remMin / 1440);
+      const h = Math.floor((remMin % 1440) / 60);
+      const mi = remMin % 60;
+      if (d > 0) return d + 'd ' + h + 'h';
+      if (h > 0) return h + 'h ' + mi + 'm';
+      return mi + 'm';
+    };
+
+    const buckets = range === '7d' ? (u.buckets7d || []) : (u.buckets24h || []);
+    const bVals = buckets.map((b) => provFilter === 'all' ? Number(b.total || 0) : Number(b[provFilter] || 0));
+    const totalTokens = bVals.reduce((a, b) => a + b, 0);
+    const maxVal = Math.max(...bVals, 1);
+    let peakIdx = 0;
+    for (let i = 1; i < bVals.length; i++) if (bVals[i] > bVals[peakIdx]) peakIdx = i;
+    const peakBucket = buckets[peakIdx] || { label: '--' };
+    const peakVal = bVals[peakIdx] || 0;
+
+    const barsHtml = buckets.map((b, i) => {
+      const val = bVals[i] || 0;
+      const pct = val <= 0 ? 0 : Math.max(8, Math.round((val / maxVal) * 100));
+      const cls = 'usage-bar-pill' + (val <= 0 ? ' zero' : '') + (i === peakIdx && val > 0 ? ' peak' : '');
+      const title = esc((b.dateLabel || b.label || '') + ' · ' + fmtTok(val) + ' tokens');
+      return '<div class="usage-bar-col" title="' + title + '"><div class="' + cls + '" style="height:' + pct + '%"></div></div>';
     }).join('');
+
+    const axisLabels = range === '7d'
+      ? buckets.map((b) => b.label || '')
+      : (buckets.length >= 24 ? [0, 6, 12, 18, 23].map((i) => buckets[i]?.label || '') : []);
+
+    const rawModels = range === '7d' ? (u.models7d || []) : (u.models24h || []);
+    const modelsList = rawModels.filter((item) => provFilter === 'all' || item.provider === provFilter).slice(0, 6);
+    const maxModelTok = Math.max(...modelsList.map((item) => Number(item.totalTokens || 0)), 1);
+    const modelColor = (prov, idx) => {
+      if (prov === 'claude') return idx === 0 ? '#e08256' : '#e7a34b';
+      if (prov === 'codex') return '#3ddc97';
+      return '#7aa2f7';
+    };
+    const modelsHtml = modelsList.length
+      ? modelsList.map((item, idx) => {
+          const pct = Math.max(4, Math.round((Number(item.totalTokens || 0) / maxModelTok) * 100));
+          const col = modelColor(item.provider, idx);
+          return '<div style="margin-bottom:9px"><div class="row between" style="margin-bottom:4px">' +
+            '<div class="row grow" style="gap:6px"><span class="usage-swatch" style="background:' + col + '"></span>' +
+            '<span class="mono" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(item.model) + '</span></div>' +
+            '<span class="mono muted" style="font-size:11.5px">' + fmtTok(item.totalTokens) + '</span></div>' +
+            '<div class="usage-track"><div class="usage-fill" style="width:' + pct + '%;background:' + col + '"></div></div></div>';
+        }).join('')
+      : '<div class="muted" style="padding:18px 0;text-align:center">该时段暂无模型 Token 记录</div>';
+
+    const claude = u.claude || {};
+    const codex = u.codex || {};
+    const agy = u.agy || {};
+    const totals = u.totals || {};
+    const codexWk = codex.rateLimits?.secondary;
+    const codex5h = codex.rateLimits?.primary;
+
+    const headerHtml = '<div class="row between wrap" style="margin-bottom:10px">' +
+      '<div class="row"><strong style="font-size:15px">用量</strong>' +
+      '<button type="button" class="pill' + (range === '1d' ? ' active' : '') + '" data-action="usage-range" data-range="1d">1d</button>' +
+      '<button type="button" class="pill' + (range === '7d' ? ' active' : '') + '" data-action="usage-range" data-range="7d">7d</button></div>' +
+      '<div class="row">' +
+      ['all', 'claude', 'codex', 'agy'].map((p) =>
+        '<button type="button" class="pill' + (provFilter === p ? ' active' : '') + '" data-action="usage-provider" data-provider="' + p + '">' + (p === 'all' ? '全部' : p.toUpperCase()) + '</button>'
+      ).join('') + '</div></div>';
+
+    const topBentoHtml = '<div class="usage-bento usage-bento-top">' +
+      '<div class="usage-card">' +
+      '<div class="row between"><span class="usage-kicker">' + (range === '7d' ? 'TOKENS · 近 7 天' : 'TOKENS · 近 24 小时') + '</span>' +
+      '<span class="mono muted" style="font-size:10.5px">' + (provFilter === 'all' ? '3 agents' : provFilter.toUpperCase()) + '</span></div>' +
+      '<div class="usage-hero">' + fmtTok(totalTokens) + '</div>' +
+      '<div class="usage-sub">' + (range === '7d' ? '峰值日期' : '峰值时段') + ' · ' + esc(peakBucket.label || '--') + ' · ' + fmtTok(peakVal) + ' tokens</div>' +
+      '<div class="usage-bars">' + (barsHtml || '<div class="muted">暂无数据</div>') + '</div>' +
+      '<div class="usage-axis">' + axisLabels.map((l) => '<span>' + esc(l) + '</span>').join('') + '</div></div>' +
+      '<div class="usage-card">' +
+      '<div class="row between" style="margin-bottom:10px"><span class="usage-kicker">按模型分布</span><span class="mono muted" style="font-size:10.5px">' + modelsList.length + ' 个模型</span></div>' +
+      modelsHtml + '</div></div>';
+
+    const providerCardsHtml = '<div class="usage-bento usage-bento-providers">' +
+      // Claude card
+      '<div class="usage-card">' +
+      '<div class="row between" style="margin-bottom:10px"><div class="row" style="gap:6px"><strong style="font-size:12px">CLAUDE</strong><span class="usage-tier" style="background:rgba(224,130,86,.18);color:#f0a47c">本地估算</span></div><span class="mono muted" style="font-size:10px">' + fmtAgo(claude.updatedAt) + '</span></div>' +
+      '<div class="row" style="margin-bottom:8px;font-size:11.5px"><span class="muted">缓存命中</span><div class="usage-track"><div class="usage-fill" style="width:' + Math.min(100, Number(claude.cacheHitPercent || 0)) + '%;background:linear-gradient(90deg,#e08256,#eab367)"></div></div><span class="mono">' + Number(claude.cacheHitPercent || 0) + '%</span></div>' +
+      '<div class="row between" style="margin-bottom:6px;font-size:11.5px"><span class="muted">估算周费用</span><strong class="mono" style="color:#f0a47c">' + fmtUsd(claude.estimatedCostWeekUsd) + '</strong></div>' +
+      '<div class="row between" style="font-size:11px"><span class="muted">24h / 7d</span><span class="mono muted">' + fmtTok(claude.last24h?.totalTokens ?? claude.today?.totalTokens) + ' / ' + fmtTok(claude.week?.totalTokens) + '</span></div></div>' +
+      // Codex card
+      '<div class="usage-card">' +
+      '<div class="row between" style="margin-bottom:10px"><div class="row" style="gap:6px"><strong style="font-size:12px">CODEX</strong><span class="usage-tier" style="background:rgba(61,220,151,.16);color:#6ee7b7">' + (codexWk || codex5h ? '实时配额' : '本地估算') + '</span></div><span class="mono muted" style="font-size:10px">' + fmtAgo(codex.rateLimitsUpdatedAt || codex.updatedAt) + '</span></div>' +
+      (codexWk
+        ? '<div class="row" style="margin-bottom:8px;font-size:11.5px"><span class="muted">周配额</span><div class="usage-track"><div class="usage-fill" style="width:' + Math.min(100, Math.round(codexWk.usedPercent || 0)) + '%;background:linear-gradient(90deg,#6ba5f7,#93c5fd)"></div></div><span class="mono">' + Math.round(codexWk.usedPercent || 0) + '%</span><span class="mono muted" style="font-size:10px">' + esc(fmtReset(codexWk.resetsAt)) + '</span></div>'
+        : '') +
+      (codex5h
+        ? '<div class="row" style="margin-bottom:8px;font-size:11.5px"><span class="muted">5h窗口</span><div class="usage-track"><div class="usage-fill" style="width:' + Math.min(100, Math.round(codex5h.usedPercent || 0)) + '%;background:linear-gradient(90deg,#34d399,#6ee7b7)"></div></div><span class="mono">' + Math.round(codex5h.usedPercent || 0) + '%</span><span class="mono muted" style="font-size:10px">' + esc(fmtReset(codex5h.resetsAt)) + '</span></div>'
+        : '') +
+      '<div class="row between" style="font-size:11.5px"><span class="muted">估算周费用</span><span class="mono">' + fmtUsd(codex.estimatedCostWeekUsd) + ' · ' + fmtTok(codex.week?.totalTokens) + '</span></div></div>' +
+      // Antigravity card
+      '<div class="usage-card">' +
+      '<div class="row between" style="margin-bottom:10px"><div class="row" style="gap:6px"><strong style="font-size:12px">ANTIGRAVITY</strong><span class="usage-tier" style="background:rgba(122,162,247,.16);color:#93b4fa">本地日志</span></div><span class="mono muted" style="font-size:10px">' + fmtAgo(agy.updatedAt) + '</span></div>' +
+      '<div class="row" style="margin-bottom:8px;font-size:11.5px"><span class="muted">缓存命中</span><div class="usage-track"><div class="usage-fill" style="width:' + Math.min(100, Number(agy.cacheHitPercent || 0)) + '%;background:linear-gradient(90deg,#6384e6,#93b4fa)"></div></div><span class="mono">' + Number(agy.cacheHitPercent || 0) + '%</span></div>' +
+      '<div class="row between" style="margin-bottom:6px;font-size:11.5px"><span class="muted">7日活跃</span><span class="mono">' + Number(agy.turns7d || agy.week?.turns || 0) + ' 轮 · ' + Number(agy.sessions7d || 0) + ' 会话</span></div>' +
+      '<div class="row between" style="font-size:11px"><span class="muted">24h / 7d</span><span class="mono muted">' + fmtTok(agy.last24h?.totalTokens ?? agy.today?.totalTokens) + ' / ' + fmtTok(agy.week?.totalTokens) + '</span></div></div>' +
+      '</div>';
+
+    const footerLine = '<div class="row between muted" style="margin-bottom:14px;font-size:11px;padding:0 2px">' +
+      '<span>纯本地离线统计 · 零外网请求</span>' +
+      '<span class="mono">估算周总费用 ~' + fmtUsd(totals.estimatedCostWeekUsd) + ' · 缓存 ' + Number(totals.cacheHitPercent || 0) + '%</span></div>';
+
+    const modelSwitchersHtml = '<div style="font-weight:600;font-size:13px;margin:4px 0 8px">默认模型切换</div>' +
+      ['claude', 'codex', 'agy'].map((k) => {
+        const info = u[k] || {};
+        const mc = m[k] || {};
+        const opts = (mc.availableModels || []).map((name) =>
+          '<option value="' + esc(name) + '"' + (name === mc.currentModel ? ' selected' : '') + '>' + esc(name) + '</option>'
+        ).join('');
+        return '<div class="card">' +
+          '<div class="row between" style="margin-bottom:8px"><span class="agent-tag agent-' + k + '">' + k + '</span>' +
+          '<span class="mono muted">' + esc(mc.currentModel || info.currentModel || '默认') + '</span></div>' +
+          (opts ? '<div class="row"><select data-action="switch-model" data-agent="' + k + '">' + opts + '</select></div>' : '') +
+          '</div>';
+      }).join('');
+
+    return headerHtml + topBentoHtml + providerCardsHtml + footerLine + modelSwitchersHtml;
   }
 
   function renderSettings() {
@@ -797,6 +961,12 @@ export const PWA_INDEX_HTML = `<!doctype html>
         render();
       } else if (action === 'dec-filter') {
         state.decFilter = target.dataset.filter || 'all';
+        render();
+      } else if (action === 'usage-range') {
+        state.usageRange = target.dataset.range === '7d' ? '7d' : '1d';
+        render();
+      } else if (action === 'usage-provider') {
+        state.usageProvider = target.dataset.provider || 'all';
         render();
       } else if (action === 'open-new-task') {
         openNewTask(target.dataset.ws || 'new');
@@ -904,7 +1074,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
       const errEl = document.getElementById('pairErr');
       errEl.textContent = '';
       try {
-        const res = await api('POST', '/api/pair', { code, deviceName: dev });
+        const res = await api('POST', '/api/pair', { code, deviceName: dev, clientKey: state.clientKey });
         state.token = res.token;
         state.hostname = res.pairing?.hostname || location.host;
         state.deviceName = dev;

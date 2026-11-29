@@ -708,7 +708,7 @@ export class WinmuxBridgeServer {
       }
 
       const body = await readJsonBody(req);
-      const result = this.authStore.pairDevice(body.code, body.deviceName);
+      const result = this.authStore.pairDevice(body.code, body.deviceName, body.clientKey || body.clientId || '');
       if (!result.ok) {
         recentFails.push(now);
         this._pairFailuresByIp.set(clientKey, recentFails);

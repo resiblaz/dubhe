@@ -189,12 +189,27 @@ chunks.push(buildHookBody(hookSrc));
 chunks.push(`
 async function __main() {
   if (process.argv[2] === '--version') {
-    console.log('winmux-bridge 1.0.0 (SEA)');
+    console.log('dubhe-bridge 1.0.0 (SEA)');
     process.exit(0);
   }
   if (process.argv[2] === 'hook') {
     await __runHook(process.argv.slice(3));
     return;
+  }
+  if (process.argv[2] === 'hooks') {
+    const { HookInstaller } = __req('./hook-installer.mjs');
+    const installer = new HookInstaller();
+    const action = process.argv[3] || 'status';
+    if (action === 'ensure') {
+      console.log(JSON.stringify(installer.installSessionHooks({ onlyExistingDirs: true })));
+      process.exit(0);
+    }
+    if (action === 'status') {
+      console.log(JSON.stringify(installer.getStatus()));
+      process.exit(0);
+    }
+    console.error('Unknown hooks action: ' + action);
+    process.exit(2);
   }
 
   const { WinmuxBridgeServer } = __req('./server.mjs');

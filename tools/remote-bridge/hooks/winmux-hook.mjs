@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Hook helper for Claude Code / Codex / custom agents.
+ * Hook helper for Claude Code / Codex / Antigravity (agy) / custom agents.
  *
  * Manual CLI usage:
  *   node winmux-hook.mjs notify --agent claude --title "Claude 完成" --body "已修复侧边栏"
@@ -9,23 +9,211 @@
  *   node winmux-hook.mjs question --agent claude --prompt "采用哪种方案？" --option "方案A" --option "方案B" --wait
  *
  * Native Agent Hook adapters (auto-configured by Winmux Hook Installer):
- *   node winmux-hook.mjs claude-hook PermissionRequest   (reads JSON from stdin, writes Claude hook decision to stdout)
- *   node winmux-hook.mjs claude-hook Notification        (reads JSON from stdin)
- *   node winmux-hook.mjs claude-hook Stop                (reads JSON from stdin)
+ *   node winmux-hook.mjs claude-hook SessionStart        (records active session + idle state)
+ *   node winmux-hook.mjs claude-hook UserPromptSubmit    (pushes thinking state to desktop sidebar)
+ *   node winmux-hook.mjs claude-hook SessionEnd          (marks session ended + clears sidebar state)
+ *   node winmux-hook.mjs claude-hook PermissionRequest   (pushes waiting_approval + optional mobile decision)
+ *   node winmux-hook.mjs claude-hook Notification        (pushes waiting_approval / completed + optional bridge notify)
+ *   node winmux-hook.mjs claude-hook Stop                (pushes completed state + optional bridge notify)
+ *   node winmux-hook.mjs codex-hook SessionStart         (records active Codex session + idle state)
+ *   node winmux-hook.mjs codex-hook UserPromptSubmit     (pushes thinking state)
+ *   node winmux-hook.mjs codex-hook PermissionRequest    (pushes waiting_approval state)
+ *   node winmux-hook.mjs codex-hook Stop                 (pushes completed state)
  *   node winmux-hook.mjs codex-notify '<json>'           (reads Codex notify JSON from argv)
+ *   node winmux-hook.mjs agy-hook SessionStart           (records Antigravity session + idle state, writes {})
+ *   node winmux-hook.mjs agy-hook PreInvocation          (pushes thinking state, writes {})
+ *   node winmux-hook.mjs agy-hook Stop                   (pushes completed state, writes {"decision":"allow"})
  */
 
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
 const port = Number(process.env.WINMUX_BRIDGE_PORT || 47710);
-const stateDir = process.env.WINMUX_BRIDGE_STATE_DIR ||
-  path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Winmux', 'remote-bridge');
+const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+const stateDir = process.env.WINMUX_BRIDGE_STATE_DIR || path.join(localAppData, 'Winmux', 'remote-bridge');
+const agentSessionsPath = process.env.WINMUX_AGENT_SESSIONS_PATH || path.join(localAppData, 'Winmux', 'agent-sessions.json');
 const certPath = path.join(stateDir, 'tls-cert.pem');
 const useTls = process.env.WINMUX_BRIDGE_TLS !== '0' && fs.existsSync(certPath);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CLAUDE_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+const MAX_TRACKED_SESSIONS = 512;
+const MAX_TRACKED_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function normalizeGuid(raw) {
+  const trimmed = String(raw || '').trim().replace(/^\{|\}$/g, '');
+  return UUID_RE.test(trimmed) ? trimmed.toLowerCase() : '';
+}
+
+function sanitizeSingleLine(raw, maxLen) {
+  const cleaned = String(raw || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.slice(0, maxLen);
+}
+
+function normalizeAgentSessionId(provider, raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (provider === 'claude') {
+    if (UUID_RE.test(trimmed)) return trimmed.toLowerCase();
+    return CLAUDE_SESSION_ID_RE.test(trimmed) ? trimmed : '';
+  }
+  if (provider === 'codex' || provider === 'agy') {
+    return UUID_RE.test(trimmed) ? trimmed.toLowerCase() : '';
+  }
+  return '';
+}
+
+function readAgentSessionsStore(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) {
+      return { version: 1, sessionsByPane: {} };
+    }
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (parsed && typeof parsed === 'object' && parsed.sessionsByPane && typeof parsed.sessionsByPane === 'object' && !Array.isArray(parsed.sessionsByPane)) {
+      return { version: 1, sessionsByPane: { ...parsed.sessionsByPane } };
+    }
+  } catch {
+    // Ignore corrupt or transiently locked file
+  }
+  return { version: 1, sessionsByPane: {} };
+}
+
+function writeJsonAtomicWinSafe(filePath, obj) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const payload = `${JSON.stringify(obj, null, 2)}\n`;
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmp, payload, 'utf8');
+  try {
+    fs.renameSync(tmp, filePath);
+  } catch {
+    try {
+      fs.copyFileSync(tmp, filePath);
+    } finally {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+  }
+}
+
+function recordTrackedAgentSession({ wtSessionId, workspaceId, surfaceId, provider, sessionId, cwd, transcriptPath, active }) {
+  const normalizedPaneId = normalizeGuid(wtSessionId);
+  if (!normalizedPaneId) return false;
+  if (!['claude', 'codex', 'agy'].includes(provider)) return false;
+
+  const store = readAgentSessionsStore(agentSessionsPath);
+  const now = Date.now();
+  const normalizedSessionId = normalizeAgentSessionId(provider, sessionId);
+
+  if (active === false) {
+    const existing = store.sessionsByPane[normalizedPaneId];
+    if (!existing) return false;
+    if (existing.provider !== provider) return false;
+    // Do not let a late SessionEnd from an older session clobber a newer session in the same pane.
+    if (normalizedSessionId && existing.sessionId && existing.sessionId !== normalizedSessionId) {
+      return false;
+    }
+    store.sessionsByPane[normalizedPaneId] = {
+      ...existing,
+      active: false,
+      updatedAt: now,
+    };
+  } else {
+    if (!normalizedSessionId) return false;
+    const prev = store.sessionsByPane[normalizedPaneId];
+    const sameSession = prev && prev.provider === provider && prev.sessionId === normalizedSessionId;
+    store.sessionsByPane[normalizedPaneId] = {
+      version: 1,
+      wtSessionId: normalizedPaneId,
+      workspaceId: normalizeGuid(workspaceId) || (sameSession ? prev.workspaceId : '') || String(workspaceId || ''),
+      surfaceId: normalizeGuid(surfaceId) || (sameSession ? prev.surfaceId : '') || '',
+      provider,
+      sessionId: normalizedSessionId,
+      cwd: String(cwd || (sameSession ? prev.cwd : '') || '').trim(),
+      transcriptPath: String(transcriptPath || (sameSession ? prev.transcriptPath : '') || '').trim(),
+      active: true,
+      updatedAt: now,
+    };
+  }
+
+  // Prune stale entries and cap size to prevent unbounded growth.
+  const entries = Object.entries(store.sessionsByPane)
+    .filter(([, rec]) => rec && typeof rec === 'object' && (now - Number(rec.updatedAt || 0)) <= MAX_TRACKED_AGE_MS)
+    .sort((a, b) => Number(b[1].updatedAt || 0) - Number(a[1].updatedAt || 0))
+    .slice(0, MAX_TRACKED_SESSIONS);
+  store.sessionsByPane = Object.fromEntries(entries);
+
+  writeJsonAtomicWinSafe(agentSessionsPath, store);
+  return true;
+}
+
+function sendPipeAgentState({ workspaceId, wtSessionId, provider, phase, title = '', detail = '' }) {
+  const pipeName = String(process.env.WT_WORKSPACE_PIPE || '').trim();
+  const wsId = normalizeGuid(workspaceId);
+  const paneSessionId = normalizeGuid(wtSessionId);
+  if (!pipeName || !wsId || !paneSessionId || !['claude', 'codex', 'agy'].includes(provider)) {
+    return Promise.resolve(false);
+  }
+
+  const params = {
+    workspaceId: wsId,
+    paneSessionId,
+    provider,
+    phase,
+  };
+  const cleanTitle = sanitizeSingleLine(title, 120);
+  const cleanDetail = sanitizeSingleLine(detail, 240);
+  if (cleanTitle) params.title = cleanTitle;
+  if (cleanDetail) params.detail = cleanDetail;
+
+  const line = `${JSON.stringify({
+    version: 1,
+    id: `hook-${process.pid}-${Date.now()}`,
+    method: 'agent.state',
+    params,
+  })}\n`;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        socket.destroy();
+      } catch {
+        // ignore
+      }
+      resolve(ok);
+    };
+
+    const socket = net.createConnection(pipeName);
+    const timer = setTimeout(() => finish(false), 400);
+    let buffer = '';
+
+    socket.on('connect', () => {
+      socket.write(line, 'utf8');
+    });
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      if (buffer.includes('\n')) {
+        finish(true);
+      }
+    });
+    socket.on('error', () => finish(false));
+    socket.on('end', () => finish(buffer.length > 0));
+  });
+}
 
 function parseArgs(argv) {
   const cmd = argv[0] || 'notify';
@@ -101,19 +289,39 @@ function postJson(route, payload, timeoutMs = 15000) {
   });
 }
 
+function formatToolDetail(payload) {
+  const toolName = String(payload.tool_name || payload.toolName || '').trim();
+  const rawInput = payload.tool_input ?? payload.toolInput ?? '';
+  let inputPreview = '';
+  if (typeof rawInput === 'string') {
+    inputPreview = rawInput;
+  } else if (rawInput && typeof rawInput.command === 'string') {
+    inputPreview = rawInput.command;
+  } else if (rawInput && typeof rawInput.file_path === 'string') {
+    inputPreview = rawInput.file_path;
+  } else if (rawInput && typeof rawInput.path === 'string') {
+    inputPreview = rawInput.path;
+  }
+  if (toolName && inputPreview) return `${toolName}: ${inputPreview}`;
+  return toolName || inputPreview || String(payload.message || '');
+}
+
 const { cmd, flags } = parseArgs(process.argv.slice(2));
 const common = {
   agent: flags.agent || process.env.WINMUX_AGENT || 'claude',
-  workspaceId: flags.workspaceId || process.env.CMUX_WORKSPACE_ID || '',
-  surfaceId: flags.surfaceId || process.env.CMUX_SURFACE_ID || '',
+  workspaceId: flags.workspaceId || process.env.WT_WORKSPACE_ID || process.env.CMUX_WORKSPACE_ID || '',
+  surfaceId: flags.surfaceId || process.env.WT_SURFACE_ID || process.env.CMUX_SURFACE_ID || '',
+  wtSessionId: flags.wtSessionId || process.env.WT_SESSION || '',
   paneId: flags.paneId !== undefined ? Number(flags.paneId) : null,
   workspaceTitle: flags.workspaceTitle || '',
 };
 
+const inWinmux = Boolean(common.workspaceId) || process.env.WINMUX_HOOK_ALLOW_GLOBAL === '1';
+
 if (cmd === 'claude-hook') {
   // Never intercept or block non-Winmux Claude Code sessions (e.g. VS Code / standalone terminal)
   // unless the user explicitly opted into global interception.
-  if (!common.workspaceId && process.env.WINMUX_HOOK_ALLOW_GLOBAL !== '1') {
+  if (!inWinmux) {
     process.exit(0);
   }
   const eventName = flags.positional[0] || 'Notification';
@@ -125,13 +333,98 @@ if (cmd === 'claude-hook') {
     payload = {};
   }
 
+  const sessionId = String(payload.session_id || payload.sessionId || '').trim();
+  const transcriptPath = String(payload.transcript_path || payload.transcriptPath || '').trim();
+  const cwd = String(payload.cwd || '').trim();
+
   try {
+    if (eventName === 'SessionStart') {
+      recordTrackedAgentSession({
+        wtSessionId: common.wtSessionId,
+        workspaceId: common.workspaceId,
+        surfaceId: common.surfaceId,
+        provider: 'claude',
+        sessionId,
+        cwd,
+        transcriptPath,
+        active: true,
+      });
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'claude',
+        phase: 'idle',
+      });
+      process.exit(0);
+    }
+    if (eventName === 'SessionEnd') {
+      recordTrackedAgentSession({
+        wtSessionId: common.wtSessionId,
+        workspaceId: common.workspaceId,
+        surfaceId: common.surfaceId,
+        provider: 'claude',
+        sessionId,
+        cwd,
+        transcriptPath,
+        active: false,
+      });
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'claude',
+        phase: 'ended',
+      });
+      process.exit(0);
+    }
+
+    // Backstop capture on UserPromptSubmit / PreToolUse / Stop / Notification / PermissionRequest.
+    if (sessionId) {
+      try {
+        recordTrackedAgentSession({
+          wtSessionId: common.wtSessionId,
+          workspaceId: common.workspaceId,
+          surfaceId: common.surfaceId,
+          provider: 'claude',
+          sessionId,
+          cwd,
+          transcriptPath,
+          active: true,
+        });
+      } catch {
+        // Never disrupt hook delivery
+      }
+    }
+
+    if (eventName === 'UserPromptSubmit' || eventName === 'PreToolUse' || eventName === 'PostToolUse') {
+      const detail = eventName === 'UserPromptSubmit'
+        ? String(payload.prompt || payload.user_prompt || '')
+        : formatToolDetail(payload);
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'claude',
+        phase: 'thinking',
+        detail,
+      });
+      process.exit(0);
+    }
+
     if (eventName === 'PermissionRequest') {
       const toolName = String(payload.tool_name || payload.toolName || 'Bash');
       const rawInput = payload.tool_input ?? payload.toolInput ?? '';
       const toolInput = typeof rawInput === 'string'
         ? rawInput
         : (rawInput && typeof rawInput.command === 'string' ? rawInput.command : JSON.stringify(rawInput, null, 2));
+      const detail = formatToolDetail(payload);
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'claude',
+        phase: 'waiting_approval',
+        title: 'Claude 等待审批',
+        detail: detail || `请求执行 ${toolName}`,
+      });
+
       const res = await postJson('/api/hooks/decision', {
         ...common,
         agent: 'claude',
@@ -144,6 +437,13 @@ if (cmd === 'claude-hook') {
       }, 305_000);
 
       if (res && res.status === 'resolved') {
+        await sendPipeAgentState({
+          workspaceId: common.workspaceId,
+          wtSessionId: common.wtSessionId,
+          provider: 'claude',
+          phase: 'thinking',
+          detail,
+        });
         const allow = res.decision === 'once' || res.decision === 'always' || res.decision === 'allow';
         const out = {
           hookSpecificOutput: {
@@ -156,22 +456,203 @@ if (cmd === 'claude-hook') {
         process.stdout.write(`${JSON.stringify(out)}\n`);
       }
     } else if (eventName === 'Stop') {
+      const body = String(payload.last_assistant_message || payload.message || '等待你的下一步指示').slice(0, 300);
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'claude',
+        phase: 'completed',
+        title: 'Claude 已完成',
+        detail: body,
+      });
       await postJson('/api/hooks/notify', {
         ...common,
         agent: 'claude',
         title: 'Claude 已完成当前轮次',
-        body: String(payload.last_assistant_message || payload.message || '等待你的下一步指示').slice(0, 300),
+        body,
       }, 4000);
     } else {
+      const notifType = String(payload.notification_type || payload.type || '').toLowerCase();
+      const title = String(payload.title || (notifType.includes('permission') || notifType.includes('elicitation') ? 'Claude 等待审批' : 'Claude 提醒'));
+      const body = String(payload.message || payload.notification_type || '需要查看终端').slice(0, 300);
+      if (notifType.includes('permission') || notifType.includes('elicitation')) {
+        await sendPipeAgentState({
+          workspaceId: common.workspaceId,
+          wtSessionId: common.wtSessionId,
+          provider: 'claude',
+          phase: 'waiting_approval',
+          title,
+          detail: body,
+        });
+      } else if (notifType.includes('idle')) {
+        await sendPipeAgentState({
+          workspaceId: common.workspaceId,
+          wtSessionId: common.wtSessionId,
+          provider: 'claude',
+          phase: 'completed',
+          title,
+          detail: body,
+        });
+      }
       await postJson('/api/hooks/notify', {
         ...common,
         agent: 'claude',
-        title: String(payload.title || 'Claude 提醒'),
-        body: String(payload.message || payload.notification_type || '需要查看终端').slice(0, 300),
+        title,
+        body,
       }, 4000);
     }
   } catch {
     // Fail open silently when Winmux Remote Bridge is not running so Claude CLI is never disrupted.
+  }
+  process.exit(0);
+} else if (cmd === 'codex-hook') {
+  if (!inWinmux) {
+    process.exit(0);
+  }
+  const eventName = flags.positional[0] || 'SessionStart';
+  const rawStdin = await readStdinText();
+  let payload = {};
+  try {
+    payload = rawStdin.trim() ? JSON.parse(rawStdin) : {};
+  } catch {
+    payload = {};
+  }
+  const sessionId = String(
+    payload.session_id ||
+    payload.sessionId ||
+    payload.thread_id ||
+    payload.threadId ||
+    payload['thread-id'] ||
+    payload.conversation_id ||
+    payload.conversationId ||
+    ''
+  ).trim();
+  const transcriptPath = String(payload.transcript_path || payload.transcriptPath || '').trim();
+  const cwd = String(payload.cwd || '').trim();
+
+  try {
+    if (sessionId) {
+      recordTrackedAgentSession({
+        wtSessionId: common.wtSessionId,
+        workspaceId: common.workspaceId,
+        surfaceId: common.surfaceId,
+        provider: 'codex',
+        sessionId,
+        cwd,
+        transcriptPath,
+        active: true,
+      });
+    }
+
+    if (eventName === 'SessionStart') {
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'codex',
+        phase: 'idle',
+      });
+    } else if (eventName === 'UserPromptSubmit') {
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'codex',
+        phase: 'thinking',
+        detail: String(payload.prompt || payload.message || ''),
+      });
+    } else if (eventName === 'PermissionRequest') {
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'codex',
+        phase: 'waiting_approval',
+        title: 'Codex 等待审批',
+        detail: formatToolDetail(payload) || '等待确认执行',
+      });
+    } else if (eventName === 'Stop') {
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'codex',
+        phase: 'completed',
+        title: 'Codex 已完成',
+        detail: String(payload.last_assistant_message || payload['last-assistant-message'] || payload.message || '等待你的下一步指示'),
+      });
+    }
+  } catch {
+    // Fail open silently so Codex CLI is never disrupted.
+  }
+  process.exit(0);
+} else if (cmd === 'agy-hook') {
+  const eventName = flags.positional[0] || 'SessionStart';
+  const rawStdin = await readStdinText();
+  let payload = {};
+  try {
+    payload = rawStdin.trim() ? JSON.parse(rawStdin) : {};
+  } catch {
+    payload = {};
+  }
+  try {
+    if (inWinmux) {
+      const sessionId = String(
+        payload.conversationId ||
+        payload.conversation_id ||
+        payload.sessionId ||
+        payload.session_id ||
+        ''
+      ).trim();
+      const transcriptPath = String(payload.transcriptPath || payload.transcript_path || '').trim();
+      const cwd = String(
+        payload.cwd ||
+        (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0] ? payload.workspacePaths[0] : '') ||
+        ''
+      ).trim();
+      if (sessionId) {
+        recordTrackedAgentSession({
+          wtSessionId: common.wtSessionId,
+          workspaceId: common.workspaceId,
+          surfaceId: common.surfaceId,
+          provider: 'agy',
+          sessionId,
+          cwd,
+          transcriptPath,
+          active: true,
+        });
+      }
+
+      if (eventName === 'SessionStart') {
+        await sendPipeAgentState({
+          workspaceId: common.workspaceId,
+          wtSessionId: common.wtSessionId,
+          provider: 'agy',
+          phase: 'idle',
+        });
+      } else if (eventName === 'PreInvocation') {
+        await sendPipeAgentState({
+          workspaceId: common.workspaceId,
+          wtSessionId: common.wtSessionId,
+          provider: 'agy',
+          phase: 'thinking',
+          detail: String(payload.lastUserInput || ''),
+        });
+      } else if (eventName === 'Stop') {
+        await sendPipeAgentState({
+          workspaceId: common.workspaceId,
+          wtSessionId: common.wtSessionId,
+          provider: 'agy',
+          phase: 'completed',
+          title: 'Antigravity 已完成',
+          detail: String(payload.error || payload.lastUserInput || '等待你的下一步指示'),
+        });
+      }
+    }
+  } catch {
+    // Fail open silently so Antigravity CLI is never disrupted.
+  }
+  // Antigravity hooks expect valid JSON on stdout.
+  if (eventName === 'Stop') {
+    process.stdout.write('{"decision":"allow"}\n');
+  } else {
+    process.stdout.write('{}\n');
   }
   process.exit(0);
 } else if (cmd === 'codex-notify') {
@@ -181,6 +662,34 @@ if (cmd === 'claude-hook') {
     payload = rawArg ? JSON.parse(rawArg) : {};
   } catch {
     payload = {};
+  }
+  try {
+    if (inWinmux) {
+      const sessionId = String(payload['thread-id'] || payload.thread_id || payload.session_id || '').trim();
+      const cwd = String(payload.cwd || '').trim();
+      if (sessionId) {
+        recordTrackedAgentSession({
+          wtSessionId: common.wtSessionId,
+          workspaceId: common.workspaceId,
+          surfaceId: common.surfaceId,
+          provider: 'codex',
+          sessionId,
+          cwd,
+          transcriptPath: '',
+          active: true,
+        });
+      }
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'codex',
+        phase: 'completed',
+        title: 'Codex 已完成',
+        detail: String(payload['last-assistant-message'] || payload.message || '任务已更新'),
+      });
+    }
+  } catch {
+    // Ignore local tracking error
   }
   try {
     await postJson('/api/hooks/notify', {

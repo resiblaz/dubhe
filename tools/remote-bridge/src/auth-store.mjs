@@ -151,11 +151,47 @@ export class AuthStore {
     throw lastErr;
   }
 
+  _deduplicateDevices(devices) {
+    const sorted = [...devices].sort((a, b) => {
+      const aTs = Number(a?.lastSeenAt || a?.createdAt || 0);
+      const bTs = Number(b?.lastSeenAt || b?.createdAt || 0);
+      return bTs - aTs;
+    });
+    const kept = [];
+    const seenKeys = new Set();
+    const seenLegacyNames = new Set();
+    for (const dev of sorted) {
+      if (!dev || !dev.id || !dev.tokenHash) continue;
+      const key = String(dev.clientKey || '').trim();
+      const normName = String(dev.name || '').trim().toLowerCase();
+      if (key) {
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        kept.push(dev);
+      } else {
+        // Legacy entries without clientKey: collapse duplicate same-name re-pairs, keeping most recently active.
+        if (normName && seenLegacyNames.has(normName)) continue;
+        if (normName) seenLegacyNames.add(normName);
+        kept.push(dev);
+      }
+    }
+    return kept;
+  }
+
   _loadDevices() {
     try {
       if (!fs.existsSync(this.devicesPath)) return [];
       const parsed = JSON.parse(fs.readFileSync(this.devicesPath, 'utf8'));
-      return Array.isArray(parsed.devices) ? parsed.devices : [];
+      const raw = Array.isArray(parsed.devices) ? parsed.devices : [];
+      const deduped = this._deduplicateDevices(raw);
+      if (deduped.length !== raw.length) {
+        try {
+          this._saveDevices(deduped);
+        } catch {
+          // Best-effort cleanup persistence.
+        }
+      }
+      return deduped;
     } catch {
       return [];
     }
@@ -217,7 +253,7 @@ export class AuthStore {
     };
   }
 
-  pairDevice(code, deviceName = 'Android Phone') {
+  pairDevice(code, deviceName = 'Android Phone', clientKey = '') {
     const active = this.pairing;
     if (!active || Date.now() > active.expiresAt) {
       return { ok: false, error: 'pairing_code_expired' };
@@ -228,17 +264,35 @@ export class AuthStore {
       return { ok: false, error: 'invalid_pairing_code' };
     }
 
+    const cleanName = String(deviceName || 'Android Phone').trim().slice(0, 64) || 'Android Phone';
+    const cleanKey = String(clientKey || '').trim().slice(0, 128);
+    const normName = cleanName.toLowerCase();
+    const now = Date.now();
+
+    const matchesExisting = (d) => {
+      if (!d) return false;
+      const existingKey = String(d.clientKey || '').trim();
+      if (cleanKey && existingKey) {
+        return existingKey === cleanKey;
+      }
+      return String(d.name || '').trim().toLowerCase() === normName && (!cleanKey || !existingKey);
+    };
+
+    const existing = this.devices.find(matchesExisting);
+    const remaining = this.devices.filter((d) => !matchesExisting(d));
+
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const device = {
-      id: crypto.randomUUID(),
-      name: String(deviceName || 'Android Phone').slice(0, 64),
+      id: existing?.id || crypto.randomUUID(),
+      name: cleanName,
+      ...(cleanKey ? { clientKey: cleanKey } : existing?.clientKey ? { clientKey: existing.clientKey } : {}),
       tokenHash,
-      createdAt: Date.now(),
-      lastSeenAt: Date.now(),
+      createdAt: existing?.createdAt || now,
+      lastSeenAt: now,
     };
-    const nextDevices = [...this.devices, device];
-    this._saveDevices(nextDevices);
+    const nextDevices = [...remaining, device];
+    this._saveDevices(nextDevices.map(({ _persistedLastSeenAt, ...rest }) => rest));
     this.devices = nextDevices;
     // Rotate pairing code after successful pairing so captured codes cannot be reused.
     this.rotatePairingCode();
