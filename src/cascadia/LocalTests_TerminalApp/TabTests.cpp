@@ -153,6 +153,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceAutomationRequiresSurfaceId);
         TEST_METHOD(WorkspaceAutomationTargetsExactSurface);
         TEST_METHOD(WorkspaceNamesSurviveSurfaceChangesAndRestore);
+        TEST_METHOD(WorkspaceNamesRenameOverlayUpdatesTitleAndCloses);
         TEST_METHOD(WorkspaceEnvironmentUsesAuthoritativeRoutingMetadata);
         TEST_METHOD(WorkspaceWorkingDirectoryDisplayIsFolderName);
         TEST_METHOD(WorkspaceWorkingDirectoryTracksFirstSurface);
@@ -724,6 +725,42 @@ namespace TerminalAppLocalTests
             VERIFY_ARE_EQUAL(L"pane_not_found", call(send).GetNamedObject(L"error").GetNamedString(L"code"));
             VERIFY_ARE_EQUAL(L"pane_not_found", call(read).GetNamedObject(L"error").GetNamedString(L"code"));
             VERIFY_IS_TRUE(secondConnection->Input.empty(), L"A removed surface must never fall back to the remaining surface.");
+        });
+    }
+
+    void TabTests::WorkspaceNamesRenameOverlayUpdatesTitleAndCloses()
+    {
+        auto page = _commonSetup();
+        TestOnUIThread([&]() {
+            page->_SidebarController().Enabled = true;
+            const auto item = page->_WorkspaceItems().GetAt(0);
+            const auto originalTitle = item.Title();
+
+            // Workspace rename opens the in-tree modal TextBox overlay (never ContentDialog).
+            page->_RenameWorkspace(item);
+            VERIFY_IS_TRUE(page->_workspaceInputOverlayOpen);
+            VERIFY_ARE_EQUAL(winrt::Windows::UI::Xaml::Visibility::Visible, page->WorkspaceInputOverlayRoot().Visibility());
+            VERIFY_ARE_EQUAL(originalTitle, page->WorkspaceInputTextBox().Text());
+            VERIFY_ARE_EQUAL(winrt::Windows::UI::Xaml::Visibility::Collapsed, page->WorkspaceInputErrorText().Visibility());
+
+            page->WorkspaceInputTextBox().Text(L"Dubhe Core");
+            page->_CommitWorkspaceInputModal();
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+            VERIFY_ARE_EQUAL(winrt::Windows::UI::Xaml::Visibility::Collapsed, page->WorkspaceInputOverlayRoot().Visibility());
+            VERIFY_ARE_EQUAL(L"Dubhe Core", item.Title());
+
+            // Session configuration shows inline validation error on invalid input without closing.
+            page->_WorkspaceConfigureAgentResumeRequested(nullptr, item);
+            VERIFY_IS_TRUE(page->_workspaceInputOverlayOpen);
+            page->WorkspaceInputTextBox().Text(L"not-a-uuid");
+            page->_CommitWorkspaceInputModal();
+            VERIFY_IS_TRUE(page->_workspaceInputOverlayOpen);
+            VERIFY_ARE_EQUAL(winrt::Windows::UI::Xaml::Visibility::Visible, page->WorkspaceInputErrorText().Visibility());
+            page->_CloseWorkspaceInputModal(true);
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+            VERIFY_ARE_EQUAL(winrt::Windows::UI::Xaml::Visibility::Collapsed, page->WorkspaceInputOverlayRoot().Visibility());
+
+            page = nullptr;
         });
     }
 

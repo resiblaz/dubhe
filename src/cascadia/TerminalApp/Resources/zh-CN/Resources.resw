@@ -1111,6 +1111,12 @@
   <data name="WorkspaceSidebar_RenameDialogPlaceholder" xml:space="preserve">
     <value>工作区名称</value>
   </data>
+  <data name="WorkspaceSidebar_RenameDialogHint" xml:space="preserve">
+    <value>留空将恢复默认名称 · Enter 保存 · Esc 取消</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentConfigureDialogHint" xml:space="preserve">
+    <value>输入或粘贴 Codex 会话 UUID · Enter 保存 · Esc 取消</value>
+  </data>
   <data name="WorkspaceSidebarOpenNotificationMenuItem.Text" xml:space="preserve">
     <value>打开最新通知</value>
   </data>

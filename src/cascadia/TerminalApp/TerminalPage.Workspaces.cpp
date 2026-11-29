@@ -803,45 +803,30 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
-    safe_void_coroutine TerminalPage::_WorkspaceRenameSurfaceRequested(const TerminalApp::WorkspaceSidebar&, const TerminalApp::Tab& surface)
+    void TerminalPage::_WorkspaceRenameSurfaceRequested(const TerminalApp::WorkspaceSidebar&, const TerminalApp::Tab& surface)
     {
         if (!surface)
         {
-            co_return;
+            return;
         }
         const auto surfaceCopy = surface;
         const auto weakThis = get_weak();
-        ContentDialog dialog{};
-        dialog.Title(box_value(RS_(L"WorkspaceSidebar_RenameSurfaceDialogTitle")));
-        dialog.PrimaryButtonText(RS_(L"WorkspaceSidebar_RenameDialogSave"));
-        dialog.CloseButtonText(RS_(L"WorkspaceSidebar_RenameDialogCancel"));
-        dialog.DefaultButton(ContentDialogButton::Primary);
-
-        TextBox textBox{};
-        textBox.Text(surfaceCopy.Title());
-        textBox.PlaceholderText(RS_(L"WorkspaceSidebar_RenameSurfaceDialogPlaceholder"));
-        Automation::AutomationProperties::SetName(textBox, RS_(L"WorkspaceSidebar_RenameSurfaceDialogPlaceholder"));
-        textBox.Loaded([weakTextBox{ winrt::make_weak(textBox) }](const auto&, const auto&) {
-            if (const auto box = weakTextBox.get())
-            {
-                box.SelectAll();
-                box.Focus(FocusState::Programmatic);
-            }
-        });
-        dialog.Content(textBox);
-
-        if (const auto presenter = _dialogPresenter.get())
-        {
-            const auto result = co_await presenter.ShowDialog(dialog);
-            if (result == ContentDialogResult::Primary)
-            {
+        _OpenWorkspaceInputModal(
+            L"\xE8AC",
+            RS_(L"WorkspaceSidebar_RenameSurfaceDialogTitle"),
+            RS_(L"WorkspaceSidebar_RenameDialogHint"),
+            {},
+            RS_(L"WorkspaceSidebar_RenameSurfaceDialogPlaceholder"),
+            surfaceCopy.Title(),
+            RS_(L"WorkspaceSidebar_RenameDialogSave"),
+            RS_(L"WorkspaceSidebar_RenameDialogCancel"),
+            [weakThis, surfaceCopy](const winrt::hstring& newTitle, winrt::hstring&) {
                 if (const auto page = weakThis.get())
                 {
                     if (page->_GetTabIndex(surfaceCopy))
                     {
                         if (const auto tabImpl = page->_GetTabImpl(surfaceCopy))
                         {
-                            const auto newTitle = textBox.Text();
                             if (newTitle.empty())
                             {
                                 tabImpl->ResetTabText();
@@ -853,8 +838,8 @@ namespace winrt::TerminalApp::implementation
                         }
                     }
                 }
-            }
-        }
+                return true;
+            });
     }
 
     void TerminalPage::_WorkspaceSplitSurfaceRequested(const TerminalApp::WorkspaceSidebar&, const TerminalApp::Tab& surface)
@@ -966,63 +951,48 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
-    safe_void_coroutine TerminalPage::_WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar&,
-                                                                              const TerminalApp::WorkspaceItemViewModel& item)
+    void TerminalPage::_WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar&,
+                                                               const TerminalApp::WorkspaceItemViewModel& item)
     {
         if (!item)
         {
-            co_return;
+            return;
         }
 
         const auto workspaceItem = item;
         const auto weakThis = get_weak();
-        ContentDialog dialog{};
-        dialog.Title(box_value(RS_(L"WorkspaceSidebar_AgentConfigureDialogTitle")));
-        dialog.PrimaryButtonText(RS_(L"WorkspaceSidebar_AgentConfigureDialogSave"));
-        dialog.CloseButtonText(RS_(L"WorkspaceSidebar_AgentDialogCancel"));
-        dialog.DefaultButton(ContentDialogButton::Primary);
-
-        TextBox textBox{};
-        textBox.Header(box_value(RS_(L"WorkspaceSidebar_AgentConfigureDialogHeader")));
-        textBox.PlaceholderText(RS_(L"WorkspaceSidebar_AgentConfigureDialogPlaceholder"));
-        textBox.Text(workspaceItem.AgentResumeSessionId());
-        Automation::AutomationProperties::SetName(textBox, RS_(L"WorkspaceSidebar_AgentConfigureDialogHeader"));
-        dialog.Content(textBox);
-
-        if (const auto presenter = _dialogPresenter.get())
-        {
-            if (co_await presenter.ShowDialog(dialog) != ContentDialogResult::Primary)
-            {
-                co_return;
-            }
-
-            if (const auto page = weakThis.get())
-            {
-                const auto index = page->_FindWorkspaceIndex(workspaceItem.WorkspaceId());
-                if (!index || page->_WorkspaceItems().GetAt(index.value()) != workspaceItem)
-                {
-                    co_return;
-                }
-
-                const auto sessionId = WorkspaceAgentResume::NormalizeCodexSessionId(textBox.Text());
+        _OpenWorkspaceInputModal(
+            L"\xE943",
+            RS_(L"WorkspaceSidebar_AgentConfigureDialogTitle"),
+            RS_(L"WorkspaceSidebar_AgentConfigureDialogHint"),
+            RS_(L"WorkspaceSidebar_AgentConfigureDialogHeader"),
+            RS_(L"WorkspaceSidebar_AgentConfigureDialogPlaceholder"),
+            workspaceItem.AgentResumeSessionId(),
+            RS_(L"WorkspaceSidebar_AgentConfigureDialogSave"),
+            RS_(L"WorkspaceSidebar_AgentDialogCancel"),
+            [weakThis, workspaceItem](const winrt::hstring& inputText, winrt::hstring& errorOut) {
+                const auto sessionId = WorkspaceAgentResume::NormalizeCodexSessionId(inputText);
                 if (sessionId.empty())
                 {
-                    ContentDialog errorDialog{};
-                    errorDialog.Title(box_value(RS_(L"WorkspaceSidebar_AgentInvalidSessionDialogTitle")));
-                    errorDialog.Content(box_value(RS_(L"WorkspaceSidebar_AgentInvalidSessionDialogBody")));
-                    errorDialog.CloseButtonText(RS_(L"Ok"));
-                    co_await presenter.ShowDialog(errorDialog);
-                    co_return;
+                    errorOut = RS_(L"WorkspaceSidebar_AgentInvalidSessionDialogBody");
+                    return false;
                 }
 
-                auto workingDirectory = workspaceItem.WorkingDirectory();
-                if (!Utils::IsValidDirectory(workingDirectory.c_str()))
+                if (const auto page = weakThis.get())
                 {
-                    workingDirectory.clear();
+                    const auto index = page->_FindWorkspaceIndex(workspaceItem.WorkspaceId());
+                    if (index && page->_WorkspaceItems().GetAt(index.value()) == workspaceItem)
+                    {
+                        auto workingDirectory = workspaceItem.WorkingDirectory();
+                        if (!Utils::IsValidDirectory(workingDirectory.c_str()))
+                        {
+                            workingDirectory.clear();
+                        }
+                        workspaceItem.ConfigureAgentResume(WorkspaceAgentResume::CodexProvider, sessionId, workingDirectory);
+                    }
                 }
-                workspaceItem.ConfigureAgentResume(WorkspaceAgentResume::CodexProvider, sessionId, workingDirectory);
-            }
-        }
+                return true;
+            });
     }
 
     safe_void_coroutine TerminalPage::_WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar&,
@@ -1178,6 +1148,10 @@ namespace winrt::TerminalApp::implementation
     {
         if (open)
         {
+            if (_workspaceInputOverlayOpen)
+            {
+                _CloseWorkspaceInputModal(false);
+            }
             if (!_usageOverlayLoaded)
             {
                 // Materialize the lazy x:Load="False" floating overlay on first open.
@@ -2299,47 +2273,200 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
-    safe_void_coroutine TerminalPage::_RenameWorkspace(TerminalApp::WorkspaceItemViewModel item)
+    void TerminalPage::_OpenWorkspaceInputModal(std::wstring_view iconGlyph,
+                                                const winrt::hstring& title,
+                                                const winrt::hstring& subtitle,
+                                                const winrt::hstring& fieldLabel,
+                                                const winrt::hstring& placeholder,
+                                                const winrt::hstring& initialText,
+                                                const winrt::hstring& saveLabel,
+                                                const winrt::hstring& cancelLabel,
+                                                std::function<bool(const winrt::hstring&, winrt::hstring&)> submitHandler)
+    {
+        if (_usageOverlayOpen)
+        {
+            _SetUsageOverlayOpen(false);
+        }
+
+        if (!_workspaceInputOverlayLoaded)
+        {
+            FindName(L"WorkspaceInputOverlayRoot");
+            _workspaceInputOverlayLoaded = true;
+        }
+
+        _workspaceInputOverlayOpen = true;
+        _workspaceInputPressedEnter = false;
+        _workspaceInputSubmitHandler = std::move(submitHandler);
+
+        WorkspaceInputIcon().Glyph(winrt::hstring{ iconGlyph });
+        WorkspaceInputTitleText().Text(title);
+        WorkspaceInputSubtitleText().Text(subtitle);
+        WorkspaceInputSubtitleText().Visibility(subtitle.empty() ? Visibility::Collapsed : Visibility::Visible);
+
+        WorkspaceInputLabelText().Text(fieldLabel);
+        WorkspaceInputLabelText().Visibility(fieldLabel.empty() ? Visibility::Collapsed : Visibility::Visible);
+
+        WorkspaceInputErrorText().Text(L"");
+        WorkspaceInputErrorText().Visibility(Visibility::Collapsed);
+
+        WorkspaceInputSaveButton().Content(box_value(saveLabel));
+        WorkspaceInputCancelButton().Content(box_value(cancelLabel));
+
+        const auto box = WorkspaceInputTextBox();
+        box.PlaceholderText(placeholder);
+        Automation::AutomationProperties::SetName(box, fieldLabel.empty() ? placeholder : fieldLabel);
+        box.Text(initialText);
+
+        WorkspaceInputOverlayRoot().Visibility(Visibility::Visible);
+        box.Focus(FocusState::Programmatic);
+        box.SelectAll();
+
+        // Re-assert focus on a low-priority UI tick so closing a ContextMenu/MenuFlyout
+        // cannot steal keyboard focus back to the underlying ListViewItem.
+        if (const auto dispatcher = Dispatcher())
+        {
+            const auto weakThis = get_weak();
+            dispatcher.RunAsync(CoreDispatcherPriority::Low, [weakThis]() {
+                if (const auto page = weakThis.get(); page && page->_workspaceInputOverlayOpen && page->_workspaceInputOverlayLoaded)
+                {
+                    const auto inputBox = page->WorkspaceInputTextBox();
+                    inputBox.Focus(FocusState::Programmatic);
+                    inputBox.SelectAll();
+                }
+            });
+        }
+    }
+
+    void TerminalPage::_CloseWorkspaceInputModal(const bool restoreFocus)
+    {
+        _workspaceInputOverlayOpen = false;
+        _workspaceInputPressedEnter = false;
+        _workspaceInputSubmitHandler = nullptr;
+        if (_workspaceInputOverlayLoaded)
+        {
+            WorkspaceInputErrorText().Text(L"");
+            WorkspaceInputErrorText().Visibility(Visibility::Collapsed);
+            WorkspaceInputOverlayRoot().Visibility(Visibility::Collapsed);
+        }
+        if (restoreFocus)
+        {
+            _FocusCurrentTab(true);
+        }
+    }
+
+    void TerminalPage::_CommitWorkspaceInputModal()
+    {
+        if (!_workspaceInputOverlayOpen || !_workspaceInputOverlayLoaded)
+        {
+            return;
+        }
+
+        const auto text = WorkspaceInputTextBox().Text();
+        winrt::hstring errorText{};
+        if (_workspaceInputSubmitHandler && !_workspaceInputSubmitHandler(text, errorText))
+        {
+            WorkspaceInputErrorText().Text(errorText);
+            WorkspaceInputErrorText().Visibility(errorText.empty() ? Visibility::Collapsed : Visibility::Visible);
+            WorkspaceInputTextBox().Focus(FocusState::Programmatic);
+            WorkspaceInputTextBox().SelectAll();
+            return;
+        }
+
+        _CloseWorkspaceInputModal(true);
+    }
+
+    void TerminalPage::_WorkspaceInputBackdrop_PointerPressed(const IInspectable&, const WUX::Input::PointerRoutedEventArgs& args)
+    {
+        args.Handled(true);
+        _CloseWorkspaceInputModal(true);
+    }
+
+    void TerminalPage::_WorkspaceInputCard_PointerPressed(const IInspectable&, const WUX::Input::PointerRoutedEventArgs& args)
+    {
+        args.Handled(true);
+    }
+
+    void TerminalPage::_WorkspaceInputOverlay_KeyDown(const IInspectable&, const WUX::Input::KeyRoutedEventArgs& args)
+    {
+        if (args.Key() == VirtualKey::Escape)
+        {
+            args.Handled(true);
+            _CloseWorkspaceInputModal(true);
+        }
+    }
+
+    void TerminalPage::_WorkspaceInputTextBox_KeyDown(const IInspectable&, const WUX::Input::KeyRoutedEventArgs& args)
+    {
+        // Use Key() rather than OriginalKey() so active IME compositions (VirtualKey::ProcessKey)
+        // commit/cancel cleanly without prematurely submitting or dismissing the modal.
+        if (args.Key() == VirtualKey::Enter)
+        {
+            _workspaceInputPressedEnter = true;
+            args.Handled(true);
+        }
+        else if (args.Key() == VirtualKey::Escape)
+        {
+            _CloseWorkspaceInputModal(true);
+            args.Handled(true);
+        }
+    }
+
+    void TerminalPage::_WorkspaceInputTextBox_KeyUp(const IInspectable&, const WUX::Input::KeyRoutedEventArgs& args)
+    {
+        if (args.Key() == VirtualKey::Enter && _workspaceInputPressedEnter)
+        {
+            _workspaceInputPressedEnter = false;
+            args.Handled(true);
+            _CommitWorkspaceInputModal();
+        }
+    }
+
+    void TerminalPage::_WorkspaceInputTextBox_TextChanged(const IInspectable&, const TextChangedEventArgs&)
+    {
+        if (_workspaceInputOverlayLoaded && WorkspaceInputErrorText().Visibility() == Visibility::Visible)
+        {
+            WorkspaceInputErrorText().Text(L"");
+            WorkspaceInputErrorText().Visibility(Visibility::Collapsed);
+        }
+    }
+
+    void TerminalPage::_WorkspaceInputSave_Click(const IInspectable&, const RoutedEventArgs&)
+    {
+        _CommitWorkspaceInputModal();
+    }
+
+    void TerminalPage::_WorkspaceInputCancel_Click(const IInspectable&, const RoutedEventArgs&)
+    {
+        _CloseWorkspaceInputModal(true);
+    }
+
+    void TerminalPage::_RenameWorkspace(TerminalApp::WorkspaceItemViewModel item)
     {
         if (!item)
         {
-            co_return;
+            return;
         }
         const auto weakThis = get_weak();
-        ContentDialog dialog{};
-        dialog.Title(box_value(RS_(L"WorkspaceSidebar_RenameDialogTitle")));
-        dialog.PrimaryButtonText(RS_(L"WorkspaceSidebar_RenameDialogSave"));
-        dialog.CloseButtonText(RS_(L"WorkspaceSidebar_RenameDialogCancel"));
-        dialog.DefaultButton(ContentDialogButton::Primary);
-
-        TextBox textBox{};
-        textBox.Text(item.Title());
-        textBox.PlaceholderText(RS_(L"WorkspaceSidebar_RenameDialogPlaceholder"));
-        Automation::AutomationProperties::SetName(textBox, RS_(L"WorkspaceSidebar_RenameDialogPlaceholder"));
-        textBox.Loaded([weakTextBox{ winrt::make_weak(textBox) }](const auto&, const auto&) {
-            if (const auto box = weakTextBox.get())
-            {
-                box.SelectAll();
-                box.Focus(FocusState::Programmatic);
-            }
-        });
-        dialog.Content(textBox);
-
-        if (const auto presenter = _dialogPresenter.get())
-        {
-            const auto result = co_await presenter.ShowDialog(dialog);
-            if (result == ContentDialogResult::Primary)
-            {
+        _OpenWorkspaceInputModal(
+            L"\xE8AC",
+            RS_(L"WorkspaceSidebar_RenameDialogTitle"),
+            RS_(L"WorkspaceSidebar_RenameDialogHint"),
+            {},
+            RS_(L"WorkspaceSidebar_RenameDialogPlaceholder"),
+            item.Title(),
+            RS_(L"WorkspaceSidebar_RenameDialogSave"),
+            RS_(L"WorkspaceSidebar_RenameDialogCancel"),
+            [weakThis, item](const winrt::hstring& newTitle, winrt::hstring&) {
                 if (const auto page = weakThis.get())
                 {
                     const auto index = page->_FindWorkspaceIndex(item.WorkspaceId());
                     if (index && page->_WorkspaceItems().GetAt(index.value()) == item)
                     {
-                        winrt::get_self<WorkspaceItemViewModel>(item)->CustomName(textBox.Text());
+                        winrt::get_self<WorkspaceItemViewModel>(item)->CustomName(newTitle);
                     }
                 }
-            }
-        }
+                return true;
+            });
     }
 
     void TerminalPage::_WorkspaceList_SelectionChanged(const IInspectable& sender, const SelectionChangedEventArgs&)

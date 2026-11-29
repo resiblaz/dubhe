@@ -364,6 +364,11 @@ namespace winrt::TerminalApp::implementation
         uint64_t _usageRefreshGeneration{ 0 };
         WorkspaceUsageSnapshot _usageSnapshot{};
 
+        bool _workspaceInputOverlayLoaded{ false };
+        bool _workspaceInputOverlayOpen{ false };
+        bool _workspaceInputPressedEnter{ false };
+        std::function<bool(const winrt::hstring&, winrt::hstring&)> _workspaceInputSubmitHandler;
+
         std::vector<std::vector<Microsoft::Terminal::Settings::Model::ActionAndArgs>> _previouslyClosedPanesAndTabs{};
 
         uint32_t _systemRowsToScroll{ DefaultRowsToScroll };
@@ -501,14 +506,14 @@ namespace winrt::TerminalApp::implementation
         void _WorkspaceCloseOthersRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceRenameRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceActivateRowRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceSidebarRow& row);
-        safe_void_coroutine _WorkspaceRenameSurfaceRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::Tab& surface);
+        void _WorkspaceRenameSurfaceRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::Tab& surface);
         void _WorkspaceSplitSurfaceRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::Tab& surface);
         void _WorkspaceReorderRequested(const TerminalApp::WorkspaceItemViewModel& item, uint32_t targetIndex);
         void _WorkspaceMoveSurfaceRequested(const TerminalApp::Tab& surface, const TerminalApp::WorkspaceItemViewModel& targetWorkspace, std::optional<uint32_t> targetIndex);
         void _WorkspaceSurfaceTabs_SelectionChanged(const IInspectable& sender, const Windows::UI::Xaml::Controls::SelectionChangedEventArgs& eventArgs);
         void _WorkspaceSurfaceTabClose_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
         void _WorkspaceSurfaceNewTab_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
-        safe_void_coroutine _WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
+        void _WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         safe_void_coroutine _WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceClearAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceActivateNotificationRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
@@ -553,7 +558,26 @@ namespace winrt::TerminalApp::implementation
         void _ClearAllWorkspaceNotificationHistory();
         void _MarkWorkspaceNotificationsReadForActivePane(const winrt::com_ptr<Tab>& tab);
         void _RefreshWorkspaceNotifications();
-        safe_void_coroutine _RenameWorkspace(TerminalApp::WorkspaceItemViewModel item);
+        void _RenameWorkspace(TerminalApp::WorkspaceItemViewModel item);
+        void _OpenWorkspaceInputModal(std::wstring_view iconGlyph,
+                                      const winrt::hstring& title,
+                                      const winrt::hstring& subtitle,
+                                      const winrt::hstring& fieldLabel,
+                                      const winrt::hstring& placeholder,
+                                      const winrt::hstring& initialText,
+                                      const winrt::hstring& saveLabel,
+                                      const winrt::hstring& cancelLabel,
+                                      std::function<bool(const winrt::hstring&, winrt::hstring&)> submitHandler);
+        void _CloseWorkspaceInputModal(bool restoreFocus);
+        void _CommitWorkspaceInputModal();
+        void _WorkspaceInputBackdrop_PointerPressed(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
+        void _WorkspaceInputCard_PointerPressed(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
+        void _WorkspaceInputOverlay_KeyDown(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _WorkspaceInputTextBox_KeyDown(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _WorkspaceInputTextBox_KeyUp(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _WorkspaceInputTextBox_TextChanged(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Controls::TextChangedEventArgs& args);
+        void _WorkspaceInputSave_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _WorkspaceInputCancel_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _WorkspaceList_SelectionChanged(const IInspectable& sender, const Windows::UI::Xaml::Controls::SelectionChangedEventArgs& eventArgs);
         void _WorkspaceList_DragItemsStarting(const IInspectable& sender, const Windows::UI::Xaml::Controls::DragItemsStartingEventArgs& eventArgs);
         void _WorkspaceList_DragItemsCompleted(const IInspectable& sender, const Windows::UI::Xaml::Controls::DragItemsCompletedEventArgs& eventArgs);

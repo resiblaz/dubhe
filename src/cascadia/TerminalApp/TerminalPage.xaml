@@ -1086,6 +1086,190 @@
             </ScrollViewer>
         </Grid>
 
+        <!-- Modern In-Tree Modal Input Overlay (replaces ContentDialog+TextBox which cannot receive text input in XAML Islands) -->
+        <Grid x:Name="WorkspaceInputOverlayRoot"
+              Grid.RowSpan="3"
+              Grid.ColumnSpan="2"
+              x:Load="False"
+              Background="#A605080F"
+              KeyDown="_WorkspaceInputOverlay_KeyDown"
+              PointerPressed="_WorkspaceInputBackdrop_PointerPressed"
+              RequestedTheme="Dark"
+              Visibility="Collapsed">
+            <Border x:Name="WorkspaceInputCard"
+                    Width="412"
+                    MaxWidth="440"
+                    Margin="24"
+                    Padding="22,20,22,18"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="#131722"
+                    BorderBrush="#29344B"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    PointerPressed="_WorkspaceInputCard_PointerPressed">
+                <StackPanel Spacing="16">
+                    <!-- Modal Header -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Width="36"
+                                Height="36"
+                                VerticalAlignment="Center"
+                                Background="#182640"
+                                BorderBrush="#2C4775"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                            <FontIcon x:Name="WorkspaceInputIcon"
+                                      FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                      FontSize="15"
+                                      Foreground="#93C5FD"
+                                      Glyph="&#xE8AC;" />
+                        </Border>
+                        <StackPanel Grid.Column="1"
+                                    Margin="12,0,8,0"
+                                    VerticalAlignment="Center"
+                                    Spacing="2">
+                            <TextBlock x:Name="WorkspaceInputTitleText"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="#F3F6FC"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="WorkspaceInputSubtitleText"
+                                       FontSize="11.5"
+                                       Foreground="#8693AA"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button x:Name="WorkspaceInputCloseButton"
+                                Grid.Column="2"
+                                Width="28"
+                                Height="28"
+                                MinWidth="28"
+                                Padding="0"
+                                VerticalAlignment="Top"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="_WorkspaceInputCancel_Click"
+                                Content="&#xE711;"
+                                CornerRadius="7"
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="10"
+                                Foreground="#8693AA"
+                                IsTabStop="False">
+                            <Button.Resources>
+                                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#18FFFFFF" />
+                                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#26FFFFFF" />
+                                <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#F3F6FC" />
+                                <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFFFFF" />
+                            </Button.Resources>
+                        </Button>
+                    </Grid>
+
+                    <!-- Input Body -->
+                    <StackPanel Spacing="6">
+                        <TextBlock x:Name="WorkspaceInputLabelText"
+                                   Margin="2,0,0,0"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#A5B1C6"
+                                   Visibility="Collapsed" />
+                        <TextBox x:Name="WorkspaceInputTextBox"
+                                 Height="40"
+                                 MinHeight="40"
+                                 Padding="12,9,10,8"
+                                 Background="#0B0E16"
+                                 BorderBrush="#2A344A"
+                                 BorderThickness="1"
+                                 CornerRadius="9"
+                                 FontSize="13.5"
+                                 Foreground="#F3F6FC"
+                                 KeyDown="_WorkspaceInputTextBox_KeyDown"
+                                 KeyUp="_WorkspaceInputTextBox_KeyUp"
+                                 TextChanged="_WorkspaceInputTextBox_TextChanged">
+                            <TextBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackground" Color="#0B0E16" />
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0E1320" />
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0B0E16" />
+                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="#2A344A" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#3C4E70" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#60A5FA" />
+                                <SolidColorBrush x:Key="TextControlForeground" Color="#F3F6FC" />
+                                <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#F3F6FC" />
+                                <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFFFFF" />
+                                <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#5F6D85" />
+                                <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#72819B" />
+                                <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#5F6D85" />
+                                <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#3B82F6" />
+                            </TextBox.Resources>
+                            <TextBox.ContextFlyout>
+                                <mtu:TextMenuFlyout />
+                            </TextBox.ContextFlyout>
+                        </TextBox>
+                        <TextBlock x:Name="WorkspaceInputErrorText"
+                                   Margin="2,2,0,0"
+                                   FontSize="12"
+                                   Foreground="#F87171"
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed" />
+                    </StackPanel>
+
+                    <!-- Action Footer -->
+                    <StackPanel Spacing="14">
+                        <Border Height="1"
+                                Background="#14FFFFFF" />
+                        <StackPanel HorizontalAlignment="Right"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                            <Button x:Name="WorkspaceInputCancelButton"
+                                    Height="34"
+                                    MinWidth="80"
+                                    Padding="16,0"
+                                    Background="#1A2030"
+                                    BorderBrush="#2A3449"
+                                    BorderThickness="1"
+                                    Click="_WorkspaceInputCancel_Click"
+                                    CornerRadius="8"
+                                    FontSize="12.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="#CBD5E1">
+                                <Button.Resources>
+                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#242D42" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#141926" />
+                                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#3A4763" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#F1F5F9" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#CBD5E1" />
+                                </Button.Resources>
+                            </Button>
+                            <Button x:Name="WorkspaceInputSaveButton"
+                                    Height="34"
+                                    MinWidth="88"
+                                    Padding="18,0"
+                                    Background="#3B82F6"
+                                    BorderBrush="#60A5FA"
+                                    BorderThickness="1"
+                                    Click="_WorkspaceInputSave_Click"
+                                    CornerRadius="8"
+                                    FontSize="12.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="#FFFFFF">
+                                <Button.Resources>
+                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#4F8FF7" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#2563EB" />
+                                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#93C5FD" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFF" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#EFF6FF" />
+                                </Button.Resources>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <mux:TeachingTip x:Name="ActionSaveFailedToast"
                          x:Uid="ActionSaveFailedToast"
                          Title="Action Save Failed"

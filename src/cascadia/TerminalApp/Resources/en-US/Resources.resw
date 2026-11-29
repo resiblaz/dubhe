@@ -1111,6 +1111,12 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="WorkspaceSidebar_RenameDialogPlaceholder" xml:space="preserve">
     <value>Workspace name</value>
   </data>
+  <data name="WorkspaceSidebar_RenameDialogHint" xml:space="preserve">
+    <value>Leave blank to restore default · Enter to save · Esc to cancel</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentConfigureDialogHint" xml:space="preserve">
+    <value>Enter or paste Codex session UUID · Enter to save · Esc to cancel</value>
+  </data>
   <data name="WorkspaceSidebarOpenNotificationMenuItem.Text" xml:space="preserve">
     <value>Open latest notification</value>
   </data>
