@@ -71,7 +71,7 @@ if (-not $remoteTagExists)
     if ($localTag.ExitCode -ne 0)
     {
         $null = Invoke-ReleaseCommand git @('-C', $repoRoot, 'tag', '-a', $data.tag, $data.sourceCommit,
-            '-m', "Winmux $($data.version) ($($data.sourceCommit))")
+            '-m', "Dubhe $($data.version) ($($data.sourceCommit))")
     }
     $null = Invoke-ReleaseCommand git @('-C', $repoRoot, 'push', 'origin', "refs/tags/$($data.tag):refs/tags/$($data.tag)")
     if (-not (Assert-WinmuxRemoteTag $repoRoot $data.tag $data.sourceCommit)) { throw 'The pushed release tag is missing.' }
@@ -80,7 +80,7 @@ if (-not $remoteTagExists)
 if ($null -eq $release)
 {
     $arguments = @('release', 'create', $data.tag, '--repo', "github.com/$($data.repository)",
-        '--draft', '--verify-tag', '--latest=false', '--title', "Winmux $($data.version)", '--notes-file', $bundle.Notes)
+        '--draft', '--verify-tag', '--latest=false', '--title', "Dubhe $($data.version)", '--notes-file', $bundle.Notes)
     if ($data.prerelease) { $arguments += '--prerelease' }
     $null = Invoke-ReleaseCommand gh $arguments
     $release = Get-WinmuxGitHubRelease $data.repository $data.tag

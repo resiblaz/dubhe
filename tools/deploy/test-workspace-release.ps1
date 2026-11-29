@@ -39,7 +39,7 @@ $settingsTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitT
 $controlTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_Control"
 $coreTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_TerminalCore"
 $appUnitTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_TerminalApp"
-$wt = Join-Path $repoRoot "src\cascadia\CascadiaPackage\bin\$Platform\$configuration\wmx.exe"
+$wt = Join-Path $repoRoot "src\cascadia\CascadiaPackage\bin\$Platform\$configuration\dubhe-cli.exe"
 $workspaceTestTargets = [System.Collections.Generic.List[string]]@(
     'Terminal\Tests\TerminalApp_LocalTests',
     'Terminal\Tests\SettingsModel_UnitTests',
@@ -421,7 +421,8 @@ try
                     '*TabTests*WorkspaceSnapshot*',
                     '*WorkspaceNotification*',
                     '*PaneAttentionState*',
-                    '*WorkspaceLayoutPersistsMetadata*')
+                    '*WorkspaceLayoutPersistsMetadata*',
+                    '*WorkspaceAgent*')
             }
             finally
             {
@@ -446,7 +447,8 @@ try
                 '*PortableInitialSettings*',
                 '*VimModeSettings*',
                 '*VimModeEntryBindings*',
-                '*AgentHistoryRetentionSettings*')
+                '*AgentHistoryRetentionSettings*',
+                '*AutoResumeAgentSessionsSetting*')
         }
         finally
         {
@@ -498,7 +500,7 @@ try
             throw "Release workspace CLI is missing: $wt. Run without -SkipPackageBuild."
         }
 
-        Write-Host 'Running wmx workspace CLI smoke tests...' -ForegroundColor Cyan
+        Write-Host 'Running dubhe-cli workspace CLI smoke tests...' -ForegroundColor Cyan
         $missingSnapshot = '11111111-1111-1111-1111-111111111111'
         $exportPath = Join-Path ([System.IO.Path]::GetTempPath()) "wt-workspace-release-gate-$PID.wtworkspace.json"
         if (Test-Path -LiteralPath $exportPath)

@@ -128,7 +128,7 @@ function Assert-X64PortableArchive
 {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Version)
     Assert-ReleaseVersion $Version
-    $root = "winmux-$Version/"
+    $root = "dubhe-$Version/"
     $zip = [IO.Compression.ZipFile]::OpenRead($Path)
     try
     {
@@ -148,12 +148,12 @@ function Assert-X64PortableArchive
                 throw 'A release ZIP must contain only default settings, without session data or history.'
             }
         }
-        foreach ($required in @('.portable', 'settings/settings.json', 'winmux.exe', 'wmx.exe',
+        foreach ($required in @('.portable', 'settings/settings.json', 'dubhe.exe', 'dubhe-cli.exe',
                 'OpenConsole.exe', 'Microsoft.UI.Xaml.dll', 'resources.pri'))
         {
             if ($null -eq $zip.GetEntry($root + $required)) { throw "Portable ZIP is missing $required." }
         }
-        foreach ($executable in @('winmux.exe', 'wmx.exe', 'OpenConsole.exe', 'Microsoft.UI.Xaml.dll'))
+        foreach ($executable in @('dubhe.exe', 'dubhe-cli.exe', 'OpenConsole.exe', 'Microsoft.UI.Xaml.dll'))
         {
             $stream = $zip.GetEntry($root + $executable).Open()
             $memory = [IO.MemoryStream]::new()
@@ -191,7 +191,7 @@ function Invoke-ReleasePortableSmoke
     try
     {
         Expand-Archive -LiteralPath $Path -DestinationPath $temporary
-        $launcher = Join-Path $temporary "winmux-$Version/wmx.exe"
+        $launcher = Join-Path $temporary "dubhe-$Version/dubhe-cli.exe"
         $result = Invoke-ReleaseCommand $launcher @('workspace', 'invalid') -AllowFailure
         if ($result.ExitCode -ne 2)
         {
@@ -220,7 +220,7 @@ function Get-WinmuxReleaseBundle
     $directory = [IO.Path]::GetDirectoryName($manifestPath)
     $data = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     Assert-ReleaseVersion $data.version
-    $packageName = "winmux_$($data.version)_windows_x64.zip"
+    $packageName = "dubhe_$($data.version)_windows_x64.zip"
     if ($data.schemaVersion -ne 1 -or $data.repository -cne $config.repository -or
         $data.platform -cne 'x64' -or $data.configuration -cne 'Release' -or
         $data.tag -cne "v$($data.version)" -or $data.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or
@@ -303,7 +303,7 @@ function Assert-WinmuxRemoteRelease
     param($Release, $Bundle)
     if ($Release.tag_name -cne $Bundle.Data.tag -or
         $Release.prerelease -ne $Bundle.Data.prerelease -or
-        $Release.name -cne "Winmux $($Bundle.Data.version)" -or
+        $Release.name -cne "Dubhe $($Bundle.Data.version)" -or
         (ConvertTo-ReleaseNotes $Release.body) -cne (ConvertTo-ReleaseNotes ([IO.File]::ReadAllText($Bundle.Notes))))
     {
         throw 'Existing GitHub release metadata differs from the frozen release.'

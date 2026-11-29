@@ -38,7 +38,7 @@ if (Test-Path -LiteralPath $destination)
     return [pscustomobject]@{ Manifest = Join-Path $destination 'release.json'; Tag = $existing.Data.tag }
 }
 
-if (-not $PSCmdlet.ShouldProcess($destination, "Run the full x64 gate and prepare Winmux $Version from $commit"))
+if (-not $PSCmdlet.ShouldProcess($destination, "Run the full x64 gate and prepare Dubhe $Version from $commit"))
 {
     return
 }
@@ -78,7 +78,7 @@ try
     {
         throw 'The source package changed during release preparation.'
     }
-    $packageName = "winmux_$($Version)_windows_x64.zip"
+    $packageName = "dubhe_$($Version)_windows_x64.zip"
     $package = Join-Path $staging $packageName
     Copy-Item -LiteralPath $portable.Package -Destination $package
     Invoke-ReleasePortableSmoke $package $Version
@@ -110,7 +110,7 @@ try
     $null = Get-WinmuxReleaseBundle (Join-Path $staging 'release.json')
     $null = Assert-WinmuxReleaseSource $repoRoot $commit
     [IO.Directory]::Move($staging, $destination)
-    Write-Host "Prepared Winmux $Version (Windows x64) from $commit."
+    Write-Host "Prepared Dubhe $Version (Windows x64) from $commit."
     [pscustomobject]@{ Manifest = Join-Path $destination 'release.json'; Tag = $data.tag }
 }
 finally

@@ -15,7 +15,7 @@ const std::wregex AppCommandlineArgs::_commandDelimiterRegex{ LR"(^;|[^\\];)" };
 AppCommandlineArgs::AppCommandlineArgs()
 {
 #if defined(WT_BRANDING_DEV)
-    _app.description("wmx - Winmux");
+    _app.description("dubhe-cli - Dubhe");
 #endif
     _buildParser();
     _resetStateToDefault();

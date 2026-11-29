@@ -31,10 +31,10 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         constexpr std::wstring_view Usage{
             L"Usage:\n"
 #if defined(WT_BRANDING_DEV)
-            L"  wmx workspace list [--format table|json]\n"
-            L"  wmx workspace open <snapshot-id> [-w target]\n"
-            L"  wmx workspace export <snapshot-id> <path> [--force]\n"
-            L"  wmx workspace import <path> [--replace|--copy]\n"
+            L"  dubhe-cli workspace list [--format table|json]\n"
+            L"  dubhe-cli workspace open <snapshot-id> [-w target]\n"
+            L"  dubhe-cli workspace export <snapshot-id> <path> [--force]\n"
+            L"  dubhe-cli workspace import <path> [--replace|--copy]\n"
 #else
             L"  wt workspace list [--format table|json]\n"
             L"  wt workspace open <snapshot-id> [-w target]\n"

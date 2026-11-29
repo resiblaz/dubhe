@@ -7,7 +7,7 @@ param(
 
     [switch]$NoLaunch,
 
-    # Bundle the standalone Node.js SEA winmux-bridge.exe so portable users do not need Node.js installed.
+    # Bundle the standalone Node.js SEA dubhe-bridge.exe so portable users do not need Node.js installed.
     [switch]$IncludeBridgeExe,
 
     [string]$OutputDirectory,
@@ -108,7 +108,7 @@ function Stop-PortableTerminal
     )
 
     $normalizedExecutable = [System.IO.Path]::GetFullPath($ExecutablePath)
-    $processes = @(Get-Process winmux, WindowsTerminal -ErrorAction SilentlyContinue | Where-Object {
+    $processes = @(Get-Process dubhe, winmux, WindowsTerminal -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -and
         [System.IO.Path]::GetFullPath($_.Path).Equals($normalizedExecutable, [System.StringComparison]::OrdinalIgnoreCase)
     })
@@ -133,7 +133,7 @@ function Stop-PortableTerminal
 
 if (-not $SkipBuild)
 {
-    Write-Host "Building Winmux $Platform $configuration..." -ForegroundColor Cyan
+    Write-Host "Building Dubhe $Platform $configuration..." -ForegroundColor Cyan
     & $localBuildScript -Platform $Platform -BuildOnly
 }
 
@@ -204,11 +204,11 @@ try
 
     Expand-Archive -LiteralPath $officialZip.FullName -DestinationPath $extractedOutput
     $terminalRoot = Get-ChildItem -LiteralPath $extractedOutput -Directory |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'winmux.exe') -PathType Leaf } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'dubhe.exe') -PathType Leaf } |
         Select-Object -First 1
     if (-not $terminalRoot)
     {
-        throw 'winmux.exe was not found in the extracted portable layout. Rebuild the Winmux package before using -SkipBuild.'
+        throw 'dubhe.exe was not found in the extracted portable layout. Rebuild the Dubhe package before using -SkipBuild.'
     }
 
     if ($terminalRoot.Name -notmatch '^terminal-(\d+\.\d+\.\d+\.\d+)$')
@@ -216,11 +216,11 @@ try
         throw "Unexpected upstream portable directory name: $($terminalRoot.Name)"
     }
     $version = $Matches[1]
-    $winmuxDirectoryName = "winmux-$version"
+    $dubheDirectoryName = "dubhe-$version"
     $originalExtractedRoot = Assert-ChildPath -Path $terminalRoot.FullName -Parent $extractedOutput
-    $winmuxExtractedRoot = Assert-ChildPath -Path (Join-Path $extractedOutput $winmuxDirectoryName) -Parent $extractedOutput
-    Move-Item -LiteralPath $originalExtractedRoot -Destination $winmuxExtractedRoot
-    $terminalRoot = Get-Item -LiteralPath $winmuxExtractedRoot
+    $dubheExtractedRoot = Assert-ChildPath -Path (Join-Path $extractedOutput $dubheDirectoryName) -Parent $extractedOutput
+    Move-Item -LiteralPath $originalExtractedRoot -Destination $dubheExtractedRoot
+    $terminalRoot = Get-Item -LiteralPath $dubheExtractedRoot
 
     $settingsDirectory = Join-Path $terminalRoot.FullName 'settings'
     $settingsPath = Join-Path $settingsDirectory 'settings.json'
@@ -244,7 +244,7 @@ try
 
         if ($IncludeBridgeExe)
         {
-            $bridgeExe = Join-Path $bridgeSource 'dist\winmux-bridge.exe'
+            $bridgeExe = Join-Path $bridgeSource 'dist\dubhe-bridge.exe'
             $buildSeaScript = Join-Path $bridgeSource 'build-sea.mjs'
             $needsSeaBuild = -not (Test-Path -LiteralPath $bridgeExe -PathType Leaf)
             if (-not $needsSeaBuild)
@@ -257,29 +257,29 @@ try
                 ) | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 -ExpandProperty LastWriteTimeUtc
                 if ($latestSourceMtime -and $latestSourceMtime -gt $exeMtime)
                 {
-                    Write-Host 'Detected newer remote-bridge sources; rebuilding winmux-bridge.exe...' -ForegroundColor Cyan
+                    Write-Host 'Detected newer remote-bridge sources; rebuilding dubhe-bridge.exe...' -ForegroundColor Cyan
                     $needsSeaBuild = $true
                 }
             }
             if ($needsSeaBuild)
             {
-                Write-Host 'Building standalone zero-dependency winmux-bridge.exe (Node SEA)...' -ForegroundColor Cyan
+                Write-Host 'Building standalone zero-dependency dubhe-bridge.exe (Node SEA)...' -ForegroundColor Cyan
                 & node $buildSeaScript --out $bridgeExe
                 if ($LASTEXITCODE -ne 0)
                 {
-                    throw "Building winmux-bridge.exe failed with exit code $LASTEXITCODE."
+                    throw "Building dubhe-bridge.exe failed with exit code $LASTEXITCODE."
                 }
             }
-            Copy-Item -LiteralPath $bridgeExe -Destination (Join-Path $bridgeDestination 'winmux-bridge.exe') -Force
+            Copy-Item -LiteralPath $bridgeExe -Destination (Join-Path $bridgeDestination 'dubhe-bridge.exe') -Force
         }
     }
 
-    $configuredZipName = "winmux_${version}_windows_${Platform}.zip"
+    $configuredZipName = "dubhe_${version}_windows_${Platform}.zip"
     $configuredZip = Join-Path $outputRoot $configuredZipName
     $temporaryZip = Join-Path $outputRoot ('.{0}.{1}.tmp.zip' -f [System.IO.Path]::GetFileNameWithoutExtension($configuredZipName), [guid]::NewGuid().ToString('N'))
     $temporaryZip = Assert-ChildPath -Path $temporaryZip -Parent $outputRoot
 
-    Write-Host 'Creating the Winmux portable ZIP...' -ForegroundColor Cyan
+    Write-Host 'Creating the Dubhe portable ZIP...' -ForegroundColor Cyan
     & tar.exe -c --format=zip -f $temporaryZip -C $extractedOutput $terminalRoot.Name
     if ($LASTEXITCODE -ne 0)
     {
@@ -290,8 +290,8 @@ try
     foreach ($requiredEntry in @(
         "$($terminalRoot.Name)/.portable",
         "$($terminalRoot.Name)/settings/settings.json",
-        "$($terminalRoot.Name)/winmux.exe",
-        "$($terminalRoot.Name)/wmx.exe"
+        "$($terminalRoot.Name)/dubhe.exe",
+        "$($terminalRoot.Name)/dubhe-cli.exe"
     ))
     {
         if ($archiveEntries -notcontains $requiredEntry)
@@ -304,7 +304,7 @@ try
 
     $deploymentPath = Join-Path $outputRoot $terminalRoot.Name
     $deploymentPath = Assert-ChildPath -Path $deploymentPath -Parent $outputRoot
-    $deploymentExecutable = Join-Path $deploymentPath 'winmux.exe'
+    $deploymentExecutable = Join-Path $deploymentPath 'dubhe.exe'
     $settingsSource = Get-PortableSettingsSource -OutputDirectory $outputRoot -DeploymentDirectory $deploymentPath
 
     if (Test-Path -LiteralPath $deploymentExecutable -PathType Leaf)
@@ -314,7 +314,7 @@ try
 
     if ($settingsSource)
     {
-        foreach ($name in @('winmux.exe', 'WindowsTerminal.exe'))
+        foreach ($name in @('dubhe.exe', 'winmux.exe', 'WindowsTerminal.exe'))
         {
             $sourceExecutable = Join-Path $settingsSource $name
             if (Test-Path -LiteralPath $sourceExecutable -PathType Leaf)
@@ -378,7 +378,7 @@ try
 
     if (-not $NoLaunch)
     {
-        Write-Host 'Launching Winmux...' -ForegroundColor Cyan
+        Write-Host 'Launching Dubhe...' -ForegroundColor Cyan
         # Explicit window arguments would create an extra window after restore.
         Start-Process -FilePath $deploymentExecutable -WorkingDirectory $deploymentPath
 
@@ -386,7 +386,7 @@ try
         for ($attempt = 0; $attempt -lt 20; $attempt++)
         {
             Start-Sleep -Milliseconds 250
-            $started = [bool](Get-Process winmux -ErrorAction SilentlyContinue |
+            $started = [bool](Get-Process dubhe -ErrorAction SilentlyContinue |
                 Where-Object {
                     $_.Path -and
                     [System.IO.Path]::GetFullPath($_.Path).Equals($deploymentExecutable, [System.StringComparison]::OrdinalIgnoreCase)
@@ -405,14 +405,14 @@ try
     }
 
     $zipHash = Get-FileHash -LiteralPath $configuredZip -Algorithm SHA256
-    Write-Host 'Winmux portable Release completed.' -ForegroundColor Green
+    Write-Host 'Dubhe portable Release completed.' -ForegroundColor Green
     [pscustomobject]@{
         Package = $configuredZip
         SourcePackage = $terminalAppx.FullName
         Version = $version
         Deployment = $deploymentPath
         Launcher = $deploymentExecutable
-        CommandLine = Join-Path $deploymentPath 'wmx.exe'
+        CommandLine = Join-Path $deploymentPath 'dubhe-cli.exe'
         SettingsMigratedFrom = $settingsSource
         SHA256 = $zipHash.Hash
     }

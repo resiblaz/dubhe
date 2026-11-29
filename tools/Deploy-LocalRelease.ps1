@@ -30,7 +30,7 @@ $packageBinRoot = Join-Path $repoRoot 'src\cascadia\CascadiaPackage\bin'
 $packageLayout = Join-Path $packageBinRoot "$Platform\$configuration"
 $deploymentLayout = Join-Path $packageLayout 'AppX'
 $appRecipe = Join-Path $packageLayout 'CascadiaPackage.build.appxrecipe'
-$terminalExe = Join-Path $deploymentLayout 'winmux.exe'
+$terminalExe = Join-Path $deploymentLayout 'dubhe.exe'
 $openConsoleModule = Join-Path $repoRoot 'tools\OpenConsole.psm1'
 $solution = Join-Path $repoRoot 'OpenConsole.slnx'
 $nuget = Join-Path $repoRoot 'dep\nuget\nuget.exe'
@@ -230,7 +230,7 @@ try
     }
 
     $resolvedPackageBinRoot = [System.IO.Path]::GetFullPath($packageBinRoot).TrimEnd('\') + '\'
-    $runningPackages = @(Get-Process winmux, WindowsTerminal -ErrorAction SilentlyContinue |
+    $runningPackages = @(Get-Process dubhe, winmux, WindowsTerminal -ErrorAction SilentlyContinue |
         Where-Object {
             $_.Path -and
             [System.IO.Path]::GetFullPath($_.Path).StartsWith($resolvedPackageBinRoot, [System.StringComparison]::OrdinalIgnoreCase)
@@ -257,10 +257,10 @@ try
         return
     }
 
-    $launcher = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wmx.exe'
+    $launcher = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\dubhe-cli.exe'
     if (-not (Test-Path -LiteralPath $launcher -PathType Leaf))
     {
-        throw "The wmx.exe execution alias was not registered: $launcher"
+        throw "The dubhe-cli.exe execution alias was not registered: $launcher"
     }
 
     Write-Host 'Launching the local Release build...' -ForegroundColor Cyan
@@ -270,7 +270,7 @@ try
     for ($attempt = 0; $attempt -lt 20; $attempt++)
     {
         Start-Sleep -Milliseconds 250
-        $started = [bool](Get-Process winmux -ErrorAction SilentlyContinue |
+        $started = [bool](Get-Process dubhe -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -and [System.IO.Path]::GetFullPath($_.Path).Equals($terminalExe, [System.StringComparison]::OrdinalIgnoreCase) } |
             Select-Object -First 1)
         if ($started)
@@ -284,7 +284,7 @@ try
         throw "The local Release process did not start from the expected path: $terminalExe"
     }
 
-    Write-Host 'Winmux is running. Use wmx.exe for future launches.' -ForegroundColor Green
+    Write-Host 'Dubhe is running. Use dubhe-cli.exe for future launches.' -ForegroundColor Green
 }
 finally
 {

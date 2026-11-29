@@ -153,7 +153,7 @@ namespace
     }
     catch (...)
     {
-        OutputDebugStringW(L"wmx workspace: launcher diagnostics could not be written.\n");
+        OutputDebugStringW(L"dubhe-cli workspace: launcher diagnostics could not be written.\n");
     }
 
     class AttributeList final
@@ -221,17 +221,17 @@ namespace
         }
         if (!error)
         {
-            OutputDebugStringW(L"wmx workspace: stderr is unavailable.\n");
+            OutputDebugStringW(L"dubhe-cli workspace: stderr is unavailable.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         if (!output)
         {
-            WriteLauncherError(error.get(), L"wmx workspace: stdout is unavailable.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: stdout is unavailable.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         if (!input)
         {
-            WriteLauncherError(error.get(), L"wmx workspace: stdin and the NUL fallback are unavailable.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: stdin and the NUL fallback are unavailable.\n");
             return WorkspaceLauncherErrorExitCode;
         }
 
@@ -239,7 +239,7 @@ namespace
         AttributeList attributes;
         if (!attributes.SetHandles(inheritedHandles))
         {
-            WriteLauncherError(error.get(), L"wmx workspace: standard handles could not be isolated for the child process.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: standard handles could not be isolated for the child process.\n");
             return WorkspaceLauncherErrorExitCode;
         }
 
@@ -249,7 +249,7 @@ namespace
         if (!job ||
             !SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &jobLimits, sizeof(jobLimits)))
         {
-            WriteLauncherError(error.get(), L"wmx workspace: the child process containment job could not be created.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: the child process containment job could not be created.\n");
             return WorkspaceLauncherErrorExitCode;
         }
 
@@ -275,19 +275,19 @@ namespace
                             &startupInfo.StartupInfo,
                             &processInformation))
         {
-            WriteLauncherError(error.get(), L"wmx workspace: terminal host could not be started.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: terminal host could not be started.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         if (!AssignProcessToJobObject(job.get(), processInformation.hProcess))
         {
             TerminateProcess(processInformation.hProcess, WorkspaceLauncherErrorExitCode);
-            WriteLauncherError(error.get(), L"wmx workspace: terminal host could not be contained safely.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: terminal host could not be contained safely.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         if (ResumeThread(processInformation.hThread) == static_cast<DWORD>(-1))
         {
             TerminateJobObject(job.get(), WorkspaceLauncherErrorExitCode);
-            WriteLauncherError(error.get(), L"wmx workspace: terminal host could not be resumed.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: terminal host could not be resumed.\n");
             return WorkspaceLauncherErrorExitCode;
         }
 
@@ -296,21 +296,21 @@ namespace
         {
             TerminateJobObject(job.get(), ERROR_TIMEOUT);
             WaitForSingleObject(processInformation.hProcess, 5000);
-            WriteLauncherError(error.get(), L"wmx workspace: command timed out after 120 seconds.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: command timed out after 120 seconds.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         if (waitResult != WAIT_OBJECT_0)
         {
             TerminateJobObject(job.get(), WorkspaceLauncherErrorExitCode);
             WaitForSingleObject(processInformation.hProcess, 5000);
-            WriteLauncherError(error.get(), L"wmx workspace: waiting for the terminal host failed.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: waiting for the terminal host failed.\n");
             return WorkspaceLauncherErrorExitCode;
         }
 
         DWORD exitCode{};
         if (!GetExitCodeProcess(processInformation.hProcess, &exitCode))
         {
-            WriteLauncherError(error.get(), L"wmx workspace: the child exit code could not be read.\n");
+            WriteLauncherError(error.get(), L"dubhe-cli workspace: the child exit code could not be read.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         return static_cast<int>(exitCode);
@@ -376,7 +376,7 @@ try
         }
         if (!LaunchWithoutWaiting(module, uiCommandline))
         {
-            WriteLauncherError(GetStdHandle(STD_ERROR_HANDLE), L"wmx workspace: the validated workspace UI could not be started.\n");
+            WriteLauncherError(GetStdHandle(STD_ERROR_HANDLE), L"dubhe-cli workspace: the validated workspace UI could not be started.\n");
             return WorkspaceLauncherErrorExitCode;
         }
         return 0;
@@ -399,6 +399,6 @@ try
 }
 catch (...)
 {
-    WriteLauncherError(GetStdHandle(STD_ERROR_HANDLE), L"wmx workspace: launcher initialization failed.\n");
+    WriteLauncherError(GetStdHandle(STD_ERROR_HANDLE), L"dubhe-cli workspace: launcher initialization failed.\n");
     return WorkspaceLauncherErrorExitCode;
 }

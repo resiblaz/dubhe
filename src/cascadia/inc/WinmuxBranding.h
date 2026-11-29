@@ -10,8 +10,8 @@
 namespace TerminalBranding
 {
 #if defined(WT_BRANDING_DEV)
-    inline constexpr std::wstring_view Executable{ L"winmux.exe" };
-    inline constexpr std::wstring_view DevExecutionAlias{ L"wmx.exe" };
+    inline constexpr std::wstring_view Executable{ L"dubhe.exe" };
+    inline constexpr std::wstring_view DevExecutionAlias{ L"dubhe-cli.exe" };
 #else
     inline constexpr std::wstring_view Executable{ L"WindowsTerminal.exe" };
     inline constexpr std::wstring_view DevExecutionAlias{ L"wtd.exe" };

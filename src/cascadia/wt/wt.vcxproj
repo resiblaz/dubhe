@@ -8,6 +8,7 @@
     <TargetName>wt</TargetName>
     <ConfigurationType>Application</ConfigurationType>
     <VersionInfoFileDescription>Windows Terminal Launcher Shim</VersionInfoFileDescription>
+    <VersionInfoFileDescription Condition="'$(WindowsTerminalBranding)'=='' or '$(WindowsTerminalBranding)'=='Dev'">Dubhe Command-Line Launcher</VersionInfoFileDescription>
   </PropertyGroup>
 
   <Import Project="..\..\..\common.openconsole.props" Condition="'$(OpenConsoleDir)'==''" />

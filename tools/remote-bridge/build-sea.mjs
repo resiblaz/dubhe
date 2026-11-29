@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Builds a zero-dependency standalone `winmux-bridge.exe` using Node.js 25+ native `--build-sea`.
+ * Builds a zero-dependency standalone `dubhe-bridge.exe` using Node.js 25+ native `--build-sea`.
  *
  * Output:
- *   tools/remote-bridge/dist/winmux-bridge.exe
+ *   tools/remote-bridge/dist/dubhe-bridge.exe
  *
  * Usage:
  *   node tools/remote-bridge/build-sea.mjs [--out <path>]
@@ -19,7 +19,7 @@ const srcDir = path.join(rootDir, 'src');
 const hooksDir = path.join(rootDir, 'hooks');
 const distDir = path.join(rootDir, 'dist');
 
-let outputExe = path.join(distDir, 'winmux-bridge.exe');
+let outputExe = path.join(distDir, 'dubhe-bridge.exe');
 for (let i = 2; i < process.argv.length; i++) {
   if (process.argv[i] === '--out' && process.argv[i + 1]) {
     outputExe = path.resolve(process.argv[++i]);
@@ -144,7 +144,7 @@ function transformEsmToCjs(source, fileLabel = '<unknown>') {
       throw new Error(`Unsupported ESM syntax in ${fileLabel}: ${line.trim()}`);
     }
 
-    out.push(line.replaceAll('import.meta.url', JSON.stringify('file:///winmux-bridge.exe')));
+    out.push(line.replaceAll('import.meta.url', JSON.stringify('file:///dubhe-bridge.exe')));
   }
 
   for (const name of exportedNames) {
@@ -220,7 +220,7 @@ async function __main() {
   const pairing = await server.start();
 
   console.log('============================================================');
-  console.log(' Winmux Remote Bridge (Standalone SEA, ' + (tls ? 'HTTPS/WSS TLS' : 'HTTP/WS') + ')');
+  console.log(' Dubhe Remote Bridge (Standalone SEA, ' + (tls ? 'HTTPS/WSS TLS' : 'HTTP/WS') + ')');
   console.log('------------------------------------------------------------');
   console.log(' Hostname      : ' + pairing.hostname);
   console.log(' LAN URL       : ' + pairing.lanUrl);
@@ -245,7 +245,7 @@ __main().catch((err) => {
 });
 `);
 
-const bundlePath = path.join(distDir, 'winmux-bridge.bundle.cjs');
+const bundlePath = path.join(distDir, 'dubhe-bridge.bundle.cjs');
 const seaConfigPath = path.join(distDir, 'sea-config.json');
 fs.writeFileSync(bundlePath, chunks.join('\n\n'), 'utf8');
 

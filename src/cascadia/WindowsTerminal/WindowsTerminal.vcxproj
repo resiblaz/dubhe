@@ -7,7 +7,7 @@
     <RootNamespace>WindowsTerminal</RootNamespace>
     <ProjectName>WindowsTerminal</ProjectName>
     <TargetName>WindowsTerminal</TargetName>
-    <TargetName Condition="'$(WindowsTerminalBranding)'=='' or '$(WindowsTerminalBranding)'=='Dev'">winmux</TargetName>
+    <TargetName Condition="'$(WindowsTerminalBranding)'=='' or '$(WindowsTerminalBranding)'=='Dev'">dubhe</TargetName>
     <ConfigurationType>Application</ConfigurationType>
     <OpenConsoleUniversalApp>false</OpenConsoleUniversalApp>
     <ApplicationType>Windows Store</ApplicationType>
@@ -15,7 +15,7 @@
     <WindowsAppContainer>false</WindowsAppContainer>
     <TargetPlatformIdentifier>Windows</TargetPlatformIdentifier>
     <VersionInfoFileDescription>Windows Terminal Host</VersionInfoFileDescription>
-    <VersionInfoFileDescription Condition="'$(WindowsTerminalBranding)'=='' or '$(WindowsTerminalBranding)'=='Dev'">Winmux Terminal Host</VersionInfoFileDescription>
+    <VersionInfoFileDescription Condition="'$(WindowsTerminalBranding)'=='' or '$(WindowsTerminalBranding)'=='Dev'">Dubhe Terminal Host</VersionInfoFileDescription>
     <PgoTarget>true</PgoTarget>
   </PropertyGroup>
 

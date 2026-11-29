@@ -8,7 +8,7 @@ $testRoot = New-ReleaseTempDirectory
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $config = Get-WinmuxReleaseConfig
 $version = Get-WinmuxSourceVersion $repoRoot
-$packageName = "winmux_$($version)_windows_x64.zip"
+$packageName = "dubhe_$($version)_windows_x64.zip"
 $manifest = Join-Path $testRoot 'release.json'
 $package = Join-Path $testRoot $packageName
 $publishScript = Join-Path $PSScriptRoot 'publish-github-release.ps1'
@@ -69,9 +69,9 @@ try
     Write-ReleaseUtf8 $source 'class Smoke { static int Main(string[] a) { return a.Length == 2 && a[0] == "workspace" && a[1] == "invalid" ? 2 : 0; } }'
     $null = Invoke-ReleaseCommand $compiler @('/nologo', '/target:exe', '/platform:x64', "/out:$executable", $source)
     $payload = Join-Path $testRoot 'payload'
-    $app = Join-Path $payload "winmux-$version"
+    $app = Join-Path $payload "dubhe-$version"
     $null = New-Item -ItemType Directory -Path (Join-Path $app 'settings') -Force
-    foreach ($name in @('winmux.exe', 'wmx.exe', 'OpenConsole.exe', 'Microsoft.UI.Xaml.dll'))
+    foreach ($name in @('dubhe.exe', 'dubhe-cli.exe', 'OpenConsole.exe', 'Microsoft.UI.Xaml.dll'))
     {
         Copy-Item -LiteralPath $executable -Destination (Join-Path $app $name)
     }
@@ -104,7 +104,7 @@ try
     [IO.File]::AppendAllText($package, 'tampered')
     Expect-ReleaseFailure { Get-WinmuxReleaseBundle $manifest } 'differ from the frozen manifest'
     [IO.File]::WriteAllBytes($package, $originalZip)
-    $script:fixture.tag = "winmux-v$version"
+    $script:fixture.tag = "dubhe-v$version"
     Save-ReleaseFixture
     Expect-ReleaseFailure { Get-WinmuxReleaseBundle $manifest } 'identity'
     $script:fixture.tag = "v$version"
@@ -114,7 +114,7 @@ try
     $script:fixture.platform = 'x64'
     Save-ReleaseFixture
     $zip = [IO.Compression.ZipFile]::Open($package, [IO.Compression.ZipArchiveMode]::Update)
-    $entry = $zip.CreateEntry("winmux-$version/../../escape.txt")
+    $entry = $zip.CreateEntry("dubhe-$version/../../escape.txt")
     $writer = [IO.StreamWriter]::new($entry.Open())
     $writer.Write('escape')
     $writer.Dispose()
@@ -123,8 +123,8 @@ try
     Expect-ReleaseFailure { Get-WinmuxReleaseBundle $manifest } 'Unsafe'
     [IO.File]::WriteAllBytes($package, $originalZip)
     $zip = [IO.Compression.ZipFile]::Open($package, [IO.Compression.ZipArchiveMode]::Update)
-    $zip.GetEntry("winmux-$version/wmx.exe").Delete()
-    $entry = $zip.CreateEntry("winmux-$version/wmx.exe")
+    $zip.GetEntry("dubhe-$version/dubhe-cli.exe").Delete()
+    $entry = $zip.CreateEntry("dubhe-$version/dubhe-cli.exe")
     $bytes = [IO.File]::ReadAllBytes($executable)
     $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
     $bytes[$peOffset + 4] = 0x4C

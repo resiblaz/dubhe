@@ -62,7 +62,8 @@ class SettingsRepository(context: Context) {
     companion object {
         fun parsePairUri(raw: String): ParsedPairUri? {
             val trimmed = raw.trim()
-            if (!trimmed.startsWith("winmux://pair", ignoreCase = true)) return null
+            if (!trimmed.startsWith("winmux://pair", ignoreCase = true) &&
+                !trimmed.startsWith("dubhe://pair", ignoreCase = true)) return null
             val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
             return ParsedPairUri(
                 lanUrl = uri.getQueryParameter("lan")?.trim().orEmpty(),

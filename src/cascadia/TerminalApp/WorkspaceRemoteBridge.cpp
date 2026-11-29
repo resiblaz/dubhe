@@ -373,19 +373,25 @@ namespace winrt::TerminalApp::implementation
         }
 
         const std::filesystem::path dir = std::filesystem::path{ modulePath }.parent_path();
-        if (const auto portableExe = dir / L"bridge" / L"winmux-bridge.exe";
-            std::filesystem::is_regular_file(portableExe, ec))
+        for (const auto* exeName : { L"dubhe-bridge.exe", L"winmux-bridge.exe" })
         {
-            return portableExe;
+            if (const auto portableExe = dir / L"bridge" / exeName;
+                std::filesystem::is_regular_file(portableExe, ec))
+            {
+                return portableExe;
+            }
         }
 
         std::filesystem::path cursor = dir;
         for (int depth = 0; depth < 8 && !cursor.empty(); ++depth)
         {
-            const auto candidate = cursor / L"tools" / L"remote-bridge" / L"dist" / L"winmux-bridge.exe";
-            if (std::filesystem::is_regular_file(candidate, ec))
+            for (const auto* exeName : { L"dubhe-bridge.exe", L"winmux-bridge.exe" })
             {
-                return candidate;
+                const auto candidate = cursor / L"tools" / L"remote-bridge" / L"dist" / exeName;
+                if (std::filesystem::is_regular_file(candidate, ec))
+                {
+                    return candidate;
+                }
             }
             const auto parent = cursor.parent_path();
             if (parent == cursor)
@@ -607,7 +613,7 @@ namespace winrt::TerminalApp::implementation
 
         if (const auto standaloneExe = FindStandaloneBridgeExecutable(); !standaloneExe.empty())
         {
-            // Prefer bundled zero-dependency SEA winmux-bridge.exe when present.
+            // Prefer bundled zero-dependency SEA dubhe-bridge.exe when present.
             executablePath = standaloneExe.wstring();
             commandLine = _quoteCommandArg(executablePath);
             workDir = standaloneExe.parent_path().wstring();
@@ -617,14 +623,14 @@ namespace winrt::TerminalApp::implementation
             const auto scriptPath = FindBridgeEntryScript();
             if (scriptPath.empty())
             {
-                errorOut = L"winmux-bridge.exe / winmux-bridge.mjs not found.";
+                errorOut = L"dubhe-bridge.exe / winmux-bridge.mjs not found.";
                 return false;
             }
 
             const auto nodeExe = FindNodeExecutable();
             if (nodeExe.empty())
             {
-                errorOut = L"node.exe not found in PATH (and bundled winmux-bridge.exe is missing).";
+                errorOut = L"node.exe not found in PATH (and bundled dubhe-bridge.exe is missing).";
                 return false;
             }
 
