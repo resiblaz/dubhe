@@ -1,0 +1,32 @@
+# Exclude upstream Microsoft Terminal noise from code search tools (rg / IDE / agents)
+# without deleting tracked files, keeping future `git merge upstream/main` conflict-free.
+
+# Upstream historical specs, samples, and scratch apps
+/doc/specs/
+/samples/
+/scratch/
+
+# Upstream CI, Store submission, group policy, and legacy UIA driver binaries
+/build/StoreSubmission/
+/build/pipelines/
+/build/Helix/
+/build/Fuzz/
+/build/pgo/
+/policies/
+/tools/ReleaseEngineering/
+/.github/actions/
+/dep/WinAppDriver/
+
+# Unused upstream branding icon channels (Dubhe uses res/terminal/images-Dev/)
+/res/terminal/images/
+/res/terminal/images-Can/
+/res/terminal/images-Pre/
+/res/terminal/images-Universal/
+/res/terminal/images-UniversalDev/
+
+# Non-maintained upstream localization files (keep en-US and Chinese locales searchable)
+/src/cascadia/**/Resources/*/*.resw
+!/src/cascadia/**/Resources/en-US/*.resw
+!/src/cascadia/**/Resources/zh-CN/*.resw
+!/src/cascadia/**/Resources/zh-Hans/*.resw
+!/src/cascadia/**/Resources/zh-TW/*.resw
