@@ -1684,7 +1684,7 @@ Json::Value CascadiaSettings::ToJson() const
     auto json{ _globals->ToJson() };
     json["$help"] =
 #if defined(WT_BRANDING_DEV)
-        "https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md";
+        "https://github.com/resiblaz/dubhe/blob/develop/doc/user-docs/WorkspaceSidebar.md";
 #else
         "https://aka.ms/terminal-documentation";
 #endif
@@ -1696,7 +1696,7 @@ Json::Value CascadiaSettings::ToJson() const
 #elif !defined(NDEBUG) // DEBUG mode
         _getDevPathToSchema() // magic schema path that refers to the local source directory
 #elif defined(WT_BRANDING_DEV)
-        "https://raw.githubusercontent.com/resiblaz/winmux/develop/doc/cascadia/profiles.schema.json"
+        "https://raw.githubusercontent.com/resiblaz/dubhe/develop/doc/cascadia/profiles.schema.json"
 #else // All other brandings
         "https://raw.githubusercontent.com/microsoft/terminal/main/doc/cascadia/profiles.schema.json"
 #endif

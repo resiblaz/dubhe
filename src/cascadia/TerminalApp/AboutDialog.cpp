@@ -44,7 +44,7 @@ namespace winrt::TerminalApp::implementation
     void AboutDialog::_SendFeedbackOnClick(const IInspectable& /*sender*/, const Windows::UI::Xaml::Controls::ContentDialogButtonClickEventArgs& /*eventArgs*/)
     {
 #if defined(WT_BRANDING_DEV)
-        ShellExecute(nullptr, nullptr, L"https://github.com/resiblaz/winmux/issues/new", nullptr, nullptr, SW_SHOW);
+        ShellExecute(nullptr, nullptr, L"https://github.com/resiblaz/dubhe/issues/new", nullptr, nullptr, SW_SHOW);
 #elif defined(WT_BRANDING_RELEASE)
         ShellExecute(nullptr, nullptr, L"https://go.microsoft.com/fwlink/?linkid=2125419", nullptr, nullptr, SW_SHOW);
 #else
@@ -81,7 +81,7 @@ namespace winrt::TerminalApp::implementation
         try
         {
 #ifdef WT_BRANDING_DEV
-            // Winmux publishes through its repository, not the Microsoft Store.
+            // Dubhe publishes through its repository, not the Microsoft Store.
             // Do not advertise the upstream Dev channel's simulated update.
             UpdatesAvailable(false);
 #else // release build, likely has a store context

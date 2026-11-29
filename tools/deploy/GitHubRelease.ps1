@@ -37,10 +37,10 @@ function Assert-ReleaseVersion
 function Get-WinmuxReleaseConfig
 {
     $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'github-release.json') -Raw | ConvertFrom-Json
-    if ($config.schemaVersion -ne 1 -or $config.repository -cne 'resiblaz/winmux' -or
+    if ($config.schemaVersion -ne 1 -or $config.repository -cne 'resiblaz/dubhe' -or
         $config.platform -cne 'x64' -or $config.baselineCommit -cnotmatch '^[0-9a-f]{40}$')
     {
-        throw 'Invalid GitHub release configuration. Only resiblaz/winmux Windows x64 releases are supported.'
+        throw 'Invalid GitHub release configuration. Only resiblaz/dubhe Windows x64 releases are supported.'
     }
     Assert-ReleaseVersion $config.baselineVersion
     return $config
@@ -72,9 +72,9 @@ function Assert-WinmuxReleaseSource
         @('-C', $RepoRoot, 'remote', 'get-url', '--push', 'origin')))
     {
         $url = (Invoke-ReleaseCommand git $arguments).Trim()
-        if ($url -cnotmatch '^(https://github\.com/resiblaz/winmux(?:\.git)?|git@github\.com:resiblaz/winmux(?:\.git)?|ssh://git@github\.com/resiblaz/winmux(?:\.git)?)$')
+        if ($url -cnotmatch '^(https://github\.com/resiblaz/dubhe(?:\.git)?|git@github\.com:resiblaz/dubhe(?:\.git)?|ssh://git@github\.com/resiblaz/dubhe(?:\.git)?)$')
         {
-            throw 'Both origin fetch and push URLs must point to github.com/resiblaz/winmux.'
+            throw 'Both origin fetch and push URLs must point to github.com/resiblaz/dubhe.'
         }
     }
     $commit = (Invoke-ReleaseCommand git @('-C', $RepoRoot, 'rev-parse', 'HEAD')).Trim()

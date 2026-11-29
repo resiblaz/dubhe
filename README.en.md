@@ -1,14 +1,14 @@
-# Winmux
+# Dubhe (天枢)
 
 [简体中文](README.md) | English
 
 **A terminal workspace for multiple projects on Windows.**
 
-Winmux builds on Windows Terminal's native engine and brings project workspaces, terminal tabs, split panes, keyboard selection, and local Codex history into one desktop application. Use it to switch between projects, run development services, and work with command-line coding tools.
+Dubhe builds on Windows Terminal's native engine and brings project workspaces, terminal tabs, split panes, keyboard selection, and local Codex history into one desktop application. Use it to switch between projects, run development services, and work with command-line coding tools.
 
-[Downloads](https://github.com/resiblaz/winmux/releases) · [User guide](doc/user-docs/WorkspaceSidebar.md) · [Build and deploy](AGENT.md) · [Release workflow](doc/releasing.md) · [Report an issue](https://github.com/resiblaz/winmux/issues)
+[Downloads](https://github.com/resiblaz/dubhe/releases) · [User guide](doc/user-docs/WorkspaceSidebar.md) · [Build and deploy](AGENT.md) · [Release workflow](doc/releasing.md) · [Report an issue](https://github.com/resiblaz/dubhe/issues)
 
-![Actual Winmux window with three project workspaces, two terminal tabs, and split panes showing a Git diff and an HTTP response](doc/images/readme/workspaces.png)
+![Actual Dubhe window with three project workspaces, two terminal tabs, and split panes showing a Git diff and an HTTP response](doc/images/readme/workspaces.png)
 
 *Captured from the actual `0.0.1.0` Windows x64 portable build. The left sidebar switches projects; the top row switches terminals within a project. The panes show a real Git diff and HTTP 200 response from a local API listening on port `4317` in another workspace. Screenshots use isolated sample projects and a custom color scheme and font size. See [capture notes](doc/images/readme/README.md).*
 
@@ -26,16 +26,16 @@ Workspace names are saved independently of terminal titles. A project can keep i
 
 **Release target: Intel/AMD Windows x64. First release: `1.26.0.0` (tag `v1.26.0.0`).** Requires Windows 10 version 2004 (build 19041) or later, including Windows 11.
 
-1. Download `winmux_<version>_windows_x64.zip` from [Releases](https://github.com/resiblaz/winmux/releases). If no ZIP has been published yet, use the [source build](#build-from-source) below.
+1. Download `dubhe_<version>_windows_x64.zip` from [Releases](https://github.com/resiblaz/dubhe/releases). If no ZIP has been published yet, use the [source build](#build-from-source) below.
 2. Extract the entire archive. Keep its DLLs, resources, `settings/` directory, and `.portable` marker together.
-3. Run **`winmux.exe`** inside `winmux-<version>`.
+3. Run **`dubhe.exe`** inside `dubhe-<version>`.
 
 The portable build enables Workspace Sidebar, layout restoration, and Vim navigation by default. Settings and local state live beside the application in `settings/`.
 
-`winmux.exe` opens the desktop application. **`wmx.exe`** provides console output and workspace snapshot commands. For example, list saved snapshots:
+`dubhe.exe` opens the desktop application. **`dubhe-cli.exe`** provides console output and workspace snapshot commands. For example, list saved snapshots:
 
 ```powershell
-.\wmx.exe workspace list --format json
+.\dubhe-cli.exe workspace list --format json
 ```
 
 ## Everyday shortcuts
@@ -62,7 +62,7 @@ Right-click a workspace to pin, rename, close, or manage notifications. Drag wor
 | Layout restoration | Restore workspaces, terminals, pane layouts, directories, selection, names, and pin order after a normal exit |
 | Notifications and status | Receive terminal notifications, show unread and progress states, and jump to the source pane |
 | Local Codex history | With the Hook configured, store prompts and conclusions; search, filter, pin, and copy them |
-| Snapshots and automation | List, open, import, and export saved snapshots using `wmx workspace`; use the local Named Pipe API for automation |
+| Snapshots and automation | List, open, import, and export saved snapshots using `dubhe-cli workspace`; use the local Named Pipe API for automation |
 
 **Layout restoration starts new shells.** Running services, commands, and process memory must be started again. Closing a terminal removes it from the layout to restore. Leave the terminals you need open and exit the application normally to save the session.
 
@@ -97,7 +97,7 @@ This configures the current user's Codex Hook. To remove it, run `uninstall-work
 ## Settings and upgrades
 
 - Portable settings, session state, and local history live in `settings/`. Registered installations use a separate settings store.
-- Before a manual upgrade, close Winmux normally, back up `settings/`, extract the new release into a new directory, and migrate your settings.
+- Before a manual upgrade, close Dubhe normally, back up `settings/`, extract the new release into a new directory, and migrate your settings.
 - To disable Vim navigation, set `"experimental.vimMode": false` in `profiles.defaults` or an individual profile.
 - With existing settings, enable the sidebar through Settings → Appearance → Tab layout → Workspace sidebar.
 
@@ -108,8 +108,8 @@ History records are stored on the device. Shells, coding tools, and AI services 
 Requires Windows, PowerShell 7, Visual Studio C++/UWP build tools, and the Windows SDK used by this repository. Read [AGENT.md](AGENT.md) for the full workflow.
 
 ```powershell
-git clone --branch develop https://github.com/resiblaz/winmux.git
-cd winmux
+git clone --branch develop https://github.com/resiblaz/dubhe.git
+cd dubhe
 
 # Build the app and native tests together, then run the release gate.
 pwsh -NoLogo -NoProfile -File .\tools\deploy\test-workspace-release.ps1
@@ -133,6 +133,6 @@ Preserve `bin/`, `obj/`, generated files, and dependency caches between builds. 
 - [Incremental builds and local deployment](AGENT.md)
 - [GitHub releases](doc/releasing.md)
 - [1.26.0.0 first release notes](doc/releases/1.26.0.0.md)
-- [Report an issue](https://github.com/resiblaz/winmux/issues)
+- [Report an issue](https://github.com/resiblaz/dubhe/issues)
 
-Winmux is based on [Microsoft Windows Terminal](https://github.com/microsoft/terminal), with workspace interaction inspired by [cmux](https://github.com/manaflow-ai/cmux). Original copyright notices, the [MIT license](LICENSE), and third-party notices are retained.
+Dubhe is based on [Microsoft Windows Terminal](https://github.com/microsoft/terminal), with workspace interaction inspired by [cmux](https://github.com/manaflow-ai/cmux). Original copyright notices, the [MIT license](LICENSE), and third-party notices are retained.

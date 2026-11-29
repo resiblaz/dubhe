@@ -148,7 +148,7 @@ try
         switch ($a[0])
         {
             'status' { if ($state.Dirty) { ' M tracked.ps1' }; return }
-            'remote' { 'https://github.com/resiblaz/winmux.git'; return }
+            'remote' { 'https://github.com/resiblaz/dubhe.git'; return }
             'merge-base' { return }
             'ls-files' { $a[-1]; return }
             'rev-parse' { if ($a[1] -eq 'HEAD') { $state.Commit } else { $state.LocalTag }; return }
@@ -176,9 +176,9 @@ try
         if ($a[0] -eq 'api')
         {
             $endpoint = @($a | Where-Object { $_ -like 'repos/*' })[0]
-            if ($endpoint -eq 'repos/resiblaz/winmux')
+            if ($endpoint -eq 'repos/resiblaz/dubhe')
             {
-                '{"full_name":"resiblaz/winmux","permissions":{"push":true}}'
+                '{"full_name":"resiblaz/dubhe","permissions":{"push":true}}'
             }
             elseif ($endpoint -like '*/compare/*') { '{"status":"ahead"}' }
             elseif ($endpoint -like '*/releases?per_page=*')
@@ -200,7 +200,7 @@ try
                     id = 1; tag_name = $a[2]; name = $title
                     body = [IO.File]::ReadAllText($notesPath)
                     draft = $true; prerelease = ($a -contains '--prerelease')
-                    assets = @(); html_url = 'https://github.com/resiblaz/winmux/releases/tag/' + $a[2]
+                    assets = @(); html_url = 'https://github.com/resiblaz/dubhe/releases/tag/' + $a[2]
                 }
                 $state.Mutations.Add('create')
                 return

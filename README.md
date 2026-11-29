@@ -1,14 +1,14 @@
-# Winmux
+# 天枢 · Dubhe
 
 简体中文 | [English](README.en.md)
 
 **Windows 上的多项目终端工作区。**
 
-Winmux 基于 Windows Terminal 的原生终端引擎，把项目工作区、终端标签、分屏、键盘选区和 Codex 本地历史放进同一个桌面应用。适合同时处理多个项目、运行开发服务和命令行编码工具。
+天枢（Dubhe）基于 Windows Terminal 的原生终端引擎，把项目工作区、终端标签、分屏、键盘选区和 Codex 本地历史放进同一个桌面应用。适合同时处理多个项目、运行开发服务和命令行编码工具。
 
-[下载版本](https://github.com/resiblaz/winmux/releases) · [使用指南](doc/user-docs/WorkspaceSidebar.md) · [构建与部署](AGENT.md) · [发布流程](doc/releasing.md) · [反馈问题](https://github.com/resiblaz/winmux/issues)
+[下载版本](https://github.com/resiblaz/dubhe/releases) · [使用指南](doc/user-docs/WorkspaceSidebar.md) · [构建与部署](AGENT.md) · [发布流程](doc/releasing.md) · [反馈问题](https://github.com/resiblaz/dubhe/issues)
 
-![Winmux 真实运行截图：左侧三个项目工作区，顶部两个终端标签，中间分屏显示 Git diff 与实际 HTTP 请求结果](doc/images/readme/workspaces.png)
+![Dubhe 真实运行截图：左侧三个项目工作区，顶部两个终端标签，中间分屏显示 Git diff 与实际 HTTP 请求结果](doc/images/readme/workspaces.png)
 
 *实际运行的 `0.0.1.0` Windows x64 便携版。左侧切换项目，顶部切换当前项目的终端，分屏同时查看 Git diff 和 HTTP 200 响应；后台 API 服务监听本机 `4317` 端口。截图使用隔离的示例项目和自定义配色、字号，详见[截图说明](doc/images/readme/README.md)。*
 
@@ -26,16 +26,16 @@ Winmux 基于 Windows Terminal 的原生终端引擎，把项目工作区、终�
 
 **发布目标：Intel/AMD Windows x64；首发版本：`1.26.0.0`（标签 `v1.26.0.0`）。** 系统要求 Windows 10 2004（build 19041）及以上，或 Windows 11。
 
-1. 在 [Releases](https://github.com/resiblaz/winmux/releases) 下载 `winmux_<version>_windows_x64.zip`。页面暂时没有 ZIP 附件时，可使用下方的[源码构建](#源码构建)。
+1. 在 [Releases](https://github.com/resiblaz/dubhe/releases) 下载 `dubhe_<version>_windows_x64.zip`。页面暂时没有 ZIP 附件时，可使用下方的[源码构建](#源码构建)。
 2. 完整解压压缩包，保留 DLL、资源文件、`settings/` 和 `.portable` 标记。
-3. 进入 `winmux-<version>` 目录，运行 **`winmux.exe`**。
+3. 进入 `dubhe-<version>` 目录，运行 **`dubhe.exe`**。
 
 便携版默认启用工作区侧栏、窗口布局恢复和 Vim 导航。设置与本地状态保存在应用旁的 `settings/` 目录。
 
-`winmux.exe` 是图形界面入口；**`wmx.exe`** 用于命令行输出和工作区快照操作。例如，列出已保存的快照：
+`dubhe.exe` 是图形界面入口；**`dubhe-cli.exe`** 用于命令行输出和工作区快照操作。例如，列出已保存的快照：
 
 ```powershell
-.\wmx.exe workspace list --format json
+.\dubhe-cli.exe workspace list --format json
 ```
 
 ## 日常操作
@@ -62,7 +62,7 @@ Winmux 基于 Windows Terminal 的原生终端引擎，把项目工作区、终�
 | 布局恢复 | 正常退出后，恢复工作区、终端、分屏、目录、选中状态、名称和置顶顺序 |
 | 通知与状态 | 接收终端通知，显示未读、进度等状态，并跳转到来源分屏 |
 | Codex 本地历史 | 接入 Hook 后，保存提示与结论，支持搜索、筛选、置顶和复制 |
-| 快照与自动化 | `wmx workspace` 可列出、打开、导入和导出已保存的快照；另提供本地 Named Pipe API |
+| 快照与自动化 | `dubhe-cli workspace` 可列出、打开、导入和导出已保存的快照；另提供本地 Named Pipe API |
 
 **布局恢复会重新启动 Shell。** 正在运行的服务、命令和进程内存需要重新启动。关闭单个终端会将它从待恢复布局中移除；希望下次恢复时，应保留需要的终端并正常退出整个应用。
 
@@ -82,7 +82,7 @@ Winmux 基于 Windows Terminal 的原生终端引擎，把项目工作区、终�
 
 在工作区右上角打开工具页，进入 **History**，可以按当前工作区或全部工作区查看记录，搜索内容、筛选会话与日期，并置顶或复制条目。记录保存在本机。
 
-![Winmux 实际 History 工具页：提示、Markdown 结论、会话筛选及已置顶的示例记录](doc/images/readme/agent-history.png)
+![Dubhe 实际 History 工具页：提示、Markdown 结论、会话筛选及已置顶的示例记录](doc/images/readme/agent-history.png)
 
 *History 截图中的消息明确标记为 Sample data，经本地 `history.ingest` 接口写入，用于展示真实的历史存储和界面功能。*
 
@@ -97,7 +97,7 @@ pwsh -NoLogo -NoProfile -File .\.codex\hooks\install-workspace-history.ps1
 ## 设置与升级
 
 - 便携版设置、会话状态与本地历史位于 `settings/`。注册安装版使用独立的设置存储。
-- 手动升级前正常关闭 Winmux，备份现有 `settings/`，将新包解压到新目录，再迁移设置。
+- 手动升级前正常关闭 Dubhe，备份现有 `settings/`，将新包解压到新目录，再迁移设置。
 - 不启用 Vim 导航时，在 `profiles.defaults` 或单个 Profile 中设置 `"experimental.vimMode": false`。
 - 使用已有设置时，可通过 Settings → Appearance → Tab layout → Workspace sidebar 启用侧栏。
 
@@ -108,8 +108,8 @@ pwsh -NoLogo -NoProfile -File .\.codex\hooks\install-workspace-history.ps1
 需要 Windows、PowerShell 7、Visual Studio C++/UWP 构建工具及仓库使用的 Windows SDK。完整约定见 [AGENT.md](AGENT.md)。
 
 ```powershell
-git clone --branch develop https://github.com/resiblaz/winmux.git
-cd winmux
+git clone --branch develop https://github.com/resiblaz/dubhe.git
+cd dubhe
 
 # 在同一增量构建图中构建应用与原生测试，并运行验收。
 pwsh -NoLogo -NoProfile -File .\tools\deploy\test-workspace-release.ps1
@@ -133,6 +133,6 @@ pwsh -NoLogo -NoProfile -File .\tools\deploy\build-portable-release.ps1 -SkipBui
 - [增量构建与本地部署](AGENT.md)
 - [GitHub 发布流程](doc/releasing.md)
 - [1.26.0.0 首发版本说明](doc/releases/1.26.0.0.md)
-- [报告问题](https://github.com/resiblaz/winmux/issues)
+- [报告问题](https://github.com/resiblaz/dubhe/issues)
 
-Winmux 基于 [Microsoft Windows Terminal](https://github.com/microsoft/terminal)，工作区交互受到 [cmux](https://github.com/manaflow-ai/cmux) 启发。原始版权声明、[MIT 许可证](LICENSE)及第三方声明均予以保留。
+Dubhe（天枢）基于 [Microsoft Windows Terminal](https://github.com/microsoft/terminal)，工作区交互受到 [cmux](https://github.com/manaflow-ai/cmux) 启发。原始版权声明、[MIT 许可证](LICENSE)及第三方声明均予以保留。

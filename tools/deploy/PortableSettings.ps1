@@ -3,8 +3,8 @@ function New-PortableDefaultSettings
     # Leave defaultProfile unset so the app selects an installed shell on the
     # destination machine, rather than copying the build machine's preference.
     return [ordered]@{
-        '$schema' = 'https://raw.githubusercontent.com/resiblaz/winmux/develop/doc/cascadia/profiles.schema.json'
-        '$help' = 'https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md'
+        '$schema' = 'https://raw.githubusercontent.com/resiblaz/dubhe/develop/doc/cascadia/profiles.schema.json'
+        '$help' = 'https://github.com/resiblaz/dubhe/blob/develop/doc/user-docs/WorkspaceSidebar.md'
         tabLayout = 'workspaceSidebar'
         firstWindowPreference = 'persistedLayout'
         profiles = [ordered]@{
@@ -162,11 +162,13 @@ function Update-PortableProjectLinks
 
     $settings = $Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop
     foreach ($link in @(
-        @{ Name = '$schema'; Value = 'https://raw.githubusercontent.com/resiblaz/winmux/develop/doc/cascadia/profiles.schema.json'; Old = @(
+        @{ Name = '$schema'; Value = 'https://raw.githubusercontent.com/resiblaz/dubhe/develop/doc/cascadia/profiles.schema.json'; Old = @(
+            'https://raw.githubusercontent.com/resiblaz/winmux/develop/doc/cascadia/profiles.schema.json',
             'https://raw.githubusercontent.com/microsoft/terminal/main/doc/cascadia/profiles.schema.json',
             'https://aka.ms/terminal-profiles-schema',
             'https://aka.ms/terminal-profiles-schema-preview') },
-        @{ Name = '$help'; Value = 'https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md'; Old = @(
+        @{ Name = '$help'; Value = 'https://github.com/resiblaz/dubhe/blob/develop/doc/user-docs/WorkspaceSidebar.md'; Old = @(
+            'https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md',
             'https://aka.ms/terminal-documentation') }
     ))
     {

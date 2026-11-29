@@ -74,13 +74,16 @@ $linkFixture = @'
 '@
 $updatedLinks = Update-PortableProjectLinks $linkFixture
 $links = $updatedLinks | ConvertFrom-Json -AsHashtable
-if ($links['$schema'] -ne 'https://raw.githubusercontent.com/resiblaz/winmux/develop/doc/cascadia/profiles.schema.json') { throw 'Schema link was not migrated.' }
-if ($links['$help'] -ne 'https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md') { throw 'Help link was not migrated.' }
+if ($links['$schema'] -ne 'https://raw.githubusercontent.com/resiblaz/dubhe/develop/doc/cascadia/profiles.schema.json') { throw 'Schema link was not migrated.' }
+if ($links['$help'] -ne 'https://github.com/resiblaz/dubhe/blob/develop/doc/user-docs/WorkspaceSidebar.md') { throw 'Help link was not migrated.' }
 if (-not $updatedLinks.Contains('/* preserve */') -or $links.profiles.defaults['experimental.vimMode'] -ne $false) { throw 'Link migration changed preferences or comments.' }
 if ($links.nested['$schema'] -ne 'https://aka.ms/terminal-profiles-schema') { throw 'Link migration changed a nested property.' }
 if ((Update-PortableProjectLinks $updatedLinks) -cne $updatedLinks) { throw 'Project link migration is not idempotent.' }
+$winmuxLinks = Update-PortableProjectLinks '{"$schema":"https://raw.githubusercontent.com/resiblaz/winmux/develop/doc/cascadia/profiles.schema.json","$help":"https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md"}' | ConvertFrom-Json -AsHashtable
+if ($winmuxLinks['$schema'] -ne 'https://raw.githubusercontent.com/resiblaz/dubhe/develop/doc/cascadia/profiles.schema.json' -or
+    $winmuxLinks['$help'] -ne 'https://github.com/resiblaz/dubhe/blob/develop/doc/user-docs/WorkspaceSidebar.md') { throw 'Legacy Winmux project links were not migrated to Dubhe.' }
 $custom = '{"$schema":"https://example.test/custom.json","$help":"https://example.test/help"}'
 if ((Update-PortableProjectLinks $custom) -cne $custom) { throw 'Custom project links were rewritten.' }
 $missing = Update-PortableProjectLinks '{}' | ConvertFrom-Json -AsHashtable
 if (-not $missing.Contains('$schema') -or -not $missing.Contains('$help')) { throw 'Missing project links were not added.' }
-Write-Host 'PASS: 7 project link migration assertions'
+Write-Host 'PASS: 8 project link migration assertions'

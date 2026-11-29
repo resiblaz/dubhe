@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 
 contact_links:
-  - name: Winmux documentation
-    url: https://github.com/resiblaz/winmux/blob/develop/doc/user-docs/WorkspaceSidebar.md
+  - name: Dubhe documentation
+    url: https://github.com/resiblaz/dubhe/blob/develop/doc/user-docs/WorkspaceSidebar.md
     about: Workspace, terminal, session restoration and Vim navigation usage.
   - name: Windows Terminal upstream
     url: https://github.com/microsoft/terminal

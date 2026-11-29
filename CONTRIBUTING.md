@@ -1,10 +1,10 @@
-# Contributing to Winmux
+# Contributing to Dubhe
 
-Open issues and pull requests in [resiblaz/winmux](https://github.com/resiblaz/winmux); target the `develop` branch. Describe the behavior being changed and the validation performed.
+Open issues and pull requests in [resiblaz/dubhe](https://github.com/resiblaz/dubhe); target the `develop` branch. Describe the behavior being changed and the validation performed.
 
 Follow [AGENT.md](AGENT.md) for the unified incremental Release build and test gate. Preserve existing build outputs, keep the Windows Terminal engine compatible, and retain upstream copyright and license notices. See [SECURITY.md](SECURITY.md) for security reporting.
 
-The following guide is retained as **upstream reference**. Its Microsoft team processes, bot behavior, support commitments, and contribution requirements describe [microsoft/terminal](https://github.com/microsoft/terminal), rather than Winmux's repository operations.
+The following guide is retained as **upstream reference**. Its Microsoft team processes, bot behavior, support commitments, and contribution requirements describe [microsoft/terminal](https://github.com/microsoft/terminal), rather than Dubhe's repository operations.
 
 ---
 

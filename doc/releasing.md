@@ -1,6 +1,6 @@
-# Publishing Winmux releases
+# Publishing Dubhe releases
 
-Winmux publishes portable ZIPs for Intel/AMD Windows x64. The fixed baseline is package version `0.0.1.0` at source commit `76ab6165fc13d45a90d75e5f5978efb6a2056dfc`. The first Winmux GitHub release is package version `1.26.0.0` with tag `v1.26.0.0`, continuing the inherited upstream `v1.25.*` tag history. The release itself points to the committed source that passed its gate, including the release tooling and notes.
+Dubhe publishes portable ZIPs for Intel/AMD Windows x64. The fixed baseline is package version `0.0.1.0` at source commit `76ab6165fc13d45a90d75e5f5978efb6a2056dfc`. The first GitHub release is package version `1.26.0.0` with tag `v1.26.0.0`, continuing the inherited upstream `v1.25.*` tag history. The release itself points to the committed source that passed its gate, including the release tooling and notes.
 
 ## Requirements
 
@@ -12,7 +12,7 @@ For uploading, install [GitHub CLI](https://cli.github.com/) and authenticate:
 gh auth login --hostname github.com
 ```
 
-The account must have write access to `resiblaz/winmux`. Both the fetch and push URLs for `origin` must identify that repository. The release commit must have been pushed to `develop`.
+The account must have write access to `resiblaz/dubhe`. Both the fetch and push URLs for `origin` must identify that repository. The release commit must have been pushed to `develop`.
 
 ## 1. Commit the release version and notes
 
@@ -20,7 +20,7 @@ The package version in `src/cascadia/CascadiaPackage/Package-Dev.appxmanifest` i
 
 Commit all source and notes before preparation. A dirty worktree, including untracked source files, is rejected. All subsequent stages use that same clean source commit.
 
-Write notes around user-visible features, fixes, upgrade instructions, and known issues. For subsequent releases, review changes since the previous Winmux release's `v<version>` tag. The first release describes the baseline feature set rather than the entire inherited upstream history.
+Write notes around user-visible features, fixes, upgrade instructions, and known issues. For subsequent releases, review changes since the previous Dubhe release's `v<version>` tag. The first release describes the baseline feature set rather than the entire inherited upstream history.
 
 ## 2. Prepare and freeze the bundle
 
@@ -43,7 +43,7 @@ The result is:
 
 ```text
 dist/releases/1.26.0.0/
-  winmux_1.26.0.0_windows_x64.zip
+  dubhe_1.26.0.0_windows_x64.zip
   release.json
   SHA256SUMS.txt
   release-notes.md
@@ -68,7 +68,7 @@ The script downloads the attachments and compares their SHA256 hashes with the f
 
 ## 4. Review and publish
 
-Review the draft notes and perform manual acceptance from a fresh extraction: launch `winmux.exe`, check workspace navigation and session restoration, and complete the Narrator/DPI checks required by the release gate's manual acceptance guidance.
+Review the draft notes and perform manual acceptance from a fresh extraction: launch `dubhe.exe`, check workspace navigation and session restoration, and complete the Narrator/DPI checks required by the release gate's manual acceptance guidance.
 
 ```powershell
 pwsh -NoLogo -NoProfile -File .\tools\deploy\publish-github-release.ps1 `
