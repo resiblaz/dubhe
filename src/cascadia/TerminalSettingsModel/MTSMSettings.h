@@ -23,6 +23,7 @@ Author(s):
     X(hstring, Language, "language")                                                                                               \
     X(bool, InputServiceWarning, "warning.inputService", true)                                                                     \
     X(Model::FirstWindowPreference, FirstWindowPreference, "firstWindowPreference", FirstWindowPreference::DefaultProfile)         \
+    X(bool, AutoResumeAgentSessions, "autoResumeAgentSessions", true)                                                              \
     X(bool, DebugFeaturesEnabled, "debugFeatures", debugFeaturesDefault)                                                           \
     X(Model::WindowingMode, WindowingBehavior, "windowingBehavior", Model::WindowingMode::UseNew)                                  \
     X(bool, AlwaysShowNotificationIcon, "alwaysShowNotificationIcon", false)                                                       \

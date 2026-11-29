@@ -184,6 +184,13 @@
                           Style="{StaticResource ComboBoxSettingStyle}" />
             </local:SettingContainer>
 
+            <!--  Auto-Resume Agent Sessions  -->
+            <local:SettingContainer x:Name="AutoResumeAgentSessions"
+                                    x:Uid="Globals_AutoResumeAgentSessions">
+                <ToggleSwitch IsOn="{x:Bind ViewModel.AutoResumeAgentSessions, Mode=TwoWay}"
+                              Style="{StaticResource ToggleSwitchInExpanderStyle}" />
+            </local:SettingContainer>
+
             <!--  Windowing Behavior  -->
             <local:SettingContainer x:Name="WindowingBehavior"
                                     x:Uid="Globals_WindowingBehavior">

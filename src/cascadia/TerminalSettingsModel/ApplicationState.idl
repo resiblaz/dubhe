@@ -21,6 +21,9 @@ namespace Microsoft.Terminal.Settings.Model
         String SessionId;
         String WorkingDirectory;
         Boolean RequiresConfirmation;
+        Guid PaneSessionId;
+        Boolean AutoResume;
+        String TranscriptPath;
     };
 
     struct WorkspaceSnapshotSourceInfo

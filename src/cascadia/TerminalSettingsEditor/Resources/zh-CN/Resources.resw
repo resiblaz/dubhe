@@ -457,6 +457,14 @@
     <value>还原窗口布局</value>
     <comment>An option to choose from for the "First window preference" setting. Reopen the layouts from the last session, but don't preserve the content.</comment>
   </data>
+  <data name="Globals_AutoResumeAgentSessions.Header" xml:space="preserve">
+    <value>启动时自动恢复 AI Agent</value>
+    <comment>Header for a toggle switch to automatically resume active AI coding agent sessions when restoring a previous layout.</comment>
+  </data>
+  <data name="Globals_AutoResumeAgentSessions.HelpText" xml:space="preserve">
+    <value>还原上次窗口布局时，自动恢复关闭前仍在运行的 Claude Code、Codex 和 Antigravity 会话。</value>
+    <comment>Help text for the "Resume AI agents on startup" setting.</comment>
+  </data>
   <data name="Globals_LaunchParameters.Header" xml:space="preserve">
     <value>启动参数</value>
     <comment>Header for a set of settings that determine how terminal launches. These settings include the launch mode, launch position and whether the terminal should center itself on launch.</comment>

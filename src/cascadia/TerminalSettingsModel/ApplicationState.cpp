@@ -37,6 +37,9 @@ static constexpr std::string_view AgentResumeProviderKey{ "provider" };
 static constexpr std::string_view AgentResumeSessionIdKey{ "sessionId" };
 static constexpr std::string_view AgentResumeWorkingDirectoryKey{ "workingDirectory" };
 static constexpr std::string_view AgentResumeRequiresConfirmationKey{ "requiresConfirmation" };
+static constexpr std::string_view AgentResumePaneSessionIdKey{ "paneSessionId" };
+static constexpr std::string_view AgentResumeAutoResumeKey{ "autoResume" };
+static constexpr std::string_view AgentResumeTranscriptPathKey{ "transcriptPath" };
 static constexpr std::string_view WorkspaceSnapshotSourceWorkspaceIdKey{ "workspaceId" };
 static constexpr std::string_view WorkspaceSnapshotSourceSnapshotIdKey{ "snapshotId" };
 static constexpr std::string_view WorkspaceSnapshotSourceRevisionKey{ "revision" };
@@ -79,6 +82,9 @@ namespace Microsoft::Terminal::Settings::Model::JsonUtils
             GetValueForKey(json, AgentResumeSessionIdKey, info.SessionId);
             GetValueForKey(json, AgentResumeWorkingDirectoryKey, info.WorkingDirectory);
             GetValueForKey(json, AgentResumeRequiresConfirmationKey, info.RequiresConfirmation);
+            GetValueForKey(json, AgentResumePaneSessionIdKey, info.PaneSessionId);
+            GetValueForKey(json, AgentResumeAutoResumeKey, info.AutoResume);
+            GetValueForKey(json, AgentResumeTranscriptPathKey, info.TranscriptPath);
             return info;
         }
 
@@ -96,6 +102,18 @@ namespace Microsoft::Terminal::Settings::Model::JsonUtils
             SetValueForKey(json, AgentResumeSessionIdKey, val.SessionId);
             SetValueForKey(json, AgentResumeWorkingDirectoryKey, val.WorkingDirectory);
             SetValueForKey(json, AgentResumeRequiresConfirmationKey, val.RequiresConfirmation);
+            if (val.PaneSessionId != winrt::guid{})
+            {
+                SetValueForKey(json, AgentResumePaneSessionIdKey, val.PaneSessionId);
+            }
+            if (val.AutoResume)
+            {
+                SetValueForKey(json, AgentResumeAutoResumeKey, val.AutoResume);
+            }
+            if (!val.TranscriptPath.empty())
+            {
+                SetValueForKey(json, AgentResumeTranscriptPathKey, val.TranscriptPath);
+            }
             return json;
         }
 

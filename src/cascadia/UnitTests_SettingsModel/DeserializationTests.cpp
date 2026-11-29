@@ -31,6 +31,7 @@ namespace SettingsModelUnitTests
         TEST_METHOD(TabLayoutSetting);
         TEST_METHOD(WorkspaceAutomationPermissionsSetting);
         TEST_METHOD(AgentHistoryRetentionSettings);
+        TEST_METHOD(AutoResumeAgentSessionsSetting);
         TEST_METHOD(VimModeSettings);
         TEST_METHOD(ValidateProfileOrdering);
         TEST_METHOD(ValidateHideProfiles);
@@ -452,6 +453,20 @@ namespace SettingsModelUnitTests
         VERIFY_ARE_EQUAL(30u, configured->GlobalSettings().AgentHistoryRetentionDays());
         VERIFY_ARE_EQUAL(2500u, configured->GlobalSettings().AgentHistoryMaximumTurns());
         VERIFY_ARE_EQUAL(16u, configured->GlobalSettings().AgentHistoryMaximumPayloadMiB());
+    }
+
+    void DeserializationTests::AutoResumeAgentSessionsSetting()
+    {
+        const auto defaults = createSettings(R"({
+            "profiles": [ { "name": "profile0" } ]
+        })");
+        VERIFY_IS_TRUE(defaults->GlobalSettings().AutoResumeAgentSessions());
+
+        const auto disabled = createSettings(R"({
+            "autoResumeAgentSessions": false,
+            "profiles": [ { "name": "profile0" } ]
+        })");
+        VERIFY_IS_FALSE(disabled->GlobalSettings().AutoResumeAgentSessions());
     }
 
     void DeserializationTests::VimModeSettings()

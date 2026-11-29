@@ -371,7 +371,8 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
                         entry.Provider.empty() || !_isBoundedText(entry.Provider, MaximumIdentifierCharacters) ||
                         entry.SessionId.empty() || !_isBoundedText(entry.SessionId, MaximumIdentifierCharacters) ||
                         (!entry.WorkingDirectory.empty() && !_isAbsoluteSafePath(entry.WorkingDirectory)) ||
-                        !entry.RequiresConfirmation)
+                        !entry.RequiresConfirmation ||
+                        entry.AutoResume)
                     {
                         return { WorkspaceSnapshotValidationError::InvalidAgentResume };
                     }
