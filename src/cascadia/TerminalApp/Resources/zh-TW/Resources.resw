@@ -1165,4 +1165,13 @@
   <data name="AgyAccounts_Empty" xml:space="preserve">
     <value>尚無已儲存的帳號。</value>
   </data>
+  <data name="AgyAccounts_AddWaiting" xml:space="preserve">
+    <value>已在終端機開啟 agy。請先在 agy 登出目前帳號（/logout），再登入要新增的 Google 帳號；完成後本頁會自動新增。</value>
+  </data>
+  <data name="AgyAccounts_Added" xml:space="preserve">
+    <value>已新增帳號。</value>
+  </data>
+  <data name="AgyAccounts_AddTimeout" xml:space="preserve">
+    <value>未偵測到新的 agy 登入，已停止等待。</value>
+  </data>
 </root>

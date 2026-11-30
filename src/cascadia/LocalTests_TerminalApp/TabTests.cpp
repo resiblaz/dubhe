@@ -293,7 +293,7 @@ namespace TerminalAppLocalTests
             {
                 return { { { L"A", L"Alice" }, { L"B", L"Bob" } }, Selections == 0 ? L"A" : L"B" };
             }
-            void AddAccount() override { throw std::logic_error("unexpected add"); }
+            uint64_t AddAccount() override { throw std::logic_error("unexpected add"); }
             void RemoveAccount(std::wstring_view) override { throw std::logic_error("unexpected removal"); }
             std::unique_ptr<SwitchTransaction> BeginSwitch() override { return std::make_unique<Transaction>(Selections); }
             std::atomic<unsigned> Selections{};

@@ -139,6 +139,7 @@
     <ClInclude Include="WorkspaceRemoteBridge.h" />
     <ClInclude Include="WorkspaceAgentResume.h" />
     <ClInclude Include="AgyAccountsPane.h" />
+    <ClInclude Include="AgyAccountStore.h" />
     <ClInclude Include="AgyAccountSwitch.h" />
     <ClInclude Include="WorkspaceAutomation.h" />
     <ClInclude Include="WorkspaceAutomationController.h" />
@@ -356,6 +357,7 @@
       <DependentUpon>AboutDialog.xaml</DependentUpon>
     </ClCompile>
     <ClCompile Include="AgyAccountsPane.cpp" />
+    <ClCompile Include="AgyAccountStore.cpp" />
     <ClCompile Include="App.cpp">
       <DependentUpon>App.xaml</DependentUpon>
     </ClCompile>

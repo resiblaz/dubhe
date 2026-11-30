@@ -1708,4 +1708,13 @@
   <data name="AgyAccounts_Empty" xml:space="preserve">
     <value>还没有已保存的账号。</value>
   </data>
+  <data name="AgyAccounts_AddWaiting" xml:space="preserve">
+    <value>已在终端打开 agy。先在 agy 里退出当前账号（/logout），再登录要添加的 Google 账号；完成后本页会自动添加。</value>
+  </data>
+  <data name="AgyAccounts_Added" xml:space="preserve">
+    <value>已添加新账号。</value>
+  </data>
+  <data name="AgyAccounts_AddTimeout" xml:space="preserve">
+    <value>没有检测到新的 agy 登录，已停止等待。</value>
+  </data>
 </root>

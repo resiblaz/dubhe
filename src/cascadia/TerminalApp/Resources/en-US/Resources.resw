@@ -1819,4 +1819,13 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="AgyAccounts_Empty" xml:space="preserve">
     <value>No saved accounts.</value>
   </data>
+  <data name="AgyAccounts_AddWaiting" xml:space="preserve">
+    <value>agy is open in a terminal. Run /logout in agy first, then sign in with the Google account to add. This page adds it automatically when the sign-in completes.</value>
+  </data>
+  <data name="AgyAccounts_Added" xml:space="preserve">
+    <value>Added the new account.</value>
+  </data>
+  <data name="AgyAccounts_AddTimeout" xml:space="preserve">
+    <value>No new agy sign-in was detected. Stopped waiting.</value>
+  </data>
 </root>

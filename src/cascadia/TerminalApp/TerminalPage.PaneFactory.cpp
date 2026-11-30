@@ -15,6 +15,7 @@
 #include "../../types/inc/utils.hpp"
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
 #include "App.h"
+#include "AgyAccountStore.h"
 #include "AgyAccountsPane.h"
 #include "DebugTapConnection.h"
 #include "MarkdownPaneContent.h"
@@ -310,7 +311,8 @@ namespace winrt::TerminalApp::implementation
                 args.Commandline(fmt::format(LR"("{}" /d /v:off /s /c ""{}"")", shell, executable));
                 args.Elevate(false);
                 return SUCCEEDED(page->_OpenNewTab(args));
-            });
+            },
+            ::TerminalApp::AgyAccounts::SharedAccountProvider());
             content.UpdateSettings(_settings, _currentWindowSettings());
             content.GetRoot().KeyDown({ get_weak(), &TerminalPage::_KeyDownHandler });
         }

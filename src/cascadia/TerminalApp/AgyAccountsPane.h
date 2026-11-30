@@ -3,6 +3,7 @@
 
 #include "AgyAccountSwitch.h"
 #include "winrt/TerminalApp.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -20,6 +21,9 @@ namespace TerminalApp::AgyAccounts
     {
         std::vector<Account> Accounts;
         std::optional<std::wstring> Current;
+        // Changes whenever the saved copies change. The page watches it while an
+        // add-account sign-in is in progress.
+        uint64_t Revision = 0;
     };
 
     // Public account metadata and user-initiated operations only. Implementations own
@@ -29,7 +33,9 @@ namespace TerminalApp::AgyAccounts
     public:
         virtual ~AccountProvider() = default;
         virtual AccountList List() = 0;
-        virtual void AddAccount() = 0;
+        // Saves what agy is currently signed in with and returns the revision to
+        // compare against later polls. The caller then opens agy for the sign-in.
+        virtual uint64_t AddAccount() = 0;
         virtual void RemoveAccount(std::wstring_view id) = 0;
         virtual std::unique_ptr<SwitchTransaction> BeginSwitch() = 0;
     };
