@@ -2,6 +2,7 @@
 
 #include "pch.h"
 #include "AgyAccountStore.h"
+#include "AgyQuota.h"
 
 #include <dpapi.h>
 #include <shlobj.h>
@@ -102,11 +103,7 @@ namespace TerminalApp::AgyAccounts
 
         std::optional<std::wstring> GetString(const JsonObject& object, const wchar_t* key)
         {
-            if (!object.HasKey(key))
-            {
-                return std::nullopt;
-            }
-            const auto value = object.Lookup(key);
+            const auto value = object.TryLookup(key);
             if (!value || value.ValueType() != JsonValueType::String)
             {
                 return std::nullopt;
@@ -117,11 +114,7 @@ namespace TerminalApp::AgyAccounts
 
         std::optional<double> GetNumber(const JsonObject& object, const wchar_t* key)
         {
-            if (!object.HasKey(key))
-            {
-                return std::nullopt;
-            }
-            const auto value = object.Lookup(key);
+            const auto value = object.TryLookup(key);
             if (!value || value.ValueType() != JsonValueType::Number)
             {
                 return std::nullopt;
@@ -131,16 +124,105 @@ namespace TerminalApp::AgyAccounts
 
         std::optional<bool> GetBoolean(const JsonObject& object, const wchar_t* key)
         {
-            if (!object.HasKey(key))
-            {
-                return std::nullopt;
-            }
-            const auto value = object.Lookup(key);
+            const auto value = object.TryLookup(key);
             if (!value || value.ValueType() != JsonValueType::Boolean)
             {
                 return std::nullopt;
             }
             return value.GetBoolean();
+        }
+
+        JsonObject GetObject(const JsonObject& object, const wchar_t* key)
+        {
+            const auto value = object.TryLookup(key);
+            return value && value.ValueType() == JsonValueType::Object ? value.GetObject() : JsonObject{ nullptr };
+        }
+
+        JsonArray GetArray(const JsonObject& object, const wchar_t* key)
+        {
+            const auto value = object.TryLookup(key);
+            return value && value.ValueType() == JsonValueType::Array ? value.GetArray() : JsonArray{ nullptr };
+        }
+
+        struct CorruptStoreError final : std::runtime_error
+        {
+            using std::runtime_error::runtime_error;
+        };
+
+        bool ProcessShutdownInProgress() noexcept
+        {
+            using Fn = BOOLEAN(NTAPI*)();
+            if (const auto ntdll = GetModuleHandleW(L"ntdll.dll"))
+            {
+                if (const auto fn = reinterpret_cast<Fn>(GetProcAddress(ntdll, "RtlDllShutdownInProgress")))
+                {
+                    return fn() != FALSE;
+                }
+            }
+            return false;
+        }
+
+        std::optional<JsonObject> DecodeCredentialObject(std::wstring_view raw)
+        {
+            auto text = Trim(raw);
+            if (text.empty())
+            {
+                return std::nullopt;
+            }
+            if (text.starts_with(GoKeyringPrefix))
+            {
+                const auto bytes = DecodeBase64(std::wstring_view{ text }.substr(GoKeyringPrefix.size()));
+                if (!bytes)
+                {
+                    return std::nullopt;
+                }
+                try
+                {
+                    text = winrt::to_hstring(*bytes);
+                }
+                catch (...)
+                {
+                    return std::nullopt;
+                }
+            }
+            try
+            {
+                JsonObject object{ nullptr };
+                if (!JsonObject::TryParse(winrt::hstring{ text }, object) || !object)
+                {
+                    return std::nullopt;
+                }
+                return object;
+            }
+            catch (...)
+            {
+                return std::nullopt;
+            }
+        }
+
+        // agy 1.5 `/logout` may leave metadata-only JSON (e.g. writer_id / auth_method / empty token)
+        // in the credential store. Treat it as signed out rather than stashing or restoring it.
+        bool IsLoggedOutMetadata(const JsonObject& object)
+        {
+            const auto tokenValue = object.TryLookup(L"token");
+            if (!tokenValue || tokenValue.ValueType() == JsonValueType::Null)
+            {
+                return true;
+            }
+            if (tokenValue.ValueType() != JsonValueType::Object)
+            {
+                return false;
+            }
+            const auto token = tokenValue.GetObject();
+            if (const auto refresh = GetString(token, L"refresh_token"); refresh && !refresh->empty())
+            {
+                return false;
+            }
+            if (const auto access = GetString(token, L"access_token"); access && !access->empty())
+            {
+                return false;
+            }
+            return token.Size() == 0;
         }
 
         std::wstring Stringify(const JsonObject& object)
@@ -190,9 +272,9 @@ namespace TerminalApp::AgyAccounts
             {
                 winrt::throw_last_error();
             }
+            const auto freeOutput = wil::scope_exit([&]() noexcept { LocalFree(output.pbData); });
             std::string result{ StoreMagic };
             result.append(reinterpret_cast<const char*>(output.pbData), output.cbData);
-            LocalFree(output.pbData);
             return result;
         }
 
@@ -200,7 +282,7 @@ namespace TerminalApp::AgyAccounts
         {
             if (stored.size() <= StoreMagic.size() || stored.substr(0, StoreMagic.size()) != StoreMagic)
             {
-                throw std::runtime_error("Antigravity account store has an unknown format");
+                throw CorruptStoreError("Antigravity account store has an unknown format");
             }
             DATA_BLOB input{};
             input.cbData = static_cast<DWORD>(stored.size() - StoreMagic.size());
@@ -208,11 +290,10 @@ namespace TerminalApp::AgyAccounts
             DATA_BLOB output{};
             if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
             {
-                winrt::throw_last_error();
+                throw CorruptStoreError("Antigravity account store could not be decrypted");
             }
-            std::string result{ reinterpret_cast<const char*>(output.pbData), output.cbData };
-            LocalFree(output.pbData);
-            return result;
+            const auto freeOutput = wil::scope_exit([&]() noexcept { LocalFree(output.pbData); });
+            return std::string{ reinterpret_cast<const char*>(output.pbData), output.cbData };
         }
 
         std::string ReadFileBytes(const std::filesystem::path& path)
@@ -233,16 +314,57 @@ namespace TerminalApp::AgyAccounts
             }
             if (size.QuadPart > 16 * 1024 * 1024)
             {
-                throw std::runtime_error("Antigravity account store is unexpectedly large");
+                throw CorruptStoreError("Antigravity account store is unexpectedly large");
             }
             std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
             DWORD read = 0;
             THROW_IF_WIN32_BOOL_FALSE(ReadFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr));
-            bytes.resize(read);
+            THROW_HR_IF(HRESULT_FROM_WIN32(ERROR_HANDLE_EOF), read != bytes.size());
             return bytes;
         }
 
-        void WriteFileAtomic(const std::filesystem::path& path, std::string_view bytes)
+        std::optional<std::string> TryReadSharedFileBytes(const std::filesystem::path& path) noexcept
+        {
+            try
+            {
+                wil::unique_hfile file{ CreateFileW(path.c_str(),
+                                                    GENERIC_READ,
+                                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                                    nullptr,
+                                                    OPEN_EXISTING,
+                                                    FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+                                                    nullptr) };
+                if (!file)
+                {
+                    return std::nullopt;
+                }
+                LARGE_INTEGER size{};
+                if (!GetFileSizeEx(file.get(), &size) || size.QuadPart <= 0 || size.QuadPart > 16 * 1024 * 1024)
+                {
+                    return std::nullopt;
+                }
+                std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
+                DWORD read = 0;
+                if (!ReadFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size())
+                {
+                    return std::nullopt;
+                }
+                return bytes;
+            }
+            catch (...)
+            {
+                return std::nullopt;
+            }
+        }
+
+        std::wstring NewId()
+        {
+            GUID id{};
+            THROW_IF_FAILED(CoCreateGuid(&id));
+            return std::wstring{ winrt::to_hstring(winrt::guid{ id }) };
+        }
+
+        void WriteFileAtomic(const std::filesystem::path& path, std::string_view bytes, bool replaceExisting = false)
         {
             if (const auto parent = path.parent_path(); !parent.empty())
             {
@@ -253,13 +375,14 @@ namespace TerminalApp::AgyAccounts
                     throw std::runtime_error("Could not create the Antigravity account directory");
                 }
             }
-            const auto temporary = path.wstring() + L".tmp-" + std::to_wstring(GetCurrentProcessId());
+            const auto temporary = path.wstring() + L".tmp-" + NewId();
+            const auto cleanup = wil::scope_exit([&]() noexcept { DeleteFileW(temporary.c_str()); });
             {
                 wil::unique_hfile file{ CreateFileW(temporary.c_str(),
                                                     GENERIC_WRITE,
                                                     0,
                                                     nullptr,
-                                                    CREATE_ALWAYS,
+                                                    CREATE_NEW,
                                                     FILE_ATTRIBUTE_NORMAL,
                                                     nullptr) };
                 THROW_LAST_ERROR_IF(!file);
@@ -271,11 +394,14 @@ namespace TerminalApp::AgyAccounts
                 }
                 THROW_IF_WIN32_BOOL_FALSE(FlushFileBuffers(file.get()));
             }
-            if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            if (replaceExisting)
             {
-                const auto error = GetLastError();
-                DeleteFileW(temporary.c_str());
-                THROW_WIN32(error);
+                // Preserve the native token file's ACL. Never create it for a CLI-only installation.
+                THROW_IF_WIN32_BOOL_FALSE(ReplaceFileW(path.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr));
+            }
+            else
+            {
+                THROW_IF_WIN32_BOOL_FALSE(MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH));
             }
         }
 
@@ -333,6 +459,15 @@ namespace TerminalApp::AgyAccounts
                 if (!CredWriteW(&credential, 0))
                 {
                     winrt::throw_last_error();
+                }
+            }
+
+            void Clear() override
+            {
+                if (!CredDeleteW(_target.c_str(), CRED_TYPE_GENERIC, 0))
+                {
+                    const auto error = GetLastError();
+                    THROW_WIN32_IF(error, error != ERROR_NOT_FOUND);
                 }
             }
 
@@ -405,40 +540,20 @@ namespace TerminalApp::AgyAccounts
 
     std::optional<Credential> ParseCredential(std::wstring_view raw)
     {
-        auto text = Trim(raw);
-        if (text.empty())
+        const auto decoded = DecodeCredentialObject(raw);
+        if (!decoded)
         {
             return std::nullopt;
         }
-        if (text.starts_with(GoKeyringPrefix))
-        {
-            const auto bytes = DecodeBase64(std::wstring_view{ text }.substr(GoKeyringPrefix.size()));
-            if (!bytes)
-            {
-                return std::nullopt;
-            }
-            try
-            {
-                text = winrt::to_hstring(*bytes);
-            }
-            catch (...)
-            {
-                return std::nullopt;
-            }
-        }
         try
         {
-            JsonObject object{ nullptr };
-            if (!JsonObject::TryParse(winrt::hstring{ text }, object) || !object)
+            const auto& object = *decoded;
+            const auto tokenObject = GetObject(object, L"token");
+            if (!tokenObject)
             {
                 return std::nullopt;
             }
-            const auto tokenValue = object.Lookup(L"token");
-            if (!tokenValue || tokenValue.ValueType() != JsonValueType::Object)
-            {
-                return std::nullopt;
-            }
-            auto refresh = GetString(tokenValue.GetObject(), L"refresh_token");
+            auto refresh = GetString(tokenObject, L"refresh_token");
             if (!refresh || refresh->empty())
             {
                 return std::nullopt;
@@ -452,13 +567,9 @@ namespace TerminalApp::AgyAccounts
             {
                 result.Claims = ParseIdToken(*idToken);
             }
-            if (result.Claims && !result.Claims->Email.empty())
+            if (auto email = GetString(object, L"id_token_email"))
             {
-                result.Email = result.Claims->Email;
-            }
-            else if (auto email = GetString(object, L"id_token_email"))
-            {
-                result.Email = Trim(*email);
+                result.TokenEmail = Trim(*email);
             }
             return result;
         }
@@ -491,7 +602,7 @@ namespace TerminalApp::AgyAccounts
         // is what agy needs to restore the session.
         if (object.HasKey(L"id_token"))
         {
-            if (!object.HasKey(L"id_token_email") && credential->Claims && !credential->Claims->Email.empty())
+            if (credential->TokenEmail.empty() && credential->Claims && !credential->Claims->Email.empty())
             {
                 object.Insert(L"id_token_email", JsonValue::CreateStringValue(winrt::hstring{ credential->Claims->Email }));
             }
@@ -517,12 +628,39 @@ namespace TerminalApp::AgyAccounts
             return std::nullopt;
         }
 
-        const auto make = [&credential](std::wstring_view id, std::wstring_view storedEmail) {
+        const auto liveEmail = !credential.TokenEmail.empty() ?
+                                   credential.TokenEmail :
+                                   (credential.Claims ? Trim(credential.Claims->Email) : std::wstring{});
+
+        // Match CC Switch identify(): if the credential carries an `id_token` `sub` that already
+        // exists in saved or dismissed accounts, exact `sub` takes priority over email/token fallback.
+        const bool hasSubject = credential.Claims && !credential.Claims->Subject.empty();
+        if (hasSubject)
+        {
+            const auto& sub = credential.Claims->Subject;
+            const bool knownSub = data.Accounts.contains(sub) ||
+                                  std::ranges::any_of(data.Dismissed, [&](const std::wstring& value) { return SameText(value, sub); });
+            if (knownSub)
+            {
+                auto claims = *credential.Claims;
+                if (claims.Email.empty())
+                {
+                    claims.Email = liveEmail;
+                }
+                return claims;
+            }
+        }
+
+        const auto make = [&credential, &liveEmail](std::wstring_view id, std::wstring_view storedEmail) {
             IdentityClaims claims;
             claims.Subject = std::wstring{ id };
-            claims.Email = !credential.Email.empty() ? credential.Email : std::wstring{ storedEmail };
+            claims.Email = !liveEmail.empty() ? liveEmail : std::wstring{ storedEmail };
             if (credential.Claims)
             {
+                if (!credential.Claims->Email.empty())
+                {
+                    claims.Email = credential.Claims->Email;
+                }
                 claims.Name = credential.Claims->Name;
                 claims.Picture = credential.Claims->Picture;
             }
@@ -536,37 +674,43 @@ namespace TerminalApp::AgyAccounts
                 return make(id, account.Email);
             }
         }
-        if (!credential.Email.empty())
+        // Match by email: for agy 1.5 email-only logins (no `sub`), match any saved or dismissed account;
+        // when the credential has a real `sub`, only match legacy `email:`-keyed records so `email:`
+        // entries do not duplicate while distinct Google `sub`s sharing an email remain separate.
+        const auto emailMatchesId = [hasSubject](const std::wstring& id) {
+            return !hasSubject || id.starts_with(L"email:");
+        };
+        if (!liveEmail.empty())
         {
             for (const auto& [id, account] : data.Accounts)
             {
-                if (SameText(account.Email, credential.Email))
+                if (emailMatchesId(id) && SameText(account.Email, liveEmail))
                 {
                     return make(id, account.Email);
                 }
             }
             for (const auto& [id, email] : data.DismissedEmails)
             {
-                if (SameText(email, credential.Email))
+                if (emailMatchesId(id) && SameText(email, liveEmail))
                 {
                     return make(id, email);
                 }
             }
         }
-        if (credential.Claims && !credential.Claims->Subject.empty())
+        if (hasSubject)
         {
             auto claims = *credential.Claims;
             if (claims.Email.empty())
             {
-                claims.Email = credential.Email;
+                claims.Email = liveEmail;
             }
             return claims;
         }
-        if (!credential.Email.empty())
+        if (!liveEmail.empty())
         {
             IdentityClaims claims;
-            claims.Subject = EmailAccountId(credential.Email);
-            claims.Email = credential.Email;
+            claims.Subject = EmailAccountId(liveEmail);
+            claims.Email = liveEmail;
             return claims;
         }
         return std::nullopt;
@@ -627,130 +771,332 @@ namespace TerminalApp::AgyAccounts
         return { true, id };
     }
 
-    AccountManager::AccountManager(std::filesystem::path storePath, std::shared_ptr<LoginStore> login) :
-        _storePath{ std::move(storePath) },
-        _login{ std::move(login) }
+    AccountManager::AccountManager(std::filesystem::path storePath, std::shared_ptr<LoginStore> login,
+                                   AgyPaths paths, std::function<QuotaSnapshot()> queryQuota) :
+        _storePath{ std::filesystem::absolute(std::move(storePath)) },
+        _login{ std::move(login) },
+        _paths{ std::move(paths) },
+        _queryQuota{ std::move(queryQuota) }
     {
-        _Load();
+    }
+
+    class AccountManager::LockedStore
+    {
+    public:
+        explicit LockedStore(AccountManager& manager) :
+            _thread{ manager._mutex }
+        {
+            std::filesystem::create_directories(manager._storePath.parent_path());
+            const auto path = manager._storePath.wstring() + L".lock";
+            _file.reset(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+            THROW_LAST_ERROR_IF(!_file);
+            OVERLAPPED offset{};
+            THROW_IF_WIN32_BOOL_FALSE(LockFileEx(_file.get(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &offset));
+            // Every operation starts from the last committed snapshot. This also discards failed in-memory edits.
+            manager._Load();
+            if (manager._store.Pending)
+            {
+                const auto& pending = *manager._store.Pending;
+                bool abandoned = pending.ExpiresAt <= NowMilliseconds();
+                if (!abandoned && pending.OwnerPid != GetCurrentProcessId())
+                {
+                    wil::unique_handle owner{ OpenProcess(SYNCHRONIZE, FALSE, pending.OwnerPid) };
+                    abandoned = owner ? WaitForSingleObject(owner.get(), 0) == WAIT_OBJECT_0 : GetLastError() == ERROR_INVALID_PARAMETER;
+                }
+                if (abandoned)
+                {
+                    manager._CancelPending();
+                }
+            }
+        }
+
+    private:
+        std::unique_lock<std::mutex> _thread;
+        wil::unique_hfile _file; // Closing releases the byte-range lock, including on process exit.
+    };
+
+    static std::optional<QuotaSnapshot> ReadQuota(const JsonObject& entry)
+    {
+        const auto saved = GetObject(entry, L"last_quota");
+        if (!saved)
+        {
+            return std::nullopt;
+        }
+        QuotaSnapshot quota;
+        if (const auto queriedAt = GetNumber(saved, L"queried_at"))
+        {
+            quota.QueriedAt = static_cast<int64_t>(*queriedAt);
+        }
+        if (const auto tiers = GetArray(saved, L"tiers"))
+        {
+            for (const auto& value : tiers)
+            {
+                if (value.ValueType() != JsonValueType::Object)
+                {
+                    continue;
+                }
+                const auto tier = value.GetObject();
+                const auto id = GetString(tier, L"id");
+                const auto remaining = GetNumber(tier, L"remaining");
+                if (id && remaining && std::ranges::find(QuotaTierIds, *id) != QuotaTierIds.end())
+                {
+                    quota.Tiers.push_back({ *id, std::clamp(*remaining, 0.0, 1.0),
+                                            GetString(tier, L"reset").value_or(std::wstring{}) });
+                }
+            }
+        }
+        return quota.Tiers.empty() ? std::nullopt : std::optional{ std::move(quota) };
+    }
+
+    static StoreData DecodeStore(const std::filesystem::path& path, int& version)
+    {
+        // Let OS/filesystem read failures propagate without quarantining the store.
+        const auto bytes = ReadFileBytes(path);
+        const auto plain = Unprotect(bytes);
+        JsonObject root{ nullptr };
+        if (!JsonObject::TryParse(winrt::to_hstring(plain), root) || !root)
+        {
+            throw CorruptStoreError("Antigravity account store is not valid JSON");
+        }
+        version = static_cast<int>(GetNumber(root, L"version").value_or(1.0));
+        if (version != 1 && version != 2)
+        {
+            throw CorruptStoreError("Unsupported Antigravity account store version");
+        }
+        StoreData store;
+        if (const auto accounts = GetArray(root, L"accounts"))
+        {
+            for (uint32_t i = 0; i < accounts.Size(); ++i)
+            {
+                const auto value = accounts.GetAt(i);
+                if (value.ValueType() != JsonValueType::Object)
+                {
+                    continue;
+                }
+                const auto object = value.GetObject();
+                const auto id = GetString(object, L"sub");
+                if (!id || id->empty())
+                {
+                    continue;
+                }
+                std::optional<std::wstring> credentialJson;
+                if (const auto credentialObject = GetObject(object, L"credential"))
+                {
+                    credentialJson = Stringify(credentialObject);
+                }
+                if (!credentialJson || !ParseCredential(*credentialJson))
+                {
+                    continue;
+                }
+                AccountRecord record;
+                record.Id = *id;
+                if (auto email = GetString(object, L"email"))
+                {
+                    record.Email = std::move(*email);
+                }
+                if (auto name = GetString(object, L"name"))
+                {
+                    record.Name = std::move(*name);
+                }
+                if (auto picture = GetString(object, L"picture"))
+                {
+                    record.Picture = std::move(*picture);
+                }
+                record.CredentialJson = std::move(*credentialJson);
+                if (auto authenticatedAt = GetNumber(object, L"authenticated_at"))
+                {
+                    record.AuthenticatedAt = static_cast<int64_t>(*authenticatedAt);
+                }
+                if (auto requiresReauth = GetBoolean(object, L"requires_reauth"))
+                {
+                    record.RequiresReauth = *requiresReauth;
+                }
+                record.LastQuota = ReadQuota(object);
+                store.Accounts.emplace(record.Id, std::move(record));
+            }
+        }
+        if (const auto dismissed = GetArray(root, L"dismissed"))
+        {
+            for (uint32_t i = 0; i < dismissed.Size(); ++i)
+            {
+                const auto value = dismissed.GetAt(i);
+                if (value.ValueType() != JsonValueType::String)
+                {
+                    continue;
+                }
+                const auto id = value.GetString();
+                store.Dismissed.emplace_back(id.c_str(), id.size());
+            }
+        }
+        if (const auto entries = GetArray(root, L"dismissed_emails"))
+        {
+            for (uint32_t i = 0; i < entries.Size(); ++i)
+            {
+                const auto value = entries.GetAt(i);
+                if (value.ValueType() != JsonValueType::Object)
+                {
+                    continue;
+                }
+                const auto object = value.GetObject();
+                auto id = GetString(object, L"id");
+                auto email = GetString(object, L"email");
+                if (id && email && !id->empty())
+                {
+                    store.DismissedEmails[*id] = *email;
+                }
+            }
+        }
+
+        store.IncompleteTarget = GetString(root, L"incomplete_target").value_or(std::wstring{});
+        store.LoginGeneration = static_cast<uint64_t>(std::max(0.0, GetNumber(root, L"login_generation").value_or(0.0)));
+        if (const auto pending = GetObject(root, L"pending_login"))
+        {
+            const auto id = GetString(pending, L"id");
+            const auto expiresAt = GetNumber(pending, L"expires_at");
+            if (id && !id->empty() && expiresAt)
+            {
+                store.Pending = PendingLogin{ *id,
+                                              GetString(pending, L"expected").value_or(std::wstring{}),
+                                              GetString(pending, L"restore").value_or(std::wstring{}),
+                                              static_cast<uint32_t>(std::max(0.0, GetNumber(pending, L"owner").value_or(0.0))),
+                                              static_cast<int64_t>(*expiresAt) };
+            }
+        }
+        return store;
+    }
+
+    void AccountManager::_SetAsideCorruptStore() noexcept
+    {
+        try
+        {
+            const auto base = _storePath.wstring() + L".corrupt-" + std::to_wstring(NowSeconds());
+            auto target = base;
+            if (std::filesystem::exists(target))
+            {
+                target = base + L"-" + NewId();
+            }
+            MoveFileExW(_storePath.c_str(), target.c_str(), 0);
+        }
+        catch (...)
+        {
+        }
     }
 
     void AccountManager::_Load()
     {
-        _store = {};
-        _revision = 0;
-        std::error_code ec;
-        if (!std::filesystem::exists(_storePath, ec) || ec)
+        int version = 1;
+        if (std::filesystem::exists(_storePath))
+        {
+            try
+            {
+                _store = DecodeStore(_storePath, version);
+            }
+            catch (const CorruptStoreError&)
+            {
+                // Keep the unreadable file aside without overwriting it (matching CC Switch).
+                _SetAsideCorruptStore();
+                _store = {};
+                version = 1;
+            }
+        }
+        else
+        {
+            _store = {};
+        }
+        if (_checkedBackups || version >= 2)
         {
             return;
         }
-        try
+        // Older builds quarantined valid v1 files when their optional dismissal lists were absent.
+        // Merge only missing records, newest first. A newer deletion always wins.
+        const auto prefix = _storePath.filename().wstring() + L".bad-";
+        std::vector<std::pair<uint64_t, std::filesystem::path>> backups;
+        for (const auto& file : std::filesystem::directory_iterator{ _storePath.parent_path() })
         {
-            const auto plain = Unprotect(ReadFileBytes(_storePath));
-            const auto text = winrt::to_hstring(plain);
-            JsonObject root{ nullptr };
-            if (!JsonObject::TryParse(text, root) || !root)
+            const auto name = file.path().filename().wstring();
+            if (name.starts_with(prefix) && name.size() > prefix.size() &&
+                name.find_first_not_of(L"0123456789", prefix.size()) == std::wstring::npos && file.is_regular_file())
             {
-                throw std::runtime_error("Antigravity account store is not JSON");
-            }
-            if (const auto accountsValue = root.Lookup(L"accounts"); accountsValue && accountsValue.ValueType() == JsonValueType::Array)
-            {
-                const auto accounts = accountsValue.GetArray();
-                for (uint32_t i = 0; i < accounts.Size(); ++i)
+                uint64_t timestamp = 0;
+                try
                 {
-                    const auto value = accounts.GetAt(i);
-                    if (value.ValueType() != JsonValueType::Object)
-                    {
-                        continue;
-                    }
-                    const auto object = value.GetObject();
-                    const auto id = GetString(object, L"sub");
-                    if (!id || id->empty())
-                    {
-                        continue;
-                    }
-                    std::optional<std::wstring> credentialJson;
-                    if (const auto credentialValue = object.Lookup(L"credential");
-                        credentialValue && credentialValue.ValueType() == JsonValueType::Object)
-                    {
-                        credentialJson = Stringify(credentialValue.GetObject());
-                    }
-                    if (!credentialJson || !ParseCredential(*credentialJson))
-                    {
-                        continue;
-                    }
-                    AccountRecord record;
-                    record.Id = *id;
-                    if (auto email = GetString(object, L"email"))
-                    {
-                        record.Email = std::move(*email);
-                    }
-                    if (auto name = GetString(object, L"name"))
-                    {
-                        record.Name = std::move(*name);
-                    }
-                    if (auto picture = GetString(object, L"picture"))
-                    {
-                        record.Picture = std::move(*picture);
-                    }
-                    record.CredentialJson = std::move(*credentialJson);
-                    if (auto authenticatedAt = GetNumber(object, L"authenticated_at"))
-                    {
-                        record.AuthenticatedAt = static_cast<int64_t>(*authenticatedAt);
-                    }
-                    if (auto requiresReauth = GetBoolean(object, L"requires_reauth"))
-                    {
-                        record.RequiresReauth = *requiresReauth;
-                    }
-                    _store.Accounts.emplace(record.Id, std::move(record));
+                    timestamp = std::stoull(name.substr(prefix.size()));
                 }
-            }
-            if (const auto dismissedValue = root.Lookup(L"dismissed");
-                dismissedValue && dismissedValue.ValueType() == JsonValueType::Array)
-            {
-                const auto dismissed = dismissedValue.GetArray();
-                for (uint32_t i = 0; i < dismissed.Size(); ++i)
+                catch (...)
                 {
-                    const auto value = dismissed.GetAt(i);
-                    if (value.ValueType() != JsonValueType::String)
-                    {
-                        continue;
-                    }
-                    const auto id = value.GetString();
-                    _store.Dismissed.emplace_back(id.c_str(), id.size());
+                    continue;
                 }
-            }
-            if (const auto emailsValue = root.Lookup(L"dismissed_emails");
-                emailsValue && emailsValue.ValueType() == JsonValueType::Array)
-            {
-                const auto entries = emailsValue.GetArray();
-                for (uint32_t i = 0; i < entries.Size(); ++i)
-                {
-                    const auto value = entries.GetAt(i);
-                    if (value.ValueType() != JsonValueType::Object)
-                    {
-                        continue;
-                    }
-                    const auto object = value.GetObject();
-                    auto id = GetString(object, L"id");
-                    auto email = GetString(object, L"email");
-                    if (id && email && !id->empty())
-                    {
-                        _store.DismissedEmails[*id] = *email;
-                    }
-                }
+                backups.emplace_back(timestamp, file.path());
             }
         }
-        catch (...)
+        std::ranges::sort(backups, [](const auto& left, const auto& right) {
+            return left.first != right.first ? left.first > right.first : left.second > right.second;
+        });
+        bool recovered = false;
+        for (const auto& [timestamp, path] : backups)
         {
-            _store = {};
-            _SetAsideStore();
+            StoreData saved;
+            int backupVersion = 1;
+            try
+            {
+                saved = DecodeStore(path, backupVersion);
+            }
+            catch (...)
+            {
+                continue; // Leave genuinely unreadable backups in place.
+            }
+            const auto missing = [&](const std::wstring& id) {
+                return !_store.Accounts.contains(id) &&
+                       std::ranges::none_of(_store.Dismissed, [&](const std::wstring& value) { return SameText(value, id); });
+            };
+            for (const auto& id : saved.Dismissed)
+            {
+                if (missing(id))
+                {
+                    _store.Dismissed.emplace_back(id);
+                    if (const auto it = saved.DismissedEmails.find(id); it != saved.DismissedEmails.end())
+                    {
+                        _store.DismissedEmails.emplace(*it);
+                    }
+                }
+            }
+            for (auto& [id, record] : saved.Accounts)
+            {
+                if (missing(id))
+                {
+                    _store.Accounts.emplace(id, std::move(record));
+                }
+            }
+            recovered = true;
         }
+        if (recovered)
+        {
+            _Save();
+        }
+        _checkedBackups = true;
     }
 
     void AccountManager::_Save()
     {
         JsonObject root;
-        root.Insert(L"version", JsonValue::CreateNumberValue(1));
+        root.Insert(L"version", JsonValue::CreateNumberValue(2));
+        root.Insert(L"login_generation", JsonValue::CreateNumberValue(static_cast<double>(_store.LoginGeneration)));
+        if (!_store.IncompleteTarget.empty())
+        {
+            root.Insert(L"incomplete_target", JsonValue::CreateStringValue(_store.IncompleteTarget));
+        }
+        if (_store.Pending)
+        {
+            const auto& pending = *_store.Pending;
+            JsonObject item;
+            item.Insert(L"id", JsonValue::CreateStringValue(pending.Id));
+            item.Insert(L"expected", JsonValue::CreateStringValue(pending.ExpectedAccount));
+            item.Insert(L"restore", JsonValue::CreateStringValue(pending.RestoreRaw));
+            item.Insert(L"owner", JsonValue::CreateNumberValue(pending.OwnerPid));
+            item.Insert(L"expires_at", JsonValue::CreateNumberValue(static_cast<double>(pending.ExpiresAt)));
+            root.Insert(L"pending_login", item);
+        }
         JsonArray accounts;
         for (const auto& [id, account] : _store.Accounts)
         {
@@ -776,6 +1122,22 @@ namespace TerminalApp::AgyAccounts
             entry.Insert(L"credential", object);
             entry.Insert(L"authenticated_at", JsonValue::CreateNumberValue(static_cast<double>(account.AuthenticatedAt)));
             entry.Insert(L"requires_reauth", JsonValue::CreateBooleanValue(account.RequiresReauth));
+            if (account.LastQuota)
+            {
+                JsonObject quota;
+                quota.Insert(L"queried_at", JsonValue::CreateNumberValue(static_cast<double>(account.LastQuota->QueriedAt)));
+                JsonArray tiers;
+                for (const auto& tier : account.LastQuota->Tiers)
+                {
+                    JsonObject item;
+                    item.Insert(L"id", JsonValue::CreateStringValue(tier.Id));
+                    item.Insert(L"remaining", JsonValue::CreateNumberValue(tier.RemainingFraction));
+                    item.Insert(L"reset", JsonValue::CreateStringValue(tier.ResetTime));
+                    tiers.Append(item);
+                }
+                quota.Insert(L"tiers", tiers);
+                entry.Insert(L"last_quota", quota);
+            }
             accounts.Append(entry);
         }
         root.Insert(L"accounts", accounts);
@@ -806,7 +1168,6 @@ namespace TerminalApp::AgyAccounts
         const auto bytes = winrt::to_string(winrt::hstring{ json });
         const auto protectedBytes = Protect(bytes);
         WriteFileAtomic(_storePath, protectedBytes);
-        ++_revision;
     }
 
     void AccountManager::_Stash(std::wstring_view raw)
@@ -819,27 +1180,14 @@ namespace TerminalApp::AgyAccounts
         WriteFileAtomic(_storePath.parent_path() / L"agy-login-stash.json", Protect(bytes));
     }
 
-    void AccountManager::_SetAsideStore() noexcept
-    {
-        try
-        {
-            std::error_code ec;
-            if (!std::filesystem::exists(_storePath, ec) || ec)
-            {
-                return;
-            }
-            const auto backup = _storePath.wstring() + L".bad-" + std::to_wstring(NowSeconds());
-            MoveFileExW(_storePath.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING);
-        }
-        catch (...)
-        {
-        }
-    }
-
     AccountManager::LiveLogin AccountManager::_ReadLive()
     {
         const auto raw = _login->Read();
         if (!raw)
+        {
+            return {};
+        }
+        if (const auto decoded = DecodeCredentialObject(*raw); decoded && IsLoggedOutMetadata(*decoded))
         {
             return {};
         }
@@ -874,7 +1222,7 @@ namespace TerminalApp::AgyAccounts
     {
         AccountList result;
         result.Current = current;
-        result.Revision = _revision;
+        result.SwitchIncomplete = !_store.IncompleteTarget.empty();
 
         std::vector<const AccountRecord*> ordered;
         ordered.reserve(_store.Accounts.size());
@@ -906,6 +1254,7 @@ namespace TerminalApp::AgyAccounts
                 entry.Label = L"Google (" + account->Id.substr(0, std::min<size_t>(6, account->Id.size())) + L")";
             }
             entry.NeedsSignIn = account->RequiresReauth;
+            entry.LastQuota = account->LastQuota;
             result.Accounts.push_back(std::move(entry));
         }
         return result;
@@ -913,34 +1262,287 @@ namespace TerminalApp::AgyAccounts
 
     AccountList AccountManager::List()
     {
-        std::lock_guard lock{ _mutex };
-        std::optional<std::wstring> current;
+        LockedStore lock{ *this };
+        LiveLogin live;
         try
         {
-            current = _AbsorbLive(_ReadLive(), false);
+            live = _ReadLive();
         }
         catch (...)
         {
-            current.reset();
+            return _Snapshot(std::nullopt);
         }
-        return _Snapshot(current);
+        return _Snapshot(_AbsorbLive(live, false));
     }
 
-    uint64_t AccountManager::AddAccount()
+    AccountManager::~AccountManager()
     {
-        std::lock_guard lock{ _mutex };
+        // Never acquire locks or invoke WinRT/DPAPI/CredMan during DLL_PROCESS_DETACH loader lock.
+        if (!_ownedLogin.empty() && !ProcessShutdownInProgress())
+        {
+            try
+            {
+                CancelLogin(_ownedLogin);
+            }
+            CATCH_LOG()
+        }
+    }
+
+    void AccountManager::_CancelPending()
+    {
+        if (!_store.Pending)
+        {
+            return;
+        }
+        const auto& pending = *_store.Pending;
+        if (!pending.RestoreRaw.empty() && !_login->Read())
+        {
+            _login->Write(pending.RestoreRaw);
+        }
+        _store.Pending.reset();
+        _Save();
+        _ownedLogin.clear();
+    }
+
+    std::wstring AccountManager::StartLogin(std::wstring_view expectedAccount)
+    {
+        LockedStore lock{ *this };
+        if (!expectedAccount.empty() && !_store.Accounts.contains(std::wstring{ expectedAccount }))
+        {
+            throw std::runtime_error("Account to sign in again is no longer saved");
+        }
+        // A second flow takes over the original backup if the credential is still empty.
         const auto live = _ReadLive();
+        PendingLogin pending;
+        pending.Id = NewId();
+        pending.ExpectedAccount = expectedAccount;
+        pending.OwnerPid = GetCurrentProcessId();
+        pending.ExpiresAt = NowMilliseconds() + 10 * 60 * 1000;
+        pending.RestoreRaw = live.Kind == LiveKind::None && _store.Pending ? _store.Pending->RestoreRaw : live.Raw;
         if (live.Kind == LiveKind::Unrecognized)
         {
             _Stash(live.Raw);
         }
-        _AbsorbLive(live, false);
-        return _revision;
+        if (live.Kind == LiveKind::Known)
+        {
+            Absorb(_store, live.Value, true);
+        }
+        _store.Pending = pending;
+        ++_store.LoginGeneration;
+        _Save(); // The full original value is durable before agy is signed out.
+        _ownedLogin = pending.Id;
+        if (live.Kind != LiveKind::None)
+        {
+            try
+            {
+                _login->Clear();
+            }
+            catch (...)
+            {
+                _CancelPending();
+                throw;
+            }
+        }
+        return pending.Id;
+    }
+
+    LoginStatus AccountManager::PollLogin(std::wstring_view flow)
+    {
+        LockedStore lock{ *this };
+        if (!_store.Pending || _store.Pending->Id != flow)
+        {
+            return LoginStatus::Ended;
+        }
+        const auto pending = *_store.Pending;
+        LiveLogin live;
+        try
+        {
+            live = _ReadLive();
+        }
+        catch (...)
+        {
+            // Transient keychain read errors while polling should keep waiting (matching CC Switch).
+            return LoginStatus::Waiting;
+        }
+        if (live.Kind != LiveKind::Known)
+        {
+            return LoginStatus::Waiting;
+        }
+        // A running old agy session can write its renewed access token after the clear.
+        // An explicit reauthentication may legitimately return the same refresh token.
+        if (pending.ExpectedAccount.empty())
+        {
+            const auto previous = ParseCredential(pending.RestoreRaw);
+            if (previous && previous->RefreshToken == live.Value.RefreshToken)
+            {
+                return LoginStatus::Waiting;
+            }
+        }
+        const auto result = Absorb(_store, live.Value, true);
+        if (!result.Current)
+        {
+            return LoginStatus::Waiting;
+        }
+        const auto wrongAccount = !pending.ExpectedAccount.empty() && pending.ExpectedAccount != *result.Current;
+        const bool dirty = result.Changed || _store.IncompleteTarget != *result.Current;
+        _store.IncompleteTarget = *result.Current;
+        if (dirty)
+        {
+            // Persist the new account and IncompleteTarget while keeping Pending on disk so
+            // a desktop sync failure remains retryable (matching CC Switch).
+            _Save();
+        }
+        _FinishSwitch(live.Value.Json);
+        return wrongAccount ? LoginStatus::WrongAccount : LoginStatus::Added;
+    }
+
+    void AccountManager::CancelLogin(std::wstring_view flow)
+    {
+        LockedStore lock{ *this };
+        if (_store.Pending && _store.Pending->Id == flow)
+        {
+            _CancelPending();
+        }
+    }
+
+    void AccountManager::_FinishSwitch(const std::wstring& credential)
+    {
+        if (_store.IncompleteTarget.empty())
+        {
+            if (_store.Pending)
+            {
+                _store.Pending.reset();
+                _Save();
+                _ownedLogin.clear();
+            }
+            return;
+        }
+        if (!_paths.StandaloneToken.empty())
+        {
+            // Do not treat permission errors as missing; never create the file for a CLI-only install.
+            const auto attributes = GetFileAttributesW(_paths.StandaloneToken.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
+            {
+                const auto error = GetLastError();
+                THROW_WIN32_IF(error, error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND);
+            }
+            else
+            {
+                WriteFileAtomic(_paths.StandaloneToken, winrt::to_string(winrt::hstring{ credential }), true);
+            }
+        }
+        if (!_paths.DesktopScope.empty())
+        {
+            // DeleteFile refuses directories; a genuine I/O error leaves the switch retryable.
+            if (!DeleteFileW(_paths.DesktopScope.c_str()))
+            {
+                const auto error = GetLastError();
+                THROW_WIN32_IF(error, error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND);
+            }
+        }
+        _store.IncompleteTarget.clear();
+        _store.Pending.reset();
+        _Save();
+        _ownedLogin.clear();
+    }
+
+    bool AccountManager::_GatewayEnabled() const noexcept
+    {
+        try
+        {
+            if (_paths.GatewayConfig.empty())
+            {
+                return false;
+            }
+            const auto bytes = TryReadSharedFileBytes(_paths.GatewayConfig);
+            if (!bytes)
+            {
+                return false;
+            }
+            JsonObject config{ nullptr };
+            if (!JsonObject::TryParse(winrt::to_hstring(*bytes), config) || !config)
+            {
+                return false;
+            }
+            const auto gateway = GetObject(config, L"gateway");
+            return gateway && GetBoolean(gateway, L"enabled").value_or(false);
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    QuotaStatus AccountManager::RefreshQuota(std::wstring_view id)
+    {
+        // Serialize overlapping requests, without blocking switching while the CLI runs.
+        std::lock_guard queryLock{ _quotaMutex };
+        uint64_t generation{};
+        std::wstring fingerprint;
+        const std::wstring accountId{ id };
+        {
+            LockedStore lock{ *this };
+            const auto live = _ReadLive();
+            const auto current = _AbsorbLive(live, false);
+            if (_store.Pending || !current || *current != id || _GatewayEnabled())
+            {
+                return QuotaStatus::SnapshotOnly;
+            }
+            const auto& cached = _store.Accounts.at(accountId).LastQuota;
+            const auto age = cached ? NowMilliseconds() - cached->QueriedAt : -1;
+            if (age >= 0 && age < 20000)
+            {
+                return QuotaStatus::Updated;
+            }
+            if (_lastQuotaFailureId == id &&
+                _lastQuotaFailureGeneration == _store.LoginGeneration &&
+                _lastQuotaFailureToken == live.Value.RefreshToken &&
+                std::chrono::steady_clock::now() - _lastQuotaFailure < std::chrono::seconds{ 20 })
+            {
+                return QuotaStatus::Failed;
+            }
+            generation = _store.LoginGeneration;
+            fingerprint = live.Value.RefreshToken;
+        }
+        if (!_queryQuota)
+        {
+            return QuotaStatus::Failed;
+        }
+        QuotaSnapshot snapshot;
+        try
+        {
+            snapshot = _queryQuota();
+        }
+        catch (...)
+        {
+            _lastQuotaFailureId = accountId;
+            _lastQuotaFailureGeneration = generation;
+            _lastQuotaFailureToken = fingerprint;
+            _lastQuotaFailure = std::chrono::steady_clock::now();
+            return QuotaStatus::Failed;
+        }
+        LockedStore lock{ *this };
+        const auto live = _ReadLive();
+        const auto it = _store.Accounts.find(accountId);
+        if (it == _store.Accounts.end() || live.Kind != LiveKind::Known || live.Value.RefreshToken != fingerprint ||
+            _store.LoginGeneration != generation || _GatewayEnabled())
+        {
+            return QuotaStatus::SnapshotOnly;
+        }
+        if (!it->second.LastQuota || it->second.LastQuota->QueriedAt <= snapshot.QueriedAt)
+        {
+            it->second.LastQuota = std::move(snapshot);
+            _Save();
+        }
+        _lastQuotaFailureId.clear();
+        _lastQuotaFailureGeneration = 0;
+        _lastQuotaFailureToken.clear();
+        return QuotaStatus::Updated;
     }
 
     void AccountManager::RemoveAccount(std::wstring_view id)
     {
-        std::lock_guard lock{ _mutex };
+        LockedStore lock{ *this };
         const auto it = _store.Accounts.find(std::wstring{ id });
         if (it == _store.Accounts.end())
         {
@@ -963,9 +1565,9 @@ namespace TerminalApp::AgyAccounts
     class AccountManager::SwitchOperation final : public SwitchTransaction
     {
     public:
-        SwitchOperation(AccountManager& manager, std::unique_lock<std::mutex>&& lock) :
+        explicit SwitchOperation(AccountManager& manager) :
             _manager{ manager },
-            _lock{ std::move(lock) }
+            _lock{ manager }
         {
         }
 
@@ -981,7 +1583,9 @@ namespace TerminalApp::AgyAccounts
 
         std::optional<std::wstring> PreserveCurrent() override
         {
+            // Keep any pending login intact until switching succeeds (matching CC Switch switch_to).
             const auto live = _manager._ReadLive();
+            _verifiedCredential = live.Value.Json;
             if (live.Kind == LiveKind::Unrecognized)
             {
                 _manager._Stash(live.Raw);
@@ -998,7 +1602,29 @@ namespace TerminalApp::AgyAccounts
             }
             auto encoded = EncodeLoginForWindows(it->second.CredentialJson);
             _expectedRefreshToken = std::move(encoded.RefreshToken);
-            _manager._login->Write(encoded.Json);
+            const auto previousIncomplete = _manager._store.IncompleteTarget;
+            _manager._store.IncompleteTarget = id;
+            ++_manager._store.LoginGeneration;
+            _manager._Save();
+            try
+            {
+                _manager._login->Write(encoded.Json);
+            }
+            catch (...)
+            {
+                if (previousIncomplete.empty())
+                {
+                    try
+                    {
+                        _manager._store.IncompleteTarget.clear();
+                        _manager._Save();
+                    }
+                    catch (...)
+                    {
+                    }
+                }
+                throw;
+            }
         }
 
         bool ConfirmActivation() noexcept override
@@ -1011,7 +1637,12 @@ namespace TerminalApp::AgyAccounts
                     return false;
                 }
                 const auto credential = ParseCredential(*raw);
-                return credential && !_expectedRefreshToken.empty() && credential->RefreshToken == _expectedRefreshToken;
+                if (credential && !_expectedRefreshToken.empty() && credential->RefreshToken == _expectedRefreshToken)
+                {
+                    _verifiedCredential = credential->Json;
+                    return true;
+                }
+                return false;
             }
             catch (...)
             {
@@ -1019,16 +1650,21 @@ namespace TerminalApp::AgyAccounts
             }
         }
 
+        void FinishActivation(std::wstring_view) override
+        {
+            _manager._FinishSwitch(_verifiedCredential);
+        }
+
     private:
         AccountManager& _manager;
-        std::unique_lock<std::mutex> _lock;
+        LockedStore _lock;
+        std::wstring _verifiedCredential;
         std::wstring _expectedRefreshToken;
     };
 
     std::unique_ptr<SwitchTransaction> AccountManager::BeginSwitch()
     {
-        std::unique_lock lock{ _mutex };
-        return std::make_unique<SwitchOperation>(*this, std::move(lock));
+        return std::make_unique<SwitchOperation>(*this);
     }
 
     std::shared_ptr<AccountProvider> SharedAccountProvider()
@@ -1045,7 +1681,14 @@ namespace TerminalApp::AgyAccounts
                 {
                     return nullptr;
                 }
-                return std::make_shared<AccountManager>(directory / L"agy-accounts.json", MakeWindowsCredentialStore());
+                wil::unique_cotaskmem_string profile, roaming;
+                THROW_IF_FAILED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &profile));
+                THROW_IF_FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming));
+                const auto gemini = std::filesystem::path{ profile.get() } / L".gemini";
+                AgyPaths paths{ gemini / L"jetski-standalone-oauth-token",
+                                std::filesystem::path{ roaming.get() } / L"Antigravity" / L"credential-user-scope",
+                                gemini / L"config" / L"config.json" };
+                return std::make_shared<AccountManager>(directory / L"agy-accounts.json", MakeWindowsCredentialStore(), std::move(paths), QueryAgyQuota);
             }
             catch (...)
             {

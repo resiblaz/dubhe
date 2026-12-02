@@ -16,6 +16,7 @@
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
 #include "App.h"
 #include "AgyAccountStore.h"
+#include "AgyQuota.h"
 #include "AgyAccountsPane.h"
 #include "DebugTapConnection.h"
 #include "MarkdownPaneContent.h"
@@ -300,15 +301,13 @@ namespace winrt::TerminalApp::implementation
         {
             content = MakeAgyAccountsPane([weak = get_weak()]() {
                 const auto page = weak.get();
-                const auto executable = WorkspaceAgentResume::ResolveAgentCliPath(WorkspaceAgentResume::AgyProvider);
-                const auto shell = WorkspaceAgentResume::ResolveSystemCommandProcessorPath();
-                if (!page || executable.empty() || shell.empty())
+                const auto command = ::TerminalApp::AgyAccounts::AgyLoginCommandline();
+                if (!page || command.empty())
                 {
                     return false;
                 }
                 NewTerminalArgs args;
-                // The existing resolver accepts both agy.exe and agy.cmd.
-                args.Commandline(fmt::format(LR"("{}" /d /v:off /s /c ""{}"")", shell, executable));
+                args.Commandline(command);
                 args.Elevate(false);
                 return SUCCEEDED(page->_OpenNewTab(args));
             },

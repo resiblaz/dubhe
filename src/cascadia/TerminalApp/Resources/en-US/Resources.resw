@@ -1787,7 +1787,7 @@ For all available options, run 'wt new-tab --help'.</value>
     <value>Could not start agy. Check that Antigravity CLI is installed.</value>
   </data>
   <data name="AgyAccounts_Scope" xml:space="preserve">
-    <value>New agy sessions use the selected account for this Windows user. An existing session can restore its previous sign-in when it renews.</value>
+    <value>New agy sessions use the selected account. Restart Antigravity Desktop after switching.</value>
   </data>
   <data name="AgyAccounts_Add" xml:space="preserve">
     <value>Add account</value>
@@ -1820,12 +1820,60 @@ For all available options, run 'wt new-tab --help'.</value>
     <value>No saved accounts.</value>
   </data>
   <data name="AgyAccounts_AddWaiting" xml:space="preserve">
-    <value>agy is open in a terminal. Run /logout in agy first, then sign in with the Google account to add. This page adds it automatically when the sign-in completes.</value>
+    <value>Sign in to Google in the agy terminal. This page will detect the completed sign-in.</value>
   </data>
   <data name="AgyAccounts_Added" xml:space="preserve">
     <value>Added the new account.</value>
   </data>
   <data name="AgyAccounts_AddTimeout" xml:space="preserve">
-    <value>No new agy sign-in was detected. Stopped waiting.</value>
+    <value>This sign-in has ended. If agy was still signed out, the previous login was restored.</value>
+  </data>
+  <data name="AgyAccounts_Cancel" xml:space="preserve">
+    <value>Cancel sign-in</value>
+  </data>
+  <data name="AgyAccounts_WrongAccount" xml:space="preserve">
+    <value>You signed in with a different Google account. The requested account still needs sign-in.</value>
+  </data>
+  <data name="AgyAccounts_RetrySwitch" xml:space="preserve">
+    <value>Retry account sync</value>
+  </data>
+  <data name="AgyAccounts_QueryQuota" xml:space="preserve">
+    <value>Check quota</value>
+  </data>
+  <data name="AgyAccounts_Querying" xml:space="preserve">
+    <value>Checking quota with agy…</value>
+  </data>
+  <data name="AgyAccounts_QuotaUpdated" xml:space="preserve">
+    <value>Quota is up to date.</value>
+  </data>
+  <data name="AgyAccounts_QuotaFailed" xml:space="preserve">
+    <value>agy could not return quota. Check your sign-in and try again.</value>
+  </data>
+  <data name="AgyAccounts_SnapshotOnly" xml:space="preserve">
+    <value>Live quota is available for the active Google login when the gateway is off. Previously saved quota is shown when available.</value>
+  </data>
+  <data name="AgyAccounts_QuotaAsOf" xml:space="preserve">
+    <value>Quota checked {0} {1}</value>
+  </data>
+  <data name="AgyAccounts_QuotaRemaining" xml:space="preserve">
+    <value>{0} · {1}% remaining</value>
+  </data>
+  <data name="AgyAccounts_QuotaResets" xml:space="preserve">
+    <value>resets {0}</value>
+  </data>
+  <data name="AgyAccounts_Gemini5h" xml:space="preserve">
+    <value>Gemini · 5 hours</value>
+  </data>
+  <data name="AgyAccounts_GeminiWeek" xml:space="preserve">
+    <value>Gemini · weekly</value>
+  </data>
+  <data name="AgyAccounts_ArgonWeek" xml:space="preserve">
+    <value>Gemini Argon · weekly</value>
+  </data>
+  <data name="AgyAccounts_Third5h" xml:space="preserve">
+    <value>Claude / GPT · 5 hours</value>
+  </data>
+  <data name="AgyAccounts_ThirdWeek" xml:space="preserve">
+    <value>Claude / GPT · weekly</value>
   </data>
 </root>

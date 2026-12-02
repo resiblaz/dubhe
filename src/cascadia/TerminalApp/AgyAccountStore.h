@@ -14,6 +14,7 @@
 
 #include "AgyAccountsPane.h"
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -41,7 +42,7 @@ namespace TerminalApp::AgyAccounts
         std::wstring Json;
         std::wstring RefreshToken;
         std::optional<IdentityClaims> Claims;
-        std::wstring Email;
+        std::wstring TokenEmail; // Top-level id_token_email written by agy 1.5+
     };
 
     std::optional<Credential> ParseCredential(std::wstring_view raw);
@@ -68,6 +69,7 @@ namespace TerminalApp::AgyAccounts
         virtual ~LoginStore() = default;
         virtual std::optional<std::wstring> Read() = 0;
         virtual void Write(std::wstring_view value) = 0;
+        virtual void Clear() = 0;
     };
 
     // Windows Credential Manager, target "<service>:<account>".
@@ -83,6 +85,16 @@ namespace TerminalApp::AgyAccounts
         std::wstring CredentialJson;
         int64_t AuthenticatedAt = 0;
         bool RequiresReauth = false;
+        std::optional<QuotaSnapshot> LastQuota;
+    };
+
+    struct PendingLogin
+    {
+        std::wstring Id;
+        std::wstring ExpectedAccount;
+        std::wstring RestoreRaw;
+        uint32_t OwnerPid{};
+        int64_t ExpiresAt{};
     };
 
     struct StoreData
@@ -90,6 +102,16 @@ namespace TerminalApp::AgyAccounts
         std::map<std::wstring, AccountRecord> Accounts;
         std::vector<std::wstring> Dismissed;
         std::map<std::wstring, std::wstring> DismissedEmails;
+        std::optional<PendingLogin> Pending;
+        std::wstring IncompleteTarget;
+        uint64_t LoginGeneration{};
+    };
+
+    struct AgyPaths
+    {
+        std::filesystem::path StandaloneToken;
+        std::filesystem::path DesktopScope;
+        std::filesystem::path GatewayConfig;
     };
 
     struct AbsorbResult
@@ -110,11 +132,15 @@ namespace TerminalApp::AgyAccounts
     class AccountManager final : public AccountProvider
     {
     public:
-        AccountManager(std::filesystem::path storePath, std::shared_ptr<LoginStore> login);
-        ~AccountManager() override = default;
+        AccountManager(std::filesystem::path storePath, std::shared_ptr<LoginStore> login,
+                       AgyPaths paths = {}, std::function<QuotaSnapshot()> queryQuota = {});
+        ~AccountManager() override;
 
         AccountList List() override;
-        uint64_t AddAccount() override;
+        std::wstring StartLogin(std::wstring_view expectedAccount = {}) override;
+        LoginStatus PollLogin(std::wstring_view flow) override;
+        void CancelLogin(std::wstring_view flow) override;
+        QuotaStatus RefreshQuota(std::wstring_view id) override;
         void RemoveAccount(std::wstring_view id) override;
         std::unique_ptr<SwitchTransaction> BeginSwitch() override;
 
@@ -134,6 +160,7 @@ namespace TerminalApp::AgyAccounts
         };
 
         class SwitchOperation;
+        class LockedStore;
 
         LiveLogin _ReadLive();
         std::optional<std::wstring> _AbsorbLive(const LiveLogin& live, bool importDismissed);
@@ -141,13 +168,24 @@ namespace TerminalApp::AgyAccounts
         void _Load();
         void _Save();
         void _Stash(std::wstring_view raw);
-        void _SetAsideStore() noexcept;
+        void _CancelPending();
+        void _FinishSwitch(const std::wstring& credential);
+        void _SetAsideCorruptStore() noexcept;
+        bool _GatewayEnabled() const noexcept;
 
         std::filesystem::path _storePath;
         std::shared_ptr<LoginStore> _login;
-        mutable std::mutex _mutex;
+        AgyPaths _paths;
+        std::function<QuotaSnapshot()> _queryQuota;
+        std::mutex _mutex;
+        std::mutex _quotaMutex;
         StoreData _store;
-        uint64_t _revision = 0;
+        std::wstring _ownedLogin;
+        bool _checkedBackups{};
+        std::wstring _lastQuotaFailureId;
+        uint64_t _lastQuotaFailureGeneration{};
+        std::wstring _lastQuotaFailureToken;
+        std::chrono::steady_clock::time_point _lastQuotaFailure{};
     };
 
     // Process-wide provider shared by every window, so switches from different

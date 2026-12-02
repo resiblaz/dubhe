@@ -293,7 +293,10 @@ namespace TerminalAppLocalTests
             {
                 return { { { L"A", L"Alice" }, { L"B", L"Bob" } }, Selections == 0 ? L"A" : L"B" };
             }
-            uint64_t AddAccount() override { throw std::logic_error("unexpected add"); }
+            std::wstring StartLogin(std::wstring_view) override { throw std::logic_error("unexpected add"); }
+            LoginStatus PollLogin(std::wstring_view) override { throw std::logic_error("unexpected poll"); }
+            void CancelLogin(std::wstring_view) override { throw std::logic_error("unexpected cancellation"); }
+            QuotaStatus RefreshQuota(std::wstring_view) override { throw std::logic_error("unexpected quota query"); }
             void RemoveAccount(std::wstring_view) override { throw std::logic_error("unexpected removal"); }
             std::unique_ptr<SwitchTransaction> BeginSwitch() override { return std::make_unique<Transaction>(Selections); }
             std::atomic<unsigned> Selections{};

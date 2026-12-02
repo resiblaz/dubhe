@@ -10,21 +10,36 @@
 
 namespace TerminalApp::AgyAccounts
 {
+    struct QuotaTier
+    {
+        std::wstring Id;
+        double RemainingFraction{};
+        std::wstring ResetTime;
+    };
+
+    struct QuotaSnapshot
+    {
+        int64_t QueriedAt{}; // Unix milliseconds
+        std::vector<QuotaTier> Tiers;
+    };
+
     struct Account
     {
         std::wstring Id;
         std::wstring Label;
         bool NeedsSignIn = false;
+        std::optional<QuotaSnapshot> LastQuota;
     };
 
     struct AccountList
     {
         std::vector<Account> Accounts;
         std::optional<std::wstring> Current;
-        // Changes whenever the saved copies change. The page watches it while an
-        // add-account sign-in is in progress.
-        uint64_t Revision = 0;
+        bool SwitchIncomplete = false;
     };
+
+    enum class LoginStatus { Waiting, Added, WrongAccount, Ended };
+    enum class QuotaStatus { Updated, SnapshotOnly, Failed };
 
     // Public account metadata and user-initiated operations only. Implementations own
     // their sign-in UI and serialize changes across all windows sharing the provider.
@@ -33,9 +48,10 @@ namespace TerminalApp::AgyAccounts
     public:
         virtual ~AccountProvider() = default;
         virtual AccountList List() = 0;
-        // Saves what agy is currently signed in with and returns the revision to
-        // compare against later polls. The caller then opens agy for the sign-in.
-        virtual uint64_t AddAccount() = 0;
+        virtual std::wstring StartLogin(std::wstring_view expectedAccount = {}) = 0;
+        virtual LoginStatus PollLogin(std::wstring_view flow) = 0;
+        virtual void CancelLogin(std::wstring_view flow) = 0;
+        virtual QuotaStatus RefreshQuota(std::wstring_view id) = 0;
         virtual void RemoveAccount(std::wstring_view id) = 0;
         virtual std::unique_ptr<SwitchTransaction> BeginSwitch() = 0;
     };

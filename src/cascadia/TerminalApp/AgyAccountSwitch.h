@@ -35,10 +35,11 @@ namespace TerminalApp::AgyAccounts
         virtual void Activate(std::wstring_view id) = 0;
         // Checks this activation, including its sign-in revision. A failed read is inconclusive.
         virtual bool ConfirmActivation() noexcept = 0;
+        // Complete any outstanding desktop synchronization without rewriting the login.
+        virtual void FinishActivation(std::wstring_view) {}
     };
 
-    // Observable order of AgyAccountManager::switch_to in CC Switch v4.0.44,
-    // ff0a51a3713eb13f9b63f9ad2034858c85d9cf61 (services/agy_account/mod.rs).
+    // AgyAccountManager::switch_to in CC Switch v4.0.45, be8dddcd32499b55.
     // A failed preservation or activation propagates to the caller before the next step.
     inline SwitchResult SwitchTo(SwitchTransaction& transaction, const std::wstring_view target)
     {
@@ -54,6 +55,7 @@ namespace TerminalApp::AgyAccounts
 
         if (const auto current = transaction.PreserveCurrent(); current && *current == target)
         {
+            transaction.FinishActivation(target);
             return SwitchResult::AlreadyCurrent;
         }
 
@@ -62,6 +64,7 @@ namespace TerminalApp::AgyAccounts
         {
             if (transaction.ConfirmActivation())
             {
+                transaction.FinishActivation(target);
                 return SwitchResult::Switched;
             }
         }

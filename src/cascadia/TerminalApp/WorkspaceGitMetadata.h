@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include <winrt/base.h>
+#include "CapturedProcess.h"
 
 namespace winrt::TerminalApp::implementation
 {
@@ -25,21 +26,8 @@ namespace winrt::TerminalApp::implementation
         IsAncestor,
     };
 
-    enum class WorkspaceGitCommandStatus
-    {
-        Completed,
-        TimedOut,
-        LaunchFailed,
-        OutputLimitExceeded,
-    };
-
-    struct WorkspaceGitCommandResult
-    {
-        WorkspaceGitCommandStatus Status{ WorkspaceGitCommandStatus::LaunchFailed };
-        uint32_t ExitCode{};
-        std::string Stdout;
-        std::string Stderr;
-    };
+    using WorkspaceGitCommandStatus = CommandStatus;
+    using WorkspaceGitCommandResult = CommandOutput;
 
     using WorkspaceGitCommandRunner = std::function<WorkspaceGitCommandResult(
         WorkspaceGitCommand command,

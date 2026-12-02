@@ -1,6 +1,8 @@
 // Licensed under the MIT license.
 #include "pch.h"
 #include "AgyAccountsPane.h"
+#include "AgyQuota.h"
+#include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include "BasicPaneEvents.h"
 #include <Utils.h>
 #include <chrono>
@@ -23,12 +25,10 @@ namespace winrt::TerminalApp::implementation
                 Refresh,
                 Add,
                 Select,
-                Remove
+                Remove,
+                Cancel,
+                Quota
             };
-
-            // CC Switch waits up to ten minutes for a sign-in in agy; keep the
-            // same window and stop polling as soon as the saved copies change.
-            static constexpr ULONGLONG SignInTimeoutMilliseconds = 10 * 60 * 1000;
 
             AgyAccountsPane(std::function<bool()> openAgy, std::shared_ptr<AccountProvider> provider) :
                 _openAgy{ std::move(openAgy) },
@@ -69,7 +69,11 @@ namespace winrt::TerminalApp::implementation
                     _commands.Spacing(8);
                     _add = _button(RS_(L"AgyAccounts_Add"), Action::Add);
                     _commands.Children().Append(_add);
-                    _commands.Children().Append(_button(RS_(L"AgyAccounts_Refresh"), Action::Refresh));
+                    _cancel = _button(RS_(L"AgyAccounts_Cancel"), Action::Cancel);
+                    _cancel.Visibility(Visibility::Collapsed);
+                    _commands.Children().Append(_cancel);
+                    _refresh = _button(RS_(L"AgyAccounts_Refresh"), Action::Refresh);
+                    _commands.Children().Append(_refresh);
                     panel.Children().Append(_commands);
                     _rows.Name(L"AgyAccountsList");
                     _rows.Spacing(8);
@@ -100,7 +104,14 @@ namespace winrt::TerminalApp::implementation
             {
                 _closed = true;
                 _signInTimer.Stop();
-                _awaitingSignIn = false;
+                if (const auto flow = std::exchange(_flow, {}); !flow.empty() && _provider)
+                {
+                    try
+                    {
+                        _provider->CancelLogin(flow);
+                    }
+                    CATCH_LOG()
+                }
             }
 
             void LoadAccounts()
@@ -137,17 +148,20 @@ namespace winrt::TerminalApp::implementation
 
             bool _openTerminal()
             {
-                if (_openAgy && _openAgy())
+                try
                 {
-                    return true;
+                    if (_openAgy && _openAgy())
+                    {
+                        return true;
+                    }
                 }
+                CATCH_LOG()
                 _status.Text(RS_(L"AgyAccounts_LaunchFailed"));
                 return false;
             }
 
             void _render(const AccountList& list)
             {
-                _lastRevision = list.Revision;
                 _rows.Children().Clear();
                 for (const auto& account : list.Accounts)
                 {
@@ -161,109 +175,189 @@ namespace winrt::TerminalApp::implementation
                     actions.Orientation(Orientation::Horizontal);
                     actions.Spacing(8);
                     const bool current = list.Current && *list.Current == account.Id;
-                    const auto label = current ? RS_(L"AgyAccounts_Current") :
-                                       account.NeedsSignIn ? RS_(L"AgyAccounts_NeedsSignIn") : RS_(L"AgyAccounts_Switch");
-                    auto select = _button(label, Action::Select, account.Id);
-                    select.IsEnabled(!current && !account.NeedsSignIn);
+                    const bool enabled = _flow.empty();
+                    const auto label = account.NeedsSignIn ? RS_(L"AgyAccounts_NeedsSignIn") :
+                                       current && list.SwitchIncomplete ? RS_(L"AgyAccounts_RetrySwitch") :
+                                       current ? RS_(L"AgyAccounts_Current") : RS_(L"AgyAccounts_Switch");
+                    const bool selectEnabled = !current || account.NeedsSignIn || list.SwitchIncomplete;
+                    auto select = _button(label, account.NeedsSignIn ? Action::Add : Action::Select, account.Id);
+                    select.Tag(box_value(selectEnabled));
+                    select.IsEnabled(selectEnabled && enabled);
                     Automation::AutomationProperties::SetName(select, fmt::format(L"{} · {}", name.Text(), label));
                     actions.Children().Append(select);
                     const auto remove = _button(RS_(L"AgyAccounts_Remove"), Action::Remove, account.Id);
+                    remove.IsEnabled(enabled);
                     Automation::AutomationProperties::SetName(remove, fmt::format(L"{} · {}", name.Text(), RS_(L"AgyAccounts_Remove")));
                     actions.Children().Append(remove);
+                    if (current && !account.NeedsSignIn)
+                    {
+                        const auto quota = _button(RS_(L"AgyAccounts_QueryQuota"), Action::Quota, account.Id);
+                        quota.IsEnabled(enabled);
+                        Automation::AutomationProperties::SetName(quota, fmt::format(L"{} · {}", name.Text(), RS_(L"AgyAccounts_QueryQuota")));
+                        actions.Children().Append(quota);
+                    }
                     row.Children().Append(actions);
+                    if (account.LastQuota)
+                    {
+                        _showQuota(row, *account.LastQuota);
+                    }
                     _rows.Children().Append(row);
                 }
             }
 
-            void _beginWaitingForSignIn(const uint64_t baseline)
+            static void _showQuota(const StackPanel& row, const QuotaSnapshot& quota)
             {
-                _signInBaseline = baseline;
-                _awaitingSignIn = true;
-                _signInDeadline = GetTickCount64() + SignInTimeoutMilliseconds;
-                if (_add)
+                using Windows::Globalization::DateTimeFormatting::DateTimeFormatter;
+                std::wstring text;
+                if (quota.QueriedAt > 0)
                 {
-                    _add.IsEnabled(false);
-                }
-                _signInTimer.Interval(std::chrono::seconds{ 1 });
-                _signInTimer.Tick([weak = get_weak()](const auto&, const auto&) {
-                    if (const auto page = weak.get())
+                    try
                     {
-                        page->_pollSignIn();
+                        const auto timestamp = winrt::clock::from_time_t(static_cast<time_t>(quota.QueriedAt / 1000));
+                        text = RS_fmt(L"AgyAccounts_QuotaAsOf", DateTimeFormatter::ShortDate().Format(timestamp),
+                                      DateTimeFormatter::ShortTime().Format(timestamp));
                     }
-                });
-                _signInTimer.Start();
+                    catch (...)
+                    {
+                    }
+                }
+                const std::array names{ RS_(L"AgyAccounts_Gemini5h"), RS_(L"AgyAccounts_GeminiWeek"), RS_(L"AgyAccounts_ArgonWeek"),
+                                        RS_(L"AgyAccounts_Third5h"), RS_(L"AgyAccounts_ThirdWeek") };
+                for (const auto& tier : quota.Tiers)
+                {
+                    const auto pos = std::ranges::find(QuotaTierIds, tier.Id);
+                    if (pos != QuotaTierIds.end())
+                    {
+                        if (!text.empty())
+                        {
+                            text += L"\n";
+                        }
+                        text += RS_fmt(L"AgyAccounts_QuotaRemaining", names[static_cast<size_t>(pos - QuotaTierIds.begin())],
+                                       static_cast<int>(std::lround(tier.RemainingFraction * 100)));
+                        if (!tier.ResetTime.empty())
+                        {
+                            text += L" · " + RS_fmt(L"AgyAccounts_QuotaResets", tier.ResetTime);
+                        }
+                    }
+                }
+                if (text.empty())
+                {
+                    return;
+                }
+                TextBlock details;
+                details.Text(text);
+                details.TextWrapping(TextWrapping::Wrap);
+                row.Children().Append(details);
             }
 
-            void _endWaitingForSignIn()
+            void _setRowsEnabled(const bool enabled)
             {
+                _rows.IsHitTestVisible(enabled);
+                for (const auto& rowElement : _rows.Children())
+                {
+                    if (const auto row = rowElement.try_as<StackPanel>())
+                    {
+                        for (const auto& child : row.Children())
+                        {
+                            if (const auto actions = child.try_as<StackPanel>())
+                            {
+                                for (const auto& controlElement : actions.Children())
+                                {
+                                    if (const auto button = controlElement.try_as<Button>())
+                                    {
+                                        const bool baseEnabled = button.Tag() ? unbox_value<bool>(button.Tag()) : true;
+                                        button.IsEnabled(enabled && baseEnabled);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            void _setWaiting(std::wstring flow)
+            {
+                _flow = std::move(flow);
+                const bool waiting = !_flow.empty();
+                _add.Visibility(waiting ? Visibility::Collapsed : Visibility::Visible);
+                _cancel.Visibility(waiting ? Visibility::Visible : Visibility::Collapsed);
+                _refresh.IsEnabled(!waiting);
+                _setRowsEnabled(!waiting);
                 _signInTimer.Stop();
-                _awaitingSignIn = false;
-                if (_add)
+                if (waiting)
                 {
-                    _add.IsEnabled(true);
+                    _signInTimer.Interval(std::chrono::seconds{ 1 });
+                    _signInTimer.Tick([weak = get_weak()](const auto&, const auto&) {
+                        if (const auto page = weak.get(); page && !page->_closed && !page->_polling && !page->_busy)
+                        {
+                            page->_pollSignInOnce();
+                        }
+                    });
+                    _signInTimer.Start();
                 }
-            }
-
-            void _pollSignIn()
-            {
-                if (_closed || !_provider)
-                {
-                    _endWaitingForSignIn();
-                    return;
-                }
-                if (GetTickCount64() >= _signInDeadline)
-                {
-                    _endWaitingForSignIn();
-                    _status.Text(RS_(L"AgyAccounts_AddTimeout"));
-                    return;
-                }
-                if (_polling || _busy)
-                {
-                    return;
-                }
-                _polling = true;
-                _pollSignInOnce();
             }
 
             safe_void_coroutine _pollSignInOnce()
             {
+                _polling = true;
                 const auto weak = get_weak();
                 const auto dispatcher = _root.Dispatcher();
                 const auto provider = _provider;
-                const auto baseline = _signInBaseline;
+                const auto flow = _flow;
                 std::optional<AccountList> latest;
+                auto status = LoginStatus::Waiting;
+                bool failed = false;
                 co_await winrt::resume_background();
                 try
                 {
-                    latest = provider->List();
+                    status = provider->PollLogin(flow);
+                    if (status != LoginStatus::Waiting)
+                    {
+                        latest = provider->List();
+                    }
                 }
                 catch (...)
                 {
-                    latest.reset();
+                    failed = true;
+                    try
+                    {
+                        latest = provider->List();
+                    }
+                    catch (...)
+                    {
+                    }
                 }
                 co_await wil::resume_foreground(dispatcher);
                 if (const auto page = weak.get(); page && !page->_closed)
                 {
                     page->_polling = false;
-                    if (!latest)
+                    if (page->_flow != flow || page->_busy)
                     {
                         co_return;
                     }
-                    if (latest->Revision != page->_lastRevision)
+                    if (status != LoginStatus::Waiting)
+                    {
+                        page->_setWaiting({});
+                    }
+                    if (latest)
                     {
                         page->_render(*latest);
                     }
-                    if (latest->Revision != baseline)
+                    if (failed)
                     {
-                        page->_endWaitingForSignIn();
-                        page->_status.Text(RS_(L"AgyAccounts_Added"));
+                        page->_status.Text(RS_(L"AgyAccounts_Failed"));
+                    }
+                    else if (status != LoginStatus::Waiting)
+                    {
+                        page->_status.Text(status == LoginStatus::Added ? RS_(L"AgyAccounts_Added") :
+                                           status == LoginStatus::WrongAccount ? RS_(L"AgyAccounts_WrongAccount") : RS_(L"AgyAccounts_AddTimeout"));
                     }
                 }
             }
 
             safe_void_coroutine _run(Action action, std::wstring id)
             {
-                if (_busy || _closed)
+                if (_busy || _closed || (!_flow.empty() && action != Action::Cancel))
                 {
                     co_return;
                 }
@@ -275,8 +369,15 @@ namespace winrt::TerminalApp::implementation
                 const auto provider = _provider;
                 std::optional<AccountList> latest;
                 auto result = SwitchResult::AlreadyCurrent;
-                bool failed = false;
-                uint64_t addBaseline = 0;
+                bool actionFailed = false;
+                bool listFailed = false;
+                auto quota = QuotaStatus::Updated;
+                const auto activeFlow = _flow;
+                bool launchFailed = false;
+                if (action == Action::Quota)
+                {
+                    _status.Text(RS_(L"AgyAccounts_Querying"));
+                }
                 co_await winrt::resume_background();
                 try
                 {
@@ -293,7 +394,32 @@ namespace winrt::TerminalApp::implementation
                         break;
                     }
                     case Action::Add:
-                        addBaseline = provider->AddAccount();
+                    {
+                        auto flow = provider->StartLogin(id);
+                        co_await wil::resume_foreground(dispatcher);
+                        {
+                            const auto page = weak.get();
+                            if (page && !page->_closed && page->_openTerminal())
+                            {
+                                page->_setWaiting(flow);
+                            }
+                            else
+                            {
+                                launchFailed = true;
+                            }
+                        }
+                        co_await winrt::resume_background();
+                        if (launchFailed)
+                        {
+                            provider->CancelLogin(flow);
+                        }
+                        break;
+                    }
+                    case Action::Cancel:
+                        provider->CancelLogin(activeFlow);
+                        break;
+                    case Action::Quota:
+                        quota = provider->RefreshQuota(id);
                         break;
                     case Action::Remove:
                         provider->RemoveAccount(id);
@@ -304,7 +430,7 @@ namespace winrt::TerminalApp::implementation
                 }
                 catch (...)
                 {
-                    failed = true;
+                    actionFailed = true;
                 }
                 try
                 {
@@ -312,19 +438,24 @@ namespace winrt::TerminalApp::implementation
                 }
                 catch (...)
                 {
-                    failed = true;
+                    listFailed = true;
                 }
                 co_await wil::resume_foreground(dispatcher);
                 if (const auto page = weak.get(); page && !page->_closed)
                 {
+                    const bool failed = actionFailed || listFailed;
                     page->_busy = false;
                     page->_commands.IsHitTestVisible(true);
-                    page->_rows.IsHitTestVisible(true);
+                    if (action == Action::Cancel && !actionFailed)
+                    {
+                        page->_setWaiting({});
+                    }
+                    page->_rows.IsHitTestVisible(page->_flow.empty());
                     if (latest)
                     {
                         page->_render(*latest);
                     }
-                    else
+                    else if (action != Action::Add || actionFailed || launchFailed)
                     {
                         page->_rows.Children().Clear();
                     }
@@ -350,16 +481,16 @@ namespace winrt::TerminalApp::implementation
                         feedback = RS_(L"AgyAccounts_Empty");
                     }
 
-                    if (action == Action::Add && !failed)
+                    if (!actionFailed)
                     {
-                        if (page->_openTerminal())
+                        if (action == Action::Add)
                         {
-                            page->_beginWaitingForSignIn(addBaseline);
-                            feedback = RS_(L"AgyAccounts_AddWaiting");
+                            feedback = launchFailed ? RS_(L"AgyAccounts_LaunchFailed") : RS_(L"AgyAccounts_AddWaiting");
                         }
-                        else
+                        else if (!listFailed && action == Action::Quota)
                         {
-                            feedback = RS_(L"AgyAccounts_LaunchFailed");
+                            feedback = quota == QuotaStatus::Updated ? RS_(L"AgyAccounts_QuotaUpdated") :
+                                       quota == QuotaStatus::SnapshotOnly ? RS_(L"AgyAccounts_SnapshotOnly") : RS_(L"AgyAccounts_QuotaFailed");
                         }
                     }
                     page->_status.Text(feedback);
@@ -370,15 +501,14 @@ namespace winrt::TerminalApp::implementation
             std::shared_ptr<AccountProvider> _provider;
             bool _busy = false;
             bool _closed = false;
-            bool _awaitingSignIn = false;
             bool _polling = false;
-            uint64_t _signInBaseline = 0;
-            ULONGLONG _signInDeadline = 0;
-            uint64_t _lastRevision = 0;
+            std::wstring _flow;
             SafeDispatcherTimer _signInTimer;
             ScrollViewer _root;
             Button _open;
             Button _add;
+            Button _cancel;
+            Button _refresh;
             TextBlock _status;
             StackPanel _commands;
             StackPanel _rows;
