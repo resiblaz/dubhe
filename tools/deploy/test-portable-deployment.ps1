@@ -30,12 +30,14 @@ try
     if ((Get-PortableSettingsSource $testRoot $target) -ne $latestLegacy) { throw 'Backup, test, or nested settings were selected.' }
     $priorWinmux = Add-SettingsFixture 'winmux-0.1.0.0'
     if ((Get-PortableSettingsSource $testRoot $target) -ne $priorWinmux) { throw 'Existing Winmux preferences must take precedence over legacy Terminal settings.' }
-    $priorDubhe = Add-SettingsFixture 'dubhe-1.0.0.0'
+    $priorDubhe = Add-SettingsFixture 'dubhe-1.0.0'
     if ((Get-PortableSettingsSource $testRoot $target) -ne $priorDubhe) { throw 'Existing Dubhe preferences must take precedence over legacy Winmux settings.' }
+    $newerDubhe = Add-SettingsFixture 'dubhe-1.1.0'
+    if ((Get-PortableSettingsSource $testRoot $target) -ne $newerDubhe) { throw 'Newer three-part Dubhe preferences should take precedence.' }
     $null = Add-SettingsFixture 'dubhe-2.0.0.0'
-    $null = Add-SettingsFixture 'dubhe-3.0.0.0'
+    $null = Add-SettingsFixture 'dubhe-3.0.0'
     if ((Get-PortableSettingsSource $testRoot $target) -ne $target) { throw 'Updating an installation must preserve its own settings.' }
-    Write-Host 'PASS: 7 portable deployment migration assertions'
+    Write-Host 'PASS: 8 portable deployment migration assertions'
 }
 finally
 {

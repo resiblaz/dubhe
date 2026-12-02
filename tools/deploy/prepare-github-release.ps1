@@ -16,7 +16,8 @@ $config = Get-WinmuxReleaseConfig
 $sourceVersion = Get-WinmuxSourceVersion $repoRoot
 if (-not $Version) { $Version = $sourceVersion }
 Assert-ReleaseVersion $Version
-if ($Version -cne $sourceVersion -or [version]$Version -lt [version]$config.baselineVersion)
+$packageVersion = ConvertTo-PackageVersion $Version
+if ($Version -cne $sourceVersion -or [version]$packageVersion -lt [version](ConvertTo-PackageVersion $config.baselineVersion))
 {
     throw "Version must match Package-Dev.appxmanifest ($sourceVersion) and be at least $($config.baselineVersion)."
 }
@@ -59,7 +60,7 @@ try
     $gateCompleted = [DateTime]::UtcNow.ToString('o')
     $null = Assert-WinmuxReleaseSource $repoRoot $commit
 
-    $packagePath = Join-Path $repoRoot "src/cascadia/CascadiaPackage/AppPackages/CascadiaPackage_$($Version)_x64_Test/CascadiaPackage_$($Version)_x64.msix"
+    $packagePath = Join-Path $repoRoot "src/cascadia/CascadiaPackage/AppPackages/CascadiaPackage_$($packageVersion)_x64_Test/CascadiaPackage_$($packageVersion)_x64.msix"
     $packagePath = (Get-Item -LiteralPath $packagePath -ErrorAction Stop).FullName
     $msix = [IO.Compression.ZipFile]::OpenRead($packagePath)
     try
@@ -67,7 +68,7 @@ try
         $reader = [IO.StreamReader]::new($msix.GetEntry('AppxManifest.xml').Open())
         try { $identity = ([xml]$reader.ReadToEnd()).Package.Identity }
         finally { $reader.Dispose() }
-        if ($identity.Version -cne $Version -or $identity.ProcessorArchitecture -cne 'x64' -or
+        if ($identity.Version -cne $packageVersion -or $identity.ProcessorArchitecture -cne 'x64' -or
             $identity.Name -cne 'WindowsTerminalDev')
         {
             throw 'The gated MSIX does not match the release version, x64 architecture, or Dev package identity.'

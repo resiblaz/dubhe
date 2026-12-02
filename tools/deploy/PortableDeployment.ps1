@@ -18,7 +18,7 @@ function Get-PortableSettingsSource
         {
             continue
         }
-        if ($directory.Name -match '^(dubhe|winmux|terminal)-(\d+\.\d+\.\d+\.\d+)$' -and
+        if ($directory.Name -match '^(dubhe|winmux|terminal)-(\d+\.\d+\.\d+(?:\.\d+)?)$' -and
             (Test-Path -LiteralPath (Join-Path $directory.FullName 'settings\settings.json') -PathType Leaf))
         {
             $brandPriority = switch ($Matches[1])
@@ -27,10 +27,11 @@ function Get-PortableSettingsSource
                 'winmux' { 1 }
                 default { 0 }
             }
+            $normalizedVersion = if ($Matches[2].Split('.').Count -eq 3) { "$($Matches[2]).0" } else { $Matches[2] }
             [pscustomobject]@{
                 Path = $directory.FullName
                 BrandPriority = $brandPriority
-                Version = [version]$Matches[2]
+                Version = [version]$normalizedVersion
             }
         }
     }

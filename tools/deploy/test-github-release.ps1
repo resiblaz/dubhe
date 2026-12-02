@@ -267,15 +267,17 @@ try
     {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $miniDeploy $name)
     }
-    Write-ReleaseUtf8 (Join-Path $miniPackage 'Package-Dev.appxmanifest') "<Package><Identity Version='$version'/></Package>"
+    $packageVersion = ConvertTo-PackageVersion $version
+    Write-ReleaseUtf8 (Join-Path $miniPackage 'Package-Dev.appxmanifest') "<Package><Identity Version='$packageVersion'/></Package>"
     Write-ReleaseUtf8 (Join-Path $miniRoot "doc/releases/$version.md") 'Release fixture.'
     Copy-Item -LiteralPath $package -Destination (Join-Path $miniDeploy 'fixture.zip')
     Copy-Item -LiteralPath $executable -Destination (Join-Path $miniDeploy 'fixture.exe')
     Write-ReleaseUtf8 (Join-Path $miniDeploy 'build-portable-release.ps1') @'
-param([switch]$SkipBuild, [switch]$NoLaunch, [string]$PackagePath, [string]$OutputDirectory)
+param([switch]$SkipBuild, [switch]$NoLaunch, [switch]$IncludeBridgeExe, [string]$PackagePath, [string]$OutputDirectory)
 if (-not $SkipBuild -or -not $NoLaunch -or -not $PackagePath) { throw 'Preparation must reuse its exact gated package.' }
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$version = ([xml](Get-Content -LiteralPath (Join-Path $root 'src/cascadia/CascadiaPackage/Package-Dev.appxmanifest') -Raw)).Package.Identity.Version
+$rawVersion = ([xml](Get-Content -LiteralPath (Join-Path $root 'src/cascadia/CascadiaPackage/Package-Dev.appxmanifest') -Raw)).Package.Identity.Version
+$version = if ($rawVersion -cmatch '^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.0$') { $Matches[1] } else { $rawVersion }
 [pscustomobject]@{
     Package = Join-Path $PSScriptRoot 'fixture.zip'
     SourcePackage = $PackagePath
@@ -286,9 +288,9 @@ $version = ([xml](Get-Content -LiteralPath (Join-Path $root 'src/cascadia/Cascad
     $miniPrepare = Join-Path $miniDeploy 'prepare-github-release.ps1'
     $miniGate = Join-Path $miniDeploy 'test-workspace-release.ps1'
     $miniManifest = Join-Path $miniRoot "dist/releases/$version/release.json"
-    $miniMsixDirectory = Join-Path $miniPackage "AppPackages/CascadiaPackage_$($version)_x64_Test"
+    $miniMsixDirectory = Join-Path $miniPackage "AppPackages/CascadiaPackage_$($packageVersion)_x64_Test"
     $null = New-Item -ItemType Directory -Path $miniMsixDirectory -Force
-    $miniMsix = Join-Path $miniMsixDirectory "CascadiaPackage_$($version)_x64.msix"
+    $miniMsix = Join-Path $miniMsixDirectory "CascadiaPackage_$($packageVersion)_x64.msix"
     function Write-ReleaseMsixFixture([string]$IdentityVersion)
     {
         if (Test-Path -LiteralPath $miniMsix) { Remove-Item -LiteralPath $miniMsix -Force }
@@ -312,7 +314,7 @@ exit 0
 '@
     Write-ReleaseMsixFixture '65535.0.0.0'
     Expect-ReleaseFailure { & $miniPrepare } 'gated MSIX does not match'
-    Write-ReleaseMsixFixture $version
+    Write-ReleaseMsixFixture $packageVersion
     $null = & $miniPrepare
     $prepared = Get-WinmuxReleaseBundle $miniManifest
     Assert-ReleaseTest ($prepared.Data.gate.passed -and $prepared.Data.sourceCommit -eq $global:WinmuxReleaseTest.Commit) 'Successful preparation must bind a full-gate result to its source commit.'

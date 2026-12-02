@@ -27,11 +27,33 @@ function Invoke-ReleaseCommand
 function Assert-ReleaseVersion
 {
     param([Parameter(Mandatory)][string]$Version)
-    if ($Version -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$' -or
+    if ($Version -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?$' -or
         @($Version.Split('.') | Where-Object { [long]$_ -gt 65535 }).Count -ne 0)
     {
-        throw "Release version must be four numbers between 0 and 65535: $Version"
+        throw "Release version must be three or four numbers between 0 and 65535: $Version"
     }
+}
+
+function ConvertTo-ReleaseVersion
+{
+    param([Parameter(Mandatory)][string]$Version)
+    Assert-ReleaseVersion $Version
+    if ($Version -cmatch '^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\.0$')
+    {
+        return $Matches[1]
+    }
+    return $Version
+}
+
+function ConvertTo-PackageVersion
+{
+    param([Parameter(Mandatory)][string]$Version)
+    Assert-ReleaseVersion $Version
+    if ($Version.Split('.').Count -eq 3)
+    {
+        return "$Version.0"
+    }
+    return $Version
 }
 
 function Get-WinmuxReleaseConfig
@@ -52,7 +74,7 @@ function Get-WinmuxSourceVersion
     $manifest = [xml](Get-Content -LiteralPath (Join-Path $RepoRoot 'src/cascadia/CascadiaPackage/Package-Dev.appxmanifest') -Raw)
     $version = [string]$manifest.Package.Identity.Version
     Assert-ReleaseVersion $version
-    return $version
+    return (ConvertTo-ReleaseVersion $version)
 }
 
 function Assert-WinmuxReleaseSource
@@ -239,7 +261,7 @@ function Get-WinmuxReleaseBundle
         $data.platform -cne 'x64' -or $data.configuration -cne 'Release' -or
         $data.tag -cne "v$($data.version)" -or $data.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or
         $data.baseline.version -cne $config.baselineVersion -or $data.baseline.commit -cne $config.baselineCommit -or
-        [version]$data.version -lt [version]$config.baselineVersion -or
+        [version](ConvertTo-PackageVersion $data.version) -lt [version](ConvertTo-PackageVersion $config.baselineVersion) -or
         $data.gate.passed -isnot [bool] -or -not $data.gate.passed -or
         $data.gate.sourceCommit -cne $data.sourceCommit -or $data.prerelease -isnot [bool] -or
         $data.package.name -cne $packageName -or $data.package.sha256 -cnotmatch '^[0-9a-f]{64}$' -or

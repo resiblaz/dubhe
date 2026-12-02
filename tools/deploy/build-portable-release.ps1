@@ -215,7 +215,8 @@ try
     {
         throw "Unexpected upstream portable directory name: $($terminalRoot.Name)"
     }
-    $version = $Matches[1]
+    $packageVersion = $Matches[1]
+    $version = if ($packageVersion -match '^(\d+\.\d+\.\d+)\.0$') { $Matches[1] } else { $packageVersion }
     $dubheDirectoryName = "dubhe-$version"
     $originalExtractedRoot = Assert-ChildPath -Path $terminalRoot.FullName -Parent $extractedOutput
     $dubheExtractedRoot = Assert-ChildPath -Path (Join-Path $extractedOutput $dubheDirectoryName) -Parent $extractedOutput
