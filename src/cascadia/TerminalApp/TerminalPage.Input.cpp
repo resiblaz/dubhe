@@ -167,6 +167,10 @@ namespace winrt::TerminalApp::implementation
     // - <none>
     void TerminalPage::_KeyDownHandler(const Windows::Foundation::IInspectable& /*sender*/, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& e)
     {
+        if (_surfaceTabInlineRename.Active)
+        {
+            return;
+        }
         const auto keyStatus = e.KeyStatus();
         const auto vkey = gsl::narrow_cast<WORD>(e.OriginalKey());
         const auto scanCode = gsl::narrow_cast<WORD>(keyStatus.ScanCode);
@@ -532,20 +536,23 @@ namespace winrt::TerminalApp::implementation
     {
         const auto modifiers = _GetPressedModifierKeys();
 
-        if (down && vkey == VK_ESCAPE && _usageOverlayOpen)
+        if constexpr (DesktopUsageFeatureEnabled)
         {
-            _SetUsageOverlayOpen(false);
-            return true;
-        }
+            if (down && vkey == VK_ESCAPE && _usageOverlayOpen)
+            {
+                _SetUsageOverlayOpen(false);
+                return true;
+            }
 
-        if (down && vkey == 'Y' &&
-            modifiers.IsCtrlPressed() &&
-            modifiers.IsShiftPressed() &&
-            !modifiers.IsAltPressed() &&
-            !modifiers.IsWinPressed())
-        {
-            _ToggleUsageOverlay();
-            return true;
+            if (down && vkey == 'Y' &&
+                modifiers.IsCtrlPressed() &&
+                modifiers.IsShiftPressed() &&
+                !modifiers.IsAltPressed() &&
+                !modifiers.IsWinPressed())
+            {
+                _ToggleUsageOverlay();
+                return true;
+            }
         }
 
         if (_TryHandleWorkspaceNumberKey(vkey, scanCode, down, modifiers))

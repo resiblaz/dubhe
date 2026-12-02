@@ -233,14 +233,60 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0"
-                                   VerticalAlignment="Center"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Foreground="#FFF2F4F8"
-                                   Text="{x:Bind Title, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                        <Grid Grid.Column="0"
+                              Background="Transparent"
+                              DoubleTapped="_WorkspaceTitle_DoubleTapped"
+                              Tag="{Binding}">
+                            <TextBlock x:Name="WorkspaceRowTitleText"
+                                       VerticalAlignment="Center"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       Foreground="#FFF2F4F8"
+                                       Text="{x:Bind Title, Mode=OneWay}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                            <TextBox x:Name="WorkspaceRowRenameTextBox"
+                                     Height="26"
+                                     MinWidth="0"
+                                     MinHeight="0"
+                                     Padding="6,2,6,2"
+                                     VerticalAlignment="Center"
+                                     VerticalContentAlignment="Center"
+                                     Background="#0B0E16"
+                                     BorderBrush="#60A5FA"
+                                     BorderThickness="1"
+                                     CornerRadius="6"
+                                     DoubleTapped="_InlineRenameTextBox_DoubleTapped"
+                                     FontSize="13.5"
+                                     FontWeight="SemiBold"
+                                     Foreground="#F3F6FC"
+                                     IsSpellCheckEnabled="False"
+                                     KeyDown="_InlineRenameTextBox_KeyDown"
+                                     KeyUp="_InlineRenameTextBox_KeyUp"
+                                     LostFocus="_InlineRenameTextBox_LostFocus"
+                                     MaxLength="120"
+                                     Tag="{Binding}"
+                                     Visibility="Collapsed">
+                                <TextBox.Resources>
+                                    <SolidColorBrush x:Key="TextControlBackground" Color="#0B0E16" />
+                                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0E1320" />
+                                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0B0E16" />
+                                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#2A344A" />
+                                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#3C4E70" />
+                                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#60A5FA" />
+                                    <SolidColorBrush x:Key="TextControlForeground" Color="#F3F6FC" />
+                                    <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#F3F6FC" />
+                                    <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFFFFF" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#5F6D85" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#72819B" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#5F6D85" />
+                                    <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#3B82F6" />
+                                </TextBox.Resources>
+                                <TextBox.ContextFlyout>
+                                    <mtu:TextMenuFlyout />
+                                </TextBox.ContextFlyout>
+                            </TextBox>
+                        </Grid>
 
                         <Grid Grid.Column="1"
                               VerticalAlignment="Center">
@@ -773,10 +819,57 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock FontSize="12"
-                                   Text="{x:Bind Title, Mode=OneWay}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                        <Grid Grid.Column="0"
+                              Background="Transparent"
+                              DoubleTapped="_SurfaceTitle_DoubleTapped"
+                              Tag="{Binding}">
+                            <TextBlock x:Name="SurfaceRowTitleText"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       Text="{x:Bind Title, Mode=OneWay}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                            <TextBox x:Name="SurfaceRowRenameTextBox"
+                                     Height="22"
+                                     MinWidth="0"
+                                     MinHeight="0"
+                                     Padding="5,1,5,1"
+                                     VerticalAlignment="Center"
+                                     VerticalContentAlignment="Center"
+                                     Background="#0B0E16"
+                                     BorderBrush="#60A5FA"
+                                     BorderThickness="1"
+                                     CornerRadius="4"
+                                     DoubleTapped="_InlineRenameTextBox_DoubleTapped"
+                                     FontSize="12"
+                                     Foreground="#F3F6FC"
+                                     IsSpellCheckEnabled="False"
+                                     KeyDown="_InlineRenameTextBox_KeyDown"
+                                     KeyUp="_InlineRenameTextBox_KeyUp"
+                                     LostFocus="_InlineRenameTextBox_LostFocus"
+                                     MaxLength="120"
+                                     Tag="{Binding}"
+                                     Visibility="Collapsed">
+                                <TextBox.Resources>
+                                    <SolidColorBrush x:Key="TextControlBackground" Color="#0B0E16" />
+                                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0E1320" />
+                                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0B0E16" />
+                                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#2A344A" />
+                                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#3C4E70" />
+                                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#60A5FA" />
+                                    <SolidColorBrush x:Key="TextControlForeground" Color="#F3F6FC" />
+                                    <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#F3F6FC" />
+                                    <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFFFFF" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#5F6D85" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#72819B" />
+                                    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#5F6D85" />
+                                    <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#3B82F6" />
+                                </TextBox.Resources>
+                                <TextBox.ContextFlyout>
+                                    <mtu:TextMenuFlyout />
+                                </TextBox.ContextFlyout>
+                            </TextBox>
+                        </Grid>
                         <Border Grid.Column="1"
                                 Margin="4,0,0,0"
                                 Padding="4,0"
@@ -1185,7 +1278,10 @@
                                 Margin="0,0,2,0"
                                 Click="_SidebarUsage_Click"
                                 Content="&#xE9D2;"
-                                Style="{StaticResource SidebarHeaderIconButtonStyle}" />
+                                IsEnabled="False"
+                                IsTabStop="False"
+                                Style="{StaticResource SidebarHeaderIconButtonStyle}"
+                                Visibility="Collapsed" />
                         <Button x:Name="RemoteBridgeButton"
                                 x:Uid="WorkspaceSidebarRemoteBridgeButton"
                                 Grid.Column="2"
@@ -1886,7 +1982,9 @@
                             BorderThickness="0"
                             Click="_SidebarUsage_Click"
                             CornerRadius="10"
-                            IsTabStop="False">
+                            IsEnabled="False"
+                            IsTabStop="False"
+                            Visibility="Collapsed">
                         <Border Padding="7,3"
                                 Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
                                 BorderBrush="{StaticResource WorkspaceAgentThinkingBorderBrush}"

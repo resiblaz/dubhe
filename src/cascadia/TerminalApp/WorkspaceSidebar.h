@@ -61,6 +61,16 @@ namespace winrt::TerminalApp::implementation
         til::event<winrt::delegate<TerminalApp::WorkspaceItemViewModel, uint32_t>> ReorderWorkspaceRequested;
         til::event<winrt::delegate<TerminalApp::Tab, TerminalApp::WorkspaceItemViewModel, std::optional<uint32_t>>> MoveSurfaceRequested;
         til::event<winrt::delegate<>> ToggleUsageOverlayRequested;
+        til::event<winrt::delegate<TerminalApp::WorkspaceItemViewModel, winrt::hstring>> WorkspaceRenameCommitted;
+        til::event<winrt::delegate<TerminalApp::Tab, winrt::hstring>> SurfaceRenameCommitted;
+        til::event<winrt::delegate<>> InlineRenameEnded;
+
+        bool BeginRenameWorkspace(const TerminalApp::WorkspaceItemViewModel& item);
+        bool BeginRenameSurface(const TerminalApp::Tab& surface);
+        bool IsInlineRenaming() const noexcept;
+        void CommitInlineRename(bool restoreFocus = false);
+        void CancelInlineRename(bool restoreFocus = false);
+        Windows::UI::Xaml::Controls::TextBox ActiveInlineRenameTextBox() const noexcept;
 
         void UpdateUsageFooterSummary(const winrt::hstring& text);
         void SetFlatWorkspaceModeForTests(bool flat);
@@ -105,6 +115,12 @@ namespace winrt::TerminalApp::implementation
         void _WorkspaceItemCloseButton_PointerExited(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
         void _SurfaceItem_PointerEntered(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
         void _SurfaceItem_PointerExited(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
+        void _WorkspaceTitle_DoubleTapped(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::DoubleTappedRoutedEventArgs& args);
+        void _SurfaceTitle_DoubleTapped(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::DoubleTappedRoutedEventArgs& args);
+        void _InlineRenameTextBox_DoubleTapped(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::DoubleTappedRoutedEventArgs& args);
+        void _InlineRenameTextBox_KeyDown(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _InlineRenameTextBox_KeyUp(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _InlineRenameTextBox_LostFocus(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _Chevron_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _AddSurface_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _OpenDirectory_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
@@ -208,8 +224,24 @@ namespace winrt::TerminalApp::implementation
             bool operator==(const FilterHeaderState&) const noexcept = default;
         };
 
+        struct InlineRenameState
+        {
+            bool Active{ false };
+            bool PressedEnter{ false };
+            bool AwaitingInitialFocus{ false };
+            bool RestoredCanDragItems{ true };
+            uint64_t Generation{ 0 };
+            TerminalApp::WorkspaceSidebarRowKind Kind{ TerminalApp::WorkspaceSidebarRowKind::Workspace };
+            TerminalApp::WorkspaceItemViewModel Workspace{ nullptr };
+            TerminalApp::Tab Surface{ nullptr };
+            winrt::hstring InitialText{};
+            Windows::UI::Xaml::FrameworkElement TitleElement{ nullptr };
+            Windows::UI::Xaml::Controls::TextBox TextBox{ nullptr };
+        };
+
         std::unordered_map<uint32_t, SidebarProcessState> _processStates;
         TerminalApp::WorkspaceSidebarRow _dragRow{ nullptr };
+        InlineRenameState _inlineRename{};
         std::optional<FilterHeaderState> _lastFilterHeaderState;
         WorkspaceRemoteBridge _remoteBridge;
         RemoteBridgeStatus _remoteBridgeStatus;
@@ -238,6 +270,10 @@ namespace winrt::TerminalApp::implementation
         void _UpdateFilterHeader(const SidebarProjection& projection);
         void _SyncListSelection();
         void _SelectRelativeRow(int32_t delta);
+        bool _BeginInlineRenameRow(const TerminalApp::WorkspaceSidebarRow& row, uint32_t rowIndex, const winrt::hstring& initialText);
+        void _EndInlineRename(bool commit, bool restoreFocus);
+        bool _IsInlineRenamingRow(const TerminalApp::WorkspaceSidebarRow& row) const noexcept;
+        void _ValidateInlineRenameTarget();
     };
 }
 

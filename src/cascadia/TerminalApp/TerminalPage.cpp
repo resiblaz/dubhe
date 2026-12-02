@@ -310,6 +310,24 @@ namespace winrt::TerminalApp::implementation
                 page->_ToggleUsageOverlay();
             }
         });
+        workspaceSidebarImpl->WorkspaceRenameCommitted([weakThis{ get_weak() }](const auto& item, const winrt::hstring& newTitle) {
+            if (const auto page = weakThis.get())
+            {
+                page->_ApplyWorkspaceRename(item, newTitle);
+            }
+        });
+        workspaceSidebarImpl->SurfaceRenameCommitted([weakThis{ get_weak() }](const auto& surface, const winrt::hstring& newTitle) {
+            if (const auto page = weakThis.get())
+            {
+                page->_ApplySurfaceRename(surface, newTitle);
+            }
+        });
+        workspaceSidebarImpl->InlineRenameEnded([weakThis{ get_weak() }]() {
+            if (const auto page = weakThis.get())
+            {
+                page->_FocusCurrentTab(true);
+            }
+        });
 
         _workspaceSidebar.PinRequested({ get_weak(), &TerminalPage::_WorkspacePinRequested });
         _workspaceSidebar.CloseRequested({ get_weak(), &TerminalPage::_WorkspaceCloseRequested });

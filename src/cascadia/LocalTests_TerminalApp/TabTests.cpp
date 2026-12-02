@@ -141,6 +141,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(CreateTerminalPage);
         TEST_METHOD(CreateWorkspaceSidebarXamlType);
         TEST_METHOD(WorkspaceSidebarAdaptsToWindowModes);
+        TEST_METHOD(WorkspaceSidebarHidesDesktopUsageEntryPoints);
         TEST_METHOD(WorkspaceSidebarThreeLevelTreeAndCrossWorkspaceMove);
         TEST_METHOD(WorkspaceItemViewModelTracksTab);
         TEST_METHOD(WorkspaceGroupsMultipleTerminalSurfaces);
@@ -154,6 +155,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceAutomationTargetsExactSurface);
         TEST_METHOD(WorkspaceNamesSurviveSurfaceChangesAndRestore);
         TEST_METHOD(WorkspaceNamesRenameOverlayUpdatesTitleAndCloses);
+        TEST_METHOD(WorkspaceNamesInlineRenameUpdatesWorkspaceAndSurfaces);
         TEST_METHOD(WorkspaceEnvironmentUsesAuthoritativeRoutingMetadata);
         TEST_METHOD(WorkspaceWorkingDirectoryDisplayIsFolderName);
         TEST_METHOD(WorkspaceWorkingDirectoryTracksFirstSurface);
@@ -761,6 +763,192 @@ namespace TerminalAppLocalTests
             page->_CloseWorkspaceInputModal(true);
             VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
             VERIFY_ARE_EQUAL(winrt::Windows::UI::Xaml::Visibility::Collapsed, page->WorkspaceInputOverlayRoot().Visibility());
+
+            page = nullptr;
+        });
+    }
+
+    void TabTests::WorkspaceNamesInlineRenameUpdatesWorkspaceAndSurfaces()
+    {
+        static constexpr std::wstring_view settingsJson{ LR"(
+        {
+            "defaultProfile": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+            "tabLayout": "workspaceSidebar",
+            "showTabsInTitlebar": false,
+            "profiles": [
+                {
+                    "name": "profile0",
+                    "guid": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+                    "closeOnExit": "never"
+                }
+            ]
+        })" };
+
+        CascadiaSettings settings{ settingsJson, {} };
+        VERIFY_IS_NOT_NULL(settings);
+
+        winrt::com_ptr<winrt::TerminalApp::implementation::TerminalPage> page{ nullptr };
+        _initializeTerminalPage(page, settings);
+
+        TestOnUIThread([&]() {
+            const auto sidebar = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceSidebar>(page->_workspaceSidebar);
+            const auto item = page->_WorkspaceItems().GetAt(0);
+            const auto itemImpl = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceItemViewModel>(item);
+            const auto originalWorkspaceTitle = item.Title();
+            const auto originalCanDrag = page->_workspaceSidebar.WorkspaceList().CanDragItems();
+
+            // 1. Workspace inline rename opens directly in the sidebar card without the modal overlay.
+            page->_RenameWorkspace(item);
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+            VERIFY_IS_TRUE(sidebar->IsInlineRenaming());
+            const auto wsBox = sidebar->ActiveInlineRenameTextBox();
+            VERIFY_IS_NOT_NULL(wsBox);
+            VERIFY_ARE_EQUAL(Visibility::Visible, wsBox.Visibility());
+            VERIFY_ARE_EQUAL(originalWorkspaceTitle, wsBox.Text());
+            VERIFY_IS_FALSE(page->_workspaceSidebar.WorkspaceList().CanDragItems());
+
+            // Committing unchanged text must not freeze the dynamic default title into CustomName.
+            sidebar->CommitInlineRename(true);
+            VERIFY_IS_FALSE(sidebar->IsInlineRenaming());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, wsBox.Visibility());
+            VERIFY_ARE_EQUAL(originalCanDrag, page->_workspaceSidebar.WorkspaceList().CanDragItems());
+            VERIFY_IS_TRUE(itemImpl->CustomName().empty());
+
+            // Committing trimmed custom text updates workspace title inline.
+            page->_RenameWorkspace(item);
+            VERIFY_IS_TRUE(sidebar->IsInlineRenaming());
+            sidebar->ActiveInlineRenameTextBox().Text(L"  Dubhe Inline  ");
+            sidebar->CommitInlineRename(true);
+            VERIFY_IS_FALSE(sidebar->IsInlineRenaming());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"Dubhe Inline" }, item.Title());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"Dubhe Inline" }, itemImpl->CustomName());
+
+            // Cancelling discards edits.
+            page->_RenameWorkspace(item);
+            VERIFY_IS_TRUE(sidebar->IsInlineRenaming());
+            sidebar->ActiveInlineRenameTextBox().Text(L"Discarded Workspace");
+            sidebar->CancelInlineRename(true);
+            VERIFY_IS_FALSE(sidebar->IsInlineRenaming());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"Dubhe Inline" }, item.Title());
+
+            // Clearing with whitespace restores the default workspace title.
+            page->_RenameWorkspace(item);
+            VERIFY_IS_TRUE(sidebar->IsInlineRenaming());
+            sidebar->ActiveInlineRenameTextBox().Text(L"   ");
+            sidebar->CommitInlineRename(true);
+            VERIFY_IS_TRUE(itemImpl->CustomName().empty());
+            VERIFY_ARE_EQUAL(originalWorkspaceTitle, item.Title());
+
+            // Collapsed (non-narrow) sidebar auto-expands for inline rename instead of popping a modal.
+            sidebar->IsExpanded(false);
+            VERIFY_IS_FALSE(sidebar->IsExpanded());
+            page->_RenameWorkspace(item);
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+            VERIFY_IS_TRUE(sidebar->IsExpanded());
+            VERIFY_IS_TRUE(sidebar->IsInlineRenaming());
+            sidebar->CancelInlineRename(true);
+
+            // 2. Default flat mode: surface rename edits inline in the top WorkspaceSurfaceTabs bar.
+            const auto surface = item.SourceTab();
+            const auto originalSurfaceTitle = surface.Title();
+            page->_WorkspaceRenameSurfaceRequested(nullptr, surface);
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+            VERIFY_IS_FALSE(sidebar->IsInlineRenaming());
+            VERIFY_IS_TRUE(page->_IsInlineRenamingSurfaceTab());
+            const auto tabBox = page->_ActiveSurfaceTabInlineRenameTextBox();
+            VERIFY_IS_NOT_NULL(tabBox);
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabBox.Visibility());
+            VERIFY_ARE_EQUAL(originalSurfaceTitle, tabBox.Text());
+
+            tabBox.Text(L"  Build Runner  ");
+            page->_CommitInlineRenameSurfaceTab(true);
+            VERIFY_IS_FALSE(page->_IsInlineRenamingSurfaceTab());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabBox.Visibility());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"Build Runner" }, surface.Title());
+
+            // Cancelling top surface tab inline rename discards edits.
+            VERIFY_IS_TRUE(page->_BeginInlineRenameSurfaceTab(surface));
+            page->_ActiveSurfaceTabInlineRenameTextBox().Text(L"Discarded Surface");
+            page->_CancelInlineRenameSurfaceTab(true);
+            VERIFY_IS_FALSE(page->_IsInlineRenamingSurfaceTab());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"Build Runner" }, surface.Title());
+
+            // Clearing top surface tab inline rename resets to default tab title.
+            VERIFY_IS_TRUE(page->_BeginInlineRenameSurfaceTab(surface));
+            page->_ActiveSurfaceTabInlineRenameTextBox().Text(L"   ");
+            page->_CommitInlineRenameSurfaceTab(true);
+            VERIFY_ARE_EQUAL(originalSurfaceTitle, surface.Title());
+
+            // 3. Tree mode: sidebar surface row edits inline directly in WorkspaceSidebar.
+            sidebar->SetFlatWorkspaceModeForTests(false);
+            sidebar->RefreshTree();
+            page->_WorkspaceRenameSurfaceRequested(nullptr, surface);
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+            VERIFY_IS_TRUE(sidebar->IsInlineRenaming());
+            VERIFY_IS_FALSE(page->_IsInlineRenamingSurfaceTab());
+            const auto treeSurfaceBox = sidebar->ActiveInlineRenameTextBox();
+            VERIFY_IS_NOT_NULL(treeSurfaceBox);
+            VERIFY_ARE_EQUAL(Visibility::Visible, treeSurfaceBox.Visibility());
+            treeSurfaceBox.Text(L"Tree Surface");
+            sidebar->CommitInlineRename(true);
+            VERIFY_IS_FALSE(sidebar->IsInlineRenaming());
+            VERIFY_ARE_EQUAL(winrt::hstring{ L"Tree Surface" }, surface.Title());
+            sidebar->SetFlatWorkspaceModeForTests(true);
+
+            // 4. Narrow window fallback: falls back to WorkspaceInputOverlayRoot when sidebar cannot expand.
+            page->_UpdateWorkspaceSidebarForWindowWidth(winrt::TerminalApp::implementation::WorkspaceSidebar::NarrowWindowThreshold - 1.0);
+            VERIFY_IS_TRUE(sidebar->IsWindowNarrow());
+            page->_RenameWorkspace(item);
+            VERIFY_IS_FALSE(sidebar->IsInlineRenaming());
+            VERIFY_IS_TRUE(page->_workspaceInputOverlayOpen);
+            page->_CloseWorkspaceInputModal(true);
+            VERIFY_IS_FALSE(page->_workspaceInputOverlayOpen);
+
+            page = nullptr;
+        });
+    }
+
+    void TabTests::WorkspaceSidebarHidesDesktopUsageEntryPoints()
+    {
+        static constexpr std::wstring_view settingsJson{ LR"(
+        {
+            "defaultProfile": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+            "tabLayout": "workspaceSidebar",
+            "showTabsInTitlebar": false,
+            "profiles": [
+                {
+                    "name": "profile0",
+                    "guid": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+                    "closeOnExit": "never"
+                }
+            ]
+        })" };
+
+        CascadiaSettings settings{ settingsJson, {} };
+        VERIFY_IS_NOT_NULL(settings);
+
+        winrt::com_ptr<winrt::TerminalApp::implementation::TerminalPage> page{ nullptr };
+        _initializeTerminalPage(page, settings);
+
+        TestOnUIThread([&]() {
+            const auto headerUsageButton = page->_workspaceSidebar.FindName(L"SidebarUsageButton").try_as<Button>();
+            const auto footerUsageButton = page->_workspaceSidebar.FindName(L"SidebarFooterUsageButton").try_as<Button>();
+            VERIFY_IS_NOT_NULL(headerUsageButton);
+            VERIFY_IS_NOT_NULL(footerUsageButton);
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, headerUsageButton.Visibility());
+            VERIFY_IS_FALSE(headerUsageButton.IsEnabled());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, footerUsageButton.Visibility());
+            VERIFY_IS_FALSE(footerUsageButton.IsEnabled());
+
+            VERIFY_ARE_EQUAL(0ull, page->_usageRefreshGeneration);
+            VERIFY_IS_FALSE(page->_usageOverlayLoaded);
+            VERIFY_IS_FALSE(page->_usageOverlayOpen);
+
+            page->_ToggleUsageOverlay();
+            page->_SetUsageOverlayOpen(true);
+            VERIFY_ARE_EQUAL(0ull, page->_usageRefreshGeneration);
+            VERIFY_IS_FALSE(page->_usageOverlayLoaded);
+            VERIFY_IS_FALSE(page->_usageOverlayOpen);
 
             page = nullptr;
         });

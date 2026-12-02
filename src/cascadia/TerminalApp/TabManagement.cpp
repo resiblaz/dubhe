@@ -395,6 +395,14 @@ namespace winrt::TerminalApp::implementation
             const auto titleBarVisible = isVisible || (_SidebarController().Enabled && navigationVisible);
             _tabRow.Height(titleBarVisible ? NAN : 0);
         }
+        if (!(_SidebarController().Enabled && navigationVisible))
+        {
+            if (_workspaceSidebar)
+            {
+                winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar)->CommitInlineRename(false);
+            }
+            _CommitInlineRenameSurfaceTab(false);
+        }
         if (_workspaceSidebar)
         {
             _workspaceSidebar.Visibility(_SidebarController().Enabled && navigationVisible ? Visibility::Visible : Visibility::Collapsed);
@@ -614,6 +622,10 @@ namespace winrt::TerminalApp::implementation
     // NOTE: Don't call this directly, but rather `tab.Close()`.
     void TerminalPage::_RemoveTab(const winrt::TerminalApp::Tab& tab)
     {
+        if (_surfaceTabInlineRename.Active && _surfaceTabInlineRename.Surface == tab)
+        {
+            _CancelInlineRenameSurfaceTab(false);
+        }
         uint32_t tabIndex{};
         if (!_tabs.IndexOf(tab, tabIndex))
         {

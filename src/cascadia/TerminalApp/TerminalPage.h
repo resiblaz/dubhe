@@ -357,6 +357,7 @@ namespace winrt::TerminalApp::implementation
 
         bool _activated{ false };
         bool _visible{ true };
+        static constexpr bool DesktopUsageFeatureEnabled{ false };
         bool _usageOverlayLoaded{ false };
         bool _usageOverlayOpen{ false };
         bool _usageRange7d{ false };
@@ -368,6 +369,18 @@ namespace winrt::TerminalApp::implementation
         bool _workspaceInputOverlayOpen{ false };
         bool _workspaceInputPressedEnter{ false };
         std::function<bool(const winrt::hstring&, winrt::hstring&)> _workspaceInputSubmitHandler;
+
+        struct SurfaceTabInlineRenameState
+        {
+            bool Active{ false };
+            bool PressedEnter{ false };
+            bool AwaitingInitialFocus{ false };
+            uint64_t Generation{ 0 };
+            TerminalApp::Tab Surface{ nullptr };
+            winrt::hstring InitialText;
+            Windows::UI::Xaml::UIElement TitleElement{ nullptr };
+            Windows::UI::Xaml::Controls::TextBox TextBox{ nullptr };
+        } _surfaceTabInlineRename;
 
         std::vector<std::vector<Microsoft::Terminal::Settings::Model::ActionAndArgs>> _previouslyClosedPanesAndTabs{};
 
@@ -511,6 +524,20 @@ namespace winrt::TerminalApp::implementation
         void _WorkspaceReorderRequested(const TerminalApp::WorkspaceItemViewModel& item, uint32_t targetIndex);
         void _WorkspaceMoveSurfaceRequested(const TerminalApp::Tab& surface, const TerminalApp::WorkspaceItemViewModel& targetWorkspace, std::optional<uint32_t> targetIndex);
         void _WorkspaceSurfaceTabs_SelectionChanged(const IInspectable& sender, const Windows::UI::Xaml::Controls::SelectionChangedEventArgs& eventArgs);
+        void _WorkspaceSurfaceTabs_KeyDown(const IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _WorkspaceSurfaceTabRename_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
+        void _WorkspaceSurfaceTabSplit_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
+        void _WorkspaceSurfaceTabTitle_DoubleTapped(const IInspectable& sender, const Windows::UI::Xaml::Input::DoubleTappedRoutedEventArgs& args);
+        void _WorkspaceSurfaceTabRenameTextBox_DoubleTapped(const IInspectable& sender, const Windows::UI::Xaml::Input::DoubleTappedRoutedEventArgs& args);
+        void _WorkspaceSurfaceTabRenameTextBox_KeyDown(const IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _WorkspaceSurfaceTabRenameTextBox_KeyUp(const IInspectable& sender, const Windows::UI::Xaml::Input::KeyRoutedEventArgs& args);
+        void _WorkspaceSurfaceTabRenameTextBox_LostFocus(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        bool _BeginInlineRenameSurfaceTab(const TerminalApp::Tab& surface);
+        void _CommitInlineRenameSurfaceTab(bool restoreFocus = true);
+        void _CancelInlineRenameSurfaceTab(bool restoreFocus = true);
+        void _EndInlineRenameSurfaceTab(bool commit, bool restoreFocus);
+        bool _IsInlineRenamingSurfaceTab() const noexcept;
+        Windows::UI::Xaml::Controls::TextBox _ActiveSurfaceTabInlineRenameTextBox() const noexcept;
         void _WorkspaceSurfaceTabClose_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
         void _WorkspaceSurfaceNewTab_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
         void _WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
@@ -559,6 +586,8 @@ namespace winrt::TerminalApp::implementation
         void _MarkWorkspaceNotificationsReadForActivePane(const winrt::com_ptr<Tab>& tab);
         void _RefreshWorkspaceNotifications();
         void _RenameWorkspace(TerminalApp::WorkspaceItemViewModel item);
+        void _ApplyWorkspaceRename(const TerminalApp::WorkspaceItemViewModel& item, const winrt::hstring& newTitle);
+        void _ApplySurfaceRename(const TerminalApp::Tab& surface, const winrt::hstring& newTitle);
         void _OpenWorkspaceInputModal(std::wstring_view iconGlyph,
                                       const winrt::hstring& title,
                                       const winrt::hstring& subtitle,
