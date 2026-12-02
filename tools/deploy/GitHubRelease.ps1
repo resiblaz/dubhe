@@ -203,8 +203,22 @@ function Invoke-ReleasePortableSmoke
 
 function Write-ReleaseChecksums
 {
-    param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$PackageName)
-    $lines = foreach ($name in @($PackageName, 'release.json'))
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][string]$PackageName,
+        [string[]]$AdditionalFiles = @()
+    )
+    $names = [Collections.Generic.List[string]]::new()
+    $names.Add($PackageName)
+    foreach ($extra in $AdditionalFiles)
+    {
+        if (-not [string]::IsNullOrWhiteSpace($extra))
+        {
+            $names.Add($extra)
+        }
+    }
+    $names.Add('release.json')
+    $lines = foreach ($name in $names)
     {
         "$(Get-ReleaseSha256 (Join-Path $Directory $name))  $name"
     }
@@ -242,25 +256,51 @@ function Get-WinmuxReleaseBundle
         throw 'Release package or notes differ from the frozen manifest.'
     }
     $manifestHash = Get-ReleaseSha256 $manifestPath
-    $expectedSums = @(
-        "$($data.package.sha256)  $packageName",
-        "$manifestHash  release.json")
+    $expectedSums = [Collections.Generic.List[string]]::new()
+    $expectedSums.Add("$($data.package.sha256)  $packageName")
+    $assets = [Collections.Generic.List[string]]::new()
+    $assets.Add($package)
+    $assetHashes = @{
+        $packageName = $data.package.sha256
+        'release.json' = $manifestHash
+    }
+    $mobileApkProp = $data.PSObject.Properties['mobileApk']
+    if ($null -ne $mobileApkProp -and $null -ne $mobileApkProp.Value)
+    {
+        $mobileApk = $mobileApkProp.Value
+        if ($mobileApk.name -cnotmatch '^dubhe_mobile_v[0-9A-Za-z._-]+_android\.apk$' -or
+            $mobileApk.sha256 -cnotmatch '^[0-9a-f]{64}$')
+        {
+            throw 'Release manifest mobile APK metadata is invalid.'
+        }
+        $mobileApkPath = Join-Path $directory $mobileApk.name
+        if (-not (Test-Path -LiteralPath $mobileApkPath -PathType Leaf) -or
+            (Get-ReleaseSha256 $mobileApkPath) -cne $mobileApk.sha256 -or
+            (Get-Item -LiteralPath $mobileApkPath).Length -ne $mobileApk.size)
+        {
+            throw 'Release mobile APK differs from the frozen manifest.'
+        }
+        $expectedSums.Add("$($mobileApk.sha256)  $($mobileApk.name)")
+        $assets.Add($mobileApkPath)
+        $assetHashes[$mobileApk.name] = $mobileApk.sha256
+    }
+    $expectedSums.Add("$manifestHash  release.json")
     $actualSums = @(Get-Content -LiteralPath (Join-Path $directory 'SHA256SUMS.txt'))
     if (($actualSums -join [char]10) -cne ($expectedSums -join [char]10))
     {
         throw 'SHA256SUMS.txt does not match the frozen ZIP and manifest.'
     }
     Assert-X64PortableArchive $package $data.version
+    $checksumsPath = Join-Path $directory 'SHA256SUMS.txt'
+    $assets.Add($manifestPath)
+    $assets.Add($checksumsPath)
+    $assetHashes['SHA256SUMS.txt'] = Get-ReleaseSha256 $checksumsPath
     return [pscustomobject]@{
         Data = $data
         Directory = $directory
         Notes = $notes
-        Assets = @($package, $manifestPath, (Join-Path $directory 'SHA256SUMS.txt'))
-        AssetHashes = @{
-            $packageName = $data.package.sha256
-            'release.json' = $manifestHash
-            'SHA256SUMS.txt' = Get-ReleaseSha256 (Join-Path $directory 'SHA256SUMS.txt')
-        }
+        Assets = @($assets)
+        AssetHashes = $assetHashes
     }
 }
 

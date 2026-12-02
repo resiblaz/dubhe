@@ -2,7 +2,9 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$Version,
-    [switch]$Prerelease
+    [switch]$Prerelease,
+    [switch]$IncludeBridgeExe,
+    [switch]$IncludeMobileApk
 )
 
 Set-StrictMode -Version Latest
@@ -29,7 +31,9 @@ $destination = Join-Path $parent $Version
 if (Test-Path -LiteralPath $destination)
 {
     $existing = Get-WinmuxReleaseBundle (Join-Path $destination 'release.json')
+    $existingHasMobileApk = $null -ne $existing.Data.PSObject.Properties['mobileApk'] -and $null -ne $existing.Data.mobileApk
     if ($existing.Data.sourceCommit -cne $commit -or $existing.Data.prerelease -ne [bool]$Prerelease -or
+        $existingHasMobileApk -ne [bool]$IncludeMobileApk -or
         [IO.File]::ReadAllText($existing.Notes) -cne $notes)
     {
         throw 'This release version is already frozen with different source or metadata. Use a new version.'
@@ -72,7 +76,20 @@ try
     finally { $msix.Dispose() }
 
     $sourcePackageHash = Get-ReleaseSha256 $packagePath
-    $portable = & (Join-Path $PSScriptRoot 'build-portable-release.ps1') -SkipBuild -NoLaunch -PackagePath $packagePath -OutputDirectory $work
+    $portableParams = @{
+        SkipBuild = $true
+        NoLaunch = $true
+        PackagePath = $packagePath
+        OutputDirectory = $work
+    }
+    if ($IncludeBridgeExe)
+    {
+        $bridgeTest = Join-Path $repoRoot 'tools/remote-bridge/test/bridge.test.mjs'
+        & node --test $bridgeTest
+        if ($LASTEXITCODE -ne 0) { throw "Remote Bridge unit tests failed ($LASTEXITCODE)." }
+        $portableParams.IncludeBridgeExe = $true
+    }
+    $portable = & (Join-Path $PSScriptRoot 'build-portable-release.ps1') @portableParams
     if ($portable.Version -cne $Version -or $portable.SourcePackage -cne $packagePath -or
         (Get-ReleaseSha256 $packagePath) -cne $sourcePackageHash)
     {
@@ -82,6 +99,35 @@ try
     $package = Join-Path $staging $packageName
     Copy-Item -LiteralPath $portable.Package -Destination $package
     Invoke-ReleasePortableSmoke $package $Version
+
+    $mobileApkData = $null
+    $additionalChecksumFiles = @()
+    if ($IncludeMobileApk)
+    {
+        $gradlePath = Join-Path $repoRoot 'mobile/android/app/build.gradle.kts'
+        $gradleText = [IO.File]::ReadAllText($gradlePath)
+        if ($gradleText -notmatch 'versionName\s*=\s*"([^"]+)"')
+        {
+            throw 'Could not determine Android versionName from mobile/android/app/build.gradle.kts.'
+        }
+        $mobileVersionName = $Matches[1]
+        $mobileVersionCode = if ($gradleText -match 'versionCode\s*=\s*(\d+)') { [int]$Matches[1] } else { 0 }
+        & (Join-Path $repoRoot 'mobile/android/build-apk.ps1') -Release
+        if ($LASTEXITCODE -ne 0) { throw "Android Release APK build failed ($LASTEXITCODE)." }
+        $apkSource = Join-Path $repoRoot 'mobile/android/app/build/outputs/apk/release/app-release.apk'
+        $mobileApkName = "dubhe_mobile_v$($mobileVersionName)_android.apk"
+        $mobileApkPath = Join-Path $staging $mobileApkName
+        Copy-Item -LiteralPath $apkSource -Destination $mobileApkPath
+        $mobileApkData = [ordered]@{
+            name = $mobileApkName
+            sha256 = Get-ReleaseSha256 $mobileApkPath
+            size = (Get-Item -LiteralPath $mobileApkPath).Length
+            versionName = $mobileVersionName
+            versionCode = $mobileVersionCode
+        }
+        $additionalChecksumFiles = @($mobileApkName)
+    }
+
     $null = Assert-WinmuxReleaseSource $repoRoot $commit
     Write-ReleaseUtf8 (Join-Path $staging 'release-notes.md') $notes
     $data = [ordered]@{
@@ -105,8 +151,12 @@ try
         }
         notesSha256 = Get-ReleaseSha256 (Join-Path $staging 'release-notes.md')
     }
+    if ($null -ne $mobileApkData)
+    {
+        $data.mobileApk = $mobileApkData
+    }
     Write-ReleaseUtf8 (Join-Path $staging 'release.json') (($data | ConvertTo-Json -Depth 6) + [char]10)
-    Write-ReleaseChecksums $staging $packageName
+    Write-ReleaseChecksums $staging $packageName -AdditionalFiles $additionalChecksumFiles
     $null = Get-WinmuxReleaseBundle (Join-Path $staging 'release.json')
     $null = Assert-WinmuxReleaseSource $repoRoot $commit
     [IO.Directory]::Move($staging, $destination)

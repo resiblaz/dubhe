@@ -36,8 +36,16 @@ function Save-ReleaseFixture
 {
     $script:fixture.package.sha256 = Get-ReleaseSha256 $package
     $script:fixture.package.size = (Get-Item -LiteralPath $package).Length
+    $additional = @()
+    if ($script:fixture.Contains('mobileApk') -and $null -ne $script:fixture.mobileApk)
+    {
+        $apkFile = Join-Path $testRoot $script:fixture.mobileApk.name
+        $script:fixture.mobileApk.sha256 = Get-ReleaseSha256 $apkFile
+        $script:fixture.mobileApk.size = (Get-Item -LiteralPath $apkFile).Length
+        $additional = @($script:fixture.mobileApk.name)
+    }
     Write-ReleaseUtf8 $manifest ($script:fixture | ConvertTo-Json -Depth 8)
-    Write-ReleaseChecksums $testRoot $packageName
+    Write-ReleaseChecksums $testRoot $packageName -AdditionalFiles $additional
 }
 
 function Reset-ReleaseMock
@@ -53,6 +61,7 @@ function Reset-ReleaseMock
         Release = $null
         Cloud = $cloud
         FailUpload = $null
+        ExpectedAssets = 3
         Mutations = [Collections.Generic.List[string]]::new()
         Downloads = 0
         Latest = $false
@@ -231,7 +240,7 @@ try
                 return
             }
             'edit' {
-                if ($state.Release.assets.Count -ne 3 -or $state.Downloads -eq 0) { throw 'Publishing before verification.' }
+                if ($state.Release.assets.Count -ne $state.ExpectedAssets -or $state.Downloads -eq 0) { throw 'Publishing before verification.' }
                 $state.Release.draft = $false
                 $state.Latest = $a -contains '--latest'
                 $state.Mutations.Add('publish')
@@ -354,6 +363,22 @@ exit 0
     $null = & $publishScript -Manifest $manifest
     $null = & $publishScript -Manifest $manifest -Publish
     Assert-ReleaseTest ($global:WinmuxReleaseTest.Release.prerelease -and -not $global:WinmuxReleaseTest.Latest) 'A prerelease must not become Latest.'
+
+    # Verify optional Android APK asset handling in bundle validation, draft upload, and publish.
+    $apkName = 'dubhe_mobile_v0.1.0_android.apk'
+    $apkPath = Join-Path $testRoot $apkName
+    Write-ReleaseUtf8 $apkPath 'fake-apk-payload'
+    $script:fixture.prerelease = $false
+    $script:fixture.mobileApk = [ordered]@{ name = $apkName; sha256 = ''; size = 0; versionName = '0.1.0'; versionCode = 3 }
+    Save-ReleaseFixture
+    $bundleWithApk = Get-WinmuxReleaseBundle $manifest
+    Assert-ReleaseTest ($bundleWithApk.Assets.Count -eq 4) 'A bundle with mobileApk should include 4 verified assets.'
+    Reset-ReleaseMock
+    $global:WinmuxReleaseTest.ExpectedAssets = 4
+    $null = & $publishScript -Manifest $manifest
+    Assert-ReleaseTest ($global:WinmuxReleaseTest.Release.draft -and $global:WinmuxReleaseTest.Release.assets.Count -eq 4) 'A draft with mobileApk should upload and verify all 4 assets.'
+    $null = & $publishScript -Manifest $manifest -Publish
+    Assert-ReleaseTest (-not $global:WinmuxReleaseTest.Release.draft -and $global:WinmuxReleaseTest.Latest) 'A verified release with mobileApk should publish as Latest.'
     Write-Host "PASS: $assertions offline GitHub release assertions"
 }
 finally
