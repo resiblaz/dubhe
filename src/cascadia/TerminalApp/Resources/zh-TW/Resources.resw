@@ -1120,4 +1120,106 @@
   <data name="ConclusionSidebar_UntitledSession" xml:space="preserve">
     <value>Untitled session</value>
   </data>
+  <data name="AgyAccounts_Title" xml:space="preserve">
+    <value>帳號切換</value>
+  </data>
+  <data name="AgyAccounts_NoConnection" xml:space="preserve">
+    <value>尚未連接帳號切換服務。你可以在終端機開啟 agy，使用官方登入。</value>
+  </data>
+  <data name="AgyAccounts_OpenTerminal" xml:space="preserve">
+    <value>在終端機開啟 agy</value>
+  </data>
+  <data name="AgyAccounts_LaunchFailed" xml:space="preserve">
+    <value>無法啟動 agy，請確認是否已安裝 Antigravity CLI。</value>
+  </data>
+  <data name="AgyAccounts_Scope" xml:space="preserve">
+    <value>新開的 agy 工作階段會使用所選帳號。切換後請重新啟動 Antigravity 桌面版。</value>
+  </data>
+  <data name="AgyAccounts_Add" xml:space="preserve">
+    <value>新增帳號</value>
+  </data>
+  <data name="AgyAccounts_Refresh" xml:space="preserve">
+    <value>重新整理</value>
+  </data>
+  <data name="AgyAccounts_Current" xml:space="preserve">
+    <value>目前帳號</value>
+  </data>
+  <data name="AgyAccounts_NeedsSignIn" xml:space="preserve">
+    <value>需要重新登入</value>
+  </data>
+  <data name="AgyAccounts_Switch" xml:space="preserve">
+    <value>切換</value>
+  </data>
+  <data name="AgyAccounts_Remove" xml:space="preserve">
+    <value>移除</value>
+  </data>
+  <data name="AgyAccounts_Unverified" xml:space="preserve">
+    <value>無法確認目前帳號。請重新整理清單後再重試。</value>
+  </data>
+  <data name="AgyAccounts_Failed" xml:space="preserve">
+    <value>帳號服務無法完成操作。</value>
+  </data>
+  <data name="AgyAccounts_Missing" xml:space="preserve">
+    <value>此帳號已不在清單中。</value>
+  </data>
+  <data name="AgyAccounts_Empty" xml:space="preserve">
+    <value>尚無已儲存的帳號。</value>
+  </data>
+  <data name="AgyAccounts_AddWaiting" xml:space="preserve">
+    <value>請在 agy 終端機登入 Google，完成後帳號會自動出現在這裡。</value>
+  </data>
+  <data name="AgyAccounts_Added" xml:space="preserve">
+    <value>已新增帳號。</value>
+  </data>
+  <data name="AgyAccounts_AddTimeout" xml:space="preserve">
+    <value>此次登入已結束。如果 agy 仍未登入，先前的登入已還原。</value>
+  </data>
+  <data name="AgyAccounts_Cancel" xml:space="preserve">
+    <value>取消登入</value>
+  </data>
+  <data name="AgyAccounts_WrongAccount" xml:space="preserve">
+    <value>你登入了另一個 Google 帳號，原帳號仍需重新登入。</value>
+  </data>
+  <data name="AgyAccounts_RetrySwitch" xml:space="preserve">
+    <value>重試帳號同步</value>
+  </data>
+  <data name="AgyAccounts_QueryQuota" xml:space="preserve">
+    <value>查詢額度</value>
+  </data>
+  <data name="AgyAccounts_Querying" xml:space="preserve">
+    <value>正在透過 agy 查詢額度…</value>
+  </data>
+  <data name="AgyAccounts_QuotaUpdated" xml:space="preserve">
+    <value>額度已更新。</value>
+  </data>
+  <data name="AgyAccounts_QuotaFailed" xml:space="preserve">
+    <value>agy 未能傳回額度，請檢查登入狀態後重試。</value>
+  </data>
+  <data name="AgyAccounts_SnapshotOnly" xml:space="preserve">
+    <value>僅目前的 Google 登入且閘道關閉時可查詢即時額度。有歷史紀錄時顯示上次查詢結果。</value>
+  </data>
+  <data name="AgyAccounts_QuotaAsOf" xml:space="preserve">
+    <value>上次查詢額度於 {0} {1}</value>
+  </data>
+  <data name="AgyAccounts_QuotaRemaining" xml:space="preserve">
+    <value>{0} · 剩餘 {1}%</value>
+  </data>
+  <data name="AgyAccounts_QuotaResets" xml:space="preserve">
+    <value>重設時間 {0}</value>
+  </data>
+  <data name="AgyAccounts_Gemini5h" xml:space="preserve">
+    <value>Gemini · 5 小時</value>
+  </data>
+  <data name="AgyAccounts_GeminiWeek" xml:space="preserve">
+    <value>Gemini · 每週</value>
+  </data>
+  <data name="AgyAccounts_ArgonWeek" xml:space="preserve">
+    <value>Gemini Argon · 每週</value>
+  </data>
+  <data name="AgyAccounts_Third5h" xml:space="preserve">
+    <value>Claude / GPT · 5 小時</value>
+  </data>
+  <data name="AgyAccounts_ThirdWeek" xml:space="preserve">
+    <value>Claude / GPT · 每週</value>
+  </data>
 </root>

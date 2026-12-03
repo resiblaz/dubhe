@@ -572,7 +572,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         return IsSafeResolvedCliPath(path) ? winrt::hstring{ path } : winrt::hstring{};
     }
 
-    inline winrt::hstring ResolveAgentCliPath(const std::wstring_view provider) noexcept
+    inline winrt::hstring ResolveAgentCliPath(const std::wstring_view provider, const bool requireAutoResumeSafe = true) noexcept
     {
         try
         {
@@ -616,6 +616,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 }
                 if (!userProfile.empty())
                 {
+                    fallbackPaths.emplace_back(std::filesystem::path{ userProfile } / L".gemini" / L"bin" / L"agy.exe");
                     fallbackPaths.emplace_back(std::filesystem::path{ userProfile } / L".local" / L"bin" / L"agy.exe");
                 }
             }
@@ -624,9 +625,12 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 return {};
             }
 
-            const auto checkCandidate = [](const std::filesystem::path& p) -> winrt::hstring {
+            const auto checkCandidate = [provider, requireAutoResumeSafe](const std::filesystem::path& p) -> winrt::hstring {
                 const auto normalized = p.lexically_normal().native();
-                if (!IsSafeAutoResumeCliPath(normalized))
+                const bool safe = (!requireAutoResumeSafe && provider == AgyProvider) ?
+                    detail::IsLocalDriveAbsolutePath(normalized) && IsSafeResolvedCliPath(normalized) :
+                    IsSafeAutoResumeCliPath(normalized);
+                if (!safe)
                 {
                     return {};
                 }

@@ -1,0 +1,1026 @@
+// Licensed under the MIT license.
+#include "pch.h"
+
+#include "../TerminalApp/AgyAccountStore.h"
+#include "../TerminalApp/AgyQuota.h"
+#include "../TerminalApp/AgyAccountSwitch.h"
+
+#include <wincred.h>
+#include <dpapi.h>
+#include <fstream>
+
+#include <algorithm>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace TerminalApp::AgyAccounts;
+
+namespace TerminalAppLocalTests
+{
+    namespace
+    {
+        enum class Operation
+        {
+            Lookup,
+            Preserve,
+            Activate,
+            Confirm
+        };
+
+        std::wstring Widen(const std::string_view text)
+        {
+            return std::wstring{ text.begin(), text.end() };
+        }
+
+        std::string Base64Encode(const std::string_view bytes, const bool urlSafe = false)
+        {
+            static constexpr char standard[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            static constexpr char url[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            const auto* alphabet = urlSafe ? url : standard;
+            std::string result;
+            result.reserve(((bytes.size() + 2) / 3) * 4);
+            size_t index = 0;
+            for (; index + 3 <= bytes.size(); index += 3)
+            {
+                const unsigned int value = (static_cast<unsigned char>(bytes[index]) << 16) |
+                                           (static_cast<unsigned char>(bytes[index + 1]) << 8) |
+                                           static_cast<unsigned char>(bytes[index + 2]);
+                result.push_back(alphabet[(value >> 18) & 0x3F]);
+                result.push_back(alphabet[(value >> 12) & 0x3F]);
+                result.push_back(alphabet[(value >> 6) & 0x3F]);
+                result.push_back(alphabet[value & 0x3F]);
+            }
+            if (index + 1 == bytes.size())
+            {
+                const unsigned int value = static_cast<unsigned char>(bytes[index]) << 16;
+                result.push_back(alphabet[(value >> 18) & 0x3F]);
+                result.push_back(alphabet[(value >> 12) & 0x3F]);
+                result.append("==");
+            }
+            else if (index + 2 == bytes.size())
+            {
+                const unsigned int value = (static_cast<unsigned char>(bytes[index]) << 16) |
+                                           (static_cast<unsigned char>(bytes[index + 1]) << 8);
+                result.push_back(alphabet[(value >> 18) & 0x3F]);
+                result.push_back(alphabet[(value >> 12) & 0x3F]);
+                result.push_back(alphabet[(value >> 6) & 0x3F]);
+                result.push_back('=');
+            }
+            return result;
+        }
+
+        std::wstring MakeIdToken(const std::string_view subject, const std::string_view email, const size_t padding = 0)
+        {
+            const auto claims = fmt::format(R"({{"sub":"{}","email":"{}","name":"{}","pad":"{}"}})",
+                                            subject,
+                                            email,
+                                            subject,
+                                            std::string(padding, 'p'));
+            auto encoded = Base64Encode(claims, true);
+            while (!encoded.empty() && encoded.back() == '=')
+            {
+                encoded.pop_back();
+            }
+            return Widen("e30." + encoded + ".sig");
+        }
+
+        std::wstring MakeCredential(const std::string_view subject,
+                                    const std::string_view access,
+                                    const std::string_view refresh,
+                                    const size_t idTokenPadding = 0)
+        {
+            return fmt::format(LR"({{"token":{{"access_token":"{}","token_type":"Bearer","refresh_token":"{}","expiry":"2026-10-21T13:41:43.657824+08:00","expires_in":3599}},"auth_method":"consumer","id_token":"{}"}})",
+                               Widen(access),
+                               Widen(refresh),
+                               MakeIdToken(subject, fmt::format("{}@example.com", subject), idTokenPadding));
+        }
+
+        std::wstring MakeEmailCredential(const std::string_view email,
+                                         const std::string_view access,
+                                         const std::string_view refresh)
+        {
+            return fmt::format(LR"({{"token":{{"access_token":"{}","token_type":"Bearer","refresh_token":"{}","expiry":"2026-10-21T13:41:43.657824+08:00","expires_in":3599}},"auth_method":"consumer","id_token_email":"{}"}})",
+                               Widen(access),
+                               Widen(refresh),
+                               Widen(email));
+        }
+
+        struct MemoryLogin final : LoginStore
+        {
+            std::optional<std::wstring> Value;
+            int Writes = 0;
+            int Deletes = 0;
+            int FailedReadsAfterWrite = 0;
+            bool FailWrites = false;
+
+            std::optional<std::wstring> Read() override
+            {
+                if (Writes > 0 && FailedReadsAfterWrite > 0)
+                {
+                    --FailedReadsAfterWrite;
+                    throw std::runtime_error("readback failed");
+                }
+                return Value;
+            }
+
+            void Clear() override
+            {
+                Value.reset();
+                ++Deletes;
+            }
+
+            void Write(const std::wstring_view value) override
+            {
+                if (FailWrites)
+                {
+                    throw std::runtime_error("write failed");
+                }
+                Value = std::wstring{ value };
+                ++Writes;
+            }
+        };
+
+        struct TestDirectory
+        {
+            TestDirectory()
+            {
+                static std::atomic<uint64_t> counter{ 0 };
+                Path = std::filesystem::temp_directory_path() /
+                       fmt::format(L"dubhe-agy-test-{}-{}-{}", GetCurrentProcessId(), GetTickCount64(), ++counter);
+                std::filesystem::create_directories(Path);
+            }
+
+            ~TestDirectory()
+            {
+                std::error_code ec;
+                std::filesystem::remove_all(Path, ec);
+            }
+
+            std::filesystem::path Path;
+        };
+
+        struct ManagerFixture
+        {
+            TestDirectory Directory;
+            std::shared_ptr<MemoryLogin> Login = std::make_shared<MemoryLogin>();
+            AccountManager Manager{ Directory.Path / L"agy-accounts.json", Login };
+        };
+
+        void WriteStoreFixture(const std::filesystem::path& path, const std::string& json)
+        {
+            DATA_BLOB plain{ static_cast<DWORD>(json.size()), reinterpret_cast<BYTE*>(const_cast<char*>(json.data())) };
+            DATA_BLOB encrypted{};
+            THROW_IF_WIN32_BOOL_FALSE(CryptProtectData(&plain, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &encrypted));
+            const auto cleanup = wil::scope_exit([&]() noexcept { LocalFree(encrypted.pbData); });
+            std::ofstream out{ path, std::ios::binary };
+            out << "DUBHEAGY1";
+            out.write(reinterpret_cast<const char*>(encrypted.pbData), encrypted.cbData);
+            VERIFY_IS_TRUE(out.good());
+        }
+
+        bool HasAccount(const AccountList& list, std::wstring_view id)
+        {
+            return std::ranges::any_of(list.Accounts, [&](const auto& account) { return account.Id == id; });
+        }
+
+        // Model the provider by account IDs and revision numbers. No system account is involved.
+        struct TestTransaction final : SwitchTransaction
+        {
+            Availability TargetAvailability = Availability::Available;
+            std::wstring Current = L"A";
+            int CurrentRevision = 2;
+            std::map<std::wstring, int> Revisions{ { L"A", 1 }, { L"B", 3 } };
+            std::vector<Operation> Trace;
+            int FailedReadsAfterActivation = 0;
+            bool FailPreservation = false;
+            bool FailActivation = false;
+            bool ReplaceAfterActivation = false;
+            std::wstring ExpectedAccount;
+            int ExpectedRevision = 0;
+
+            Availability FindTarget(const std::wstring_view target) override
+            {
+                Trace.push_back(Operation::Lookup);
+                return Revisions.contains(std::wstring{ target }) ? TargetAvailability : Availability::Missing;
+            }
+
+            std::optional<std::wstring> PreserveCurrent() override
+            {
+                Trace.push_back(Operation::Preserve);
+                if (FailPreservation)
+                {
+                    throw std::runtime_error("preservation failed");
+                }
+                if (Current.empty())
+                {
+                    return std::nullopt;
+                }
+                Revisions[Current] = CurrentRevision;
+                return Current;
+            }
+
+            void Activate(const std::wstring_view target) override
+            {
+                Trace.push_back(Operation::Activate);
+                if (FailActivation)
+                {
+                    throw std::runtime_error("selection failed");
+                }
+                ExpectedAccount = target;
+                ExpectedRevision = Revisions.at(ExpectedAccount);
+                Current = ExpectedAccount;
+                CurrentRevision = ExpectedRevision;
+                if (ReplaceAfterActivation)
+                {
+                    ++CurrentRevision;
+                }
+            }
+
+            bool ConfirmActivation() noexcept override
+            {
+                Trace.push_back(Operation::Confirm);
+                if (FailedReadsAfterActivation > 0)
+                {
+                    --FailedReadsAfterActivation;
+                    return false;
+                }
+                return Current == ExpectedAccount && CurrentRevision == ExpectedRevision;
+            }
+
+            bool Saw(const std::initializer_list<Operation> expected) const
+            {
+                return std::ranges::equal(Trace, expected);
+            }
+        };
+    }
+
+    class AgyAccountSwitchTests
+    {
+        TEST_CLASS(AgyAccountSwitchTests);
+
+        TEST_METHOD(RoundTripPreservesNewRevisionsBeforeActivation)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"B") == SwitchResult::Switched);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve, Activate, Confirm }));
+            VERIFY_ARE_EQUAL(2, tx.Revisions.at(L"A"));
+            tx.CurrentRevision = 4;
+            tx.Trace.clear();
+            VERIFY_IS_TRUE(SwitchTo(tx, L"A") == SwitchResult::Switched);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve, Activate, Confirm }));
+            VERIFY_ARE_EQUAL(4, tx.Revisions.at(L"B"));
+            VERIFY_ARE_EQUAL(2, tx.CurrentRevision);
+        }
+
+        TEST_METHOD(CurrentAccountIsPreservedWithoutActivatingAgain)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"A") == SwitchResult::AlreadyCurrent);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve }));
+            VERIFY_ARE_EQUAL(2, tx.Revisions.at(L"A"));
+        }
+
+        TEST_METHOD(MissingOrExpiredTargetDoesNotTouchTheCurrentSession)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"absent") == SwitchResult::AccountMissing);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup }));
+            tx.Trace.clear();
+            tx.TargetAvailability = Availability::NeedsSignIn;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"B") == SwitchResult::NeedsSignIn);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup }));
+        }
+
+        TEST_METHOD(PreservationAndActivationErrorsStopTheTransaction)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            tx.FailPreservation = true;
+            VERIFY_THROWS(SwitchTo(tx, L"B"), std::runtime_error);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve }));
+            tx.Trace.clear();
+            tx.FailPreservation = false;
+            tx.FailActivation = true;
+            VERIFY_THROWS(SwitchTo(tx, L"B"), std::runtime_error);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve, Activate }));
+            VERIFY_IS_TRUE(tx.Current == L"A");
+        }
+
+        TEST_METHOD(TransientReadbackRepeatsOnlyTheRead)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            tx.FailedReadsAfterActivation = 1;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"B") == SwitchResult::Switched);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve, Activate, Confirm, Confirm }));
+        }
+
+        TEST_METHOD(UnverifiableSelectionDoesNotOverwriteALaterChange)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            tx.FailedReadsAfterActivation = 2;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"B") == SwitchResult::Unverified);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve, Activate, Confirm, Confirm }));
+            VERIFY_IS_TRUE(tx.Current == L"B");
+        }
+
+        TEST_METHOD(SameAccountWithADifferentRevisionIsNotConfirmed)
+        {
+            using enum Operation;
+            TestTransaction tx;
+            tx.ReplaceAfterActivation = true;
+            VERIFY_IS_TRUE(SwitchTo(tx, L"B") == SwitchResult::Unverified);
+            VERIFY_IS_TRUE(tx.Saw({ Lookup, Preserve, Activate, Confirm, Confirm }));
+            VERIFY_ARE_EQUAL(4, tx.CurrentRevision);
+        }
+
+        TEST_METHOD(SwitchingFromAnUnlistedOrSignedOutSession)
+        {
+            TestTransaction tx;
+            tx.Current = L"C";
+            VERIFY_IS_TRUE(SwitchTo(tx, L"B") == SwitchResult::Switched);
+            VERIFY_ARE_EQUAL(2, tx.Revisions.at(L"C"));
+            tx.Current.clear();
+            VERIFY_IS_TRUE(SwitchTo(tx, L"C") == SwitchResult::Switched);
+            VERIFY_ARE_EQUAL(2, tx.CurrentRevision);
+        }
+
+        TEST_METHOD(IdentityComesFromTheLocalIdToken)
+        {
+            const auto claims = ParseIdToken(MakeIdToken("alice", "alice@example.com"));
+            VERIFY_IS_TRUE(claims.has_value());
+            VERIFY_IS_TRUE(claims->Subject == L"alice");
+            VERIFY_IS_TRUE(claims->Email == L"alice@example.com");
+            VERIFY_IS_FALSE(ParseIdToken(L"garbage").has_value());
+            VERIFY_IS_TRUE(EmailAccountId(L" Alice@Example.com ") == L"email:alice@example.com");
+        }
+
+        TEST_METHOD(CredentialFormatsDecodeWithoutVerification)
+        {
+            const auto json = MakeCredential("alice", "a", "refresh-alice");
+            const auto bare = ParseCredential(json);
+            VERIFY_IS_TRUE(bare.has_value());
+            VERIFY_IS_TRUE(bare->RefreshToken == L"refresh-alice");
+            VERIFY_IS_TRUE(bare->Claims && bare->Claims->Subject == L"alice");
+
+            const auto wrapped = std::wstring{ L"go-keyring-base64:" } + Widen(Base64Encode(winrt::to_string(winrt::hstring{ json })));
+            const auto decoded = ParseCredential(wrapped);
+            VERIFY_IS_TRUE(decoded.has_value());
+            VERIFY_IS_TRUE(decoded->RefreshToken == L"refresh-alice");
+            VERIFY_IS_TRUE(decoded->Claims && decoded->Claims->Subject == L"alice");
+            VERIFY_IS_FALSE(ParseCredential(L"not json").has_value());
+        }
+
+        TEST_METHOD(SwitchingPreservesALoginRenewedByAgy)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a1", "refresh-alice");
+            auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(1u, list.Accounts.size());
+            VERIFY_IS_TRUE(list.Current.has_value() && *list.Current == L"alice");
+
+            env.Login->Value = MakeCredential("bob", "b1", "refresh-bob");
+            env.Manager.List();
+            VERIFY_ARE_EQUAL(2u, env.Manager.List().Accounts.size());
+
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"alice") == SwitchResult::Switched);
+            }
+            VERIFY_IS_TRUE(ParseCredential(*env.Login->Value)->RefreshToken == L"refresh-alice");
+
+            // agy renewed alice's access token while it was the active account.
+            env.Login->Value = MakeCredential("alice", "a2", "refresh-alice-2");
+            list = env.Manager.List();
+            VERIFY_IS_TRUE(list.Current.has_value() && *list.Current == L"alice");
+
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"bob") == SwitchResult::Switched);
+            }
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"alice") == SwitchResult::Switched);
+            }
+            const auto restored = ParseCredential(*env.Login->Value);
+            VERIFY_IS_TRUE(restored.has_value());
+            VERIFY_IS_TRUE(restored->RefreshToken == L"refresh-alice-2");
+        }
+
+        TEST_METHOD(CurrentAccountIsNotWrittenAgain)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a1", "refresh-alice");
+            env.Manager.List();
+            const auto writes = env.Login->Writes;
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"alice") == SwitchResult::AlreadyCurrent);
+            }
+            VERIFY_ARE_EQUAL(writes, env.Login->Writes);
+        }
+
+        TEST_METHOD(UnrecognizedLoginIsStashedBeforeTheWrite)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("bob", "b1", "refresh-bob");
+            env.Manager.List();
+            env.Login->Value = L"opaque-login-data";
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"bob") == SwitchResult::Switched);
+            }
+            VERIFY_IS_TRUE(std::filesystem::exists(env.Directory.Path / L"agy-login-stash.json"));
+            VERIFY_IS_TRUE(env.Login->Value.has_value());
+        }
+
+        TEST_METHOD(RemovedAccountIsReabsorbedOnlyWhenSwitching)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a1", "refresh-alice");
+            env.Manager.List();
+            env.Login->Value = MakeCredential("bob", "b1", "refresh-bob");
+            env.Manager.List();
+
+            const auto writes = env.Login->Writes;
+            env.Manager.RemoveAccount(L"bob");
+            VERIFY_ARE_EQUAL(1u, env.Manager.List().Accounts.size());
+            VERIFY_ARE_EQUAL(writes, env.Login->Writes);
+
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"alice") == SwitchResult::Switched);
+            }
+            VERIFY_ARE_EQUAL(2u, env.Manager.List().Accounts.size());
+        }
+
+        TEST_METHOD(VerificationFailureDoesNotWriteASecondTime)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a1", "refresh-alice");
+            env.Manager.List();
+            env.Login->Value = MakeCredential("bob", "b1", "refresh-bob");
+            env.Manager.List();
+
+            env.Login->FailedReadsAfterWrite = 2;
+            {
+                auto transaction = env.Manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*transaction, L"alice") == SwitchResult::Unverified);
+            }
+            VERIFY_ARE_EQUAL(1, env.Login->Writes);
+        }
+
+        TEST_METHOD(OversizedIdTokenIsReplacedByItsEmail)
+        {
+            const auto json = MakeCredential("alice", "a", "refresh-alice", 3000);
+            const auto encoded = EncodeLoginForWindows(json);
+            VERIFY_IS_TRUE(winrt::to_string(winrt::hstring{ encoded.Json }).size() <= 2560);
+            VERIFY_IS_TRUE(encoded.Json.find(L"\"id_token\"") == std::wstring::npos);
+            VERIFY_IS_TRUE(encoded.Json.find(L"\"id_token_email\"") != std::wstring::npos);
+            VERIFY_IS_TRUE(encoded.RefreshToken == L"refresh-alice");
+            const auto parsed = ParseCredential(encoded.Json);
+            VERIFY_IS_TRUE(parsed && parsed->RefreshToken == L"refresh-alice");
+        }
+
+        TEST_METHOD(LoginTooLargeEvenWithoutItsIdTokenIsRejected)
+        {
+            const auto json = fmt::format(LR"({{"token":{{"refresh_token":"{}"}},"auth_method":"consumer"}})", std::wstring(3000, L'r'));
+            VERIFY_THROWS(EncodeLoginForWindows(json), std::runtime_error);
+        }
+
+        TEST_METHOD(EmailedAgy15LoginUsesTheEmailAsItsId)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeEmailCredential("alice@example.com", "a1", "refresh-alice");
+            const auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(1u, list.Accounts.size());
+            VERIFY_IS_TRUE(list.Current.has_value() && *list.Current == L"email:alice@example.com");
+            VERIFY_IS_TRUE(list.Accounts.front().Label == L"alice@example.com");
+        }
+
+        TEST_METHOD(SavedCopiesSurviveAManagerRestart)
+        {
+            TestDirectory directory;
+            auto login = std::make_shared<MemoryLogin>();
+            const auto path = directory.Path / L"agy-accounts.json";
+            {
+                AccountManager manager{ path, login };
+                login->Value = MakeCredential("alice", "a1", "refresh-alice");
+                manager.List();
+                login->Value = MakeCredential("bob", "b1", "refresh-bob");
+                manager.List();
+            }
+            login->Value.reset();
+            const auto saved = AccountManager{ path, login }.List();
+            VERIFY_ARE_EQUAL(2u, saved.Accounts.size());
+            VERIFY_IS_FALSE(saved.Current.has_value());
+        }
+
+        TEST_METHOD(ValidV1QuarantinesRecoverWithoutUndoingNewerDeletions)
+        {
+            ManagerFixture env;
+            const auto path = env.Directory.Path / L"agy-accounts.json";
+            const auto entry = [](const char* id, const char* refresh) {
+                return fmt::format(R"({{"sub":"{}","credential":{}}})", id,
+                                   winrt::to_string(winrt::hstring{ MakeCredential(id, "a", refresh) }));
+            };
+            WriteStoreFixture(path.wstring() + L".bad-1000000000",
+                              fmt::format(R"({{"version":1,"accounts":[{},{},{}]}})", entry("alice", "old"), entry("bob", "b"), entry("removed", "r")));
+            WriteStoreFixture(path, fmt::format(R"({{"version":1,"accounts":[{}],"dismissed":["removed"]}})", entry("alice", "new")));
+            const auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(2u, list.Accounts.size());
+            VERIFY_IS_TRUE(HasAccount(list, L"bob"));
+            VERIFY_IS_FALSE(HasAccount(list, L"removed"));
+            VERIFY_IS_TRUE(SwitchTo(*env.Manager.BeginSwitch(), L"alice") == SwitchResult::Switched);
+            VERIFY_IS_TRUE(ParseCredential(*env.Login->Value)->RefreshToken == L"new");
+        }
+
+        TEST_METHOD(SaveFailureIsRetriedBeforeReplacingTheLiveCredential)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a", "ra");
+            env.Manager.List();
+            env.Login->Value = MakeCredential("bob", "b", "rb");
+            const auto path = env.Directory.Path / L"agy-accounts.json";
+            wil::unique_hfile blocker{ CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr) };
+            VERIFY_IS_TRUE(static_cast<bool>(blocker));
+            VERIFY_THROWS(SwitchTo(*env.Manager.BeginSwitch(), L"alice"), wil::ResultException);
+            VERIFY_ARE_EQUAL(0, env.Login->Writes);
+            blocker.reset();
+            VERIFY_IS_TRUE(SwitchTo(*env.Manager.BeginSwitch(), L"alice") == SwitchResult::Switched);
+            env.Login->Value.reset();
+            AccountManager reopened{ path, env.Login };
+            VERIFY_IS_TRUE(HasAccount(reopened.List(), L"bob"));
+        }
+
+        TEST_METHOD(IndependentManagersMergeChangesAndObserveDeletions)
+        {
+            ManagerFixture env;
+            AccountManager other{ env.Directory.Path / L"agy-accounts.json", env.Login };
+            env.Login->Value = MakeCredential("alice", "a", "ra");
+            other.List();
+            env.Manager.List();
+            env.Login->Value = MakeCredential("bob", "b", "rb");
+            other.List();
+            env.Login->Value = MakeCredential("charlie", "c", "rc");
+            const auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(3u, list.Accounts.size());
+            other.RemoveAccount(L"bob");
+            VERIFY_IS_FALSE(HasAccount(env.Manager.List(), L"bob"));
+        }
+
+        TEST_METHOD(LegacySubjectsWithTheSameEmailStayDistinct)
+        {
+            ManagerFixture env;
+            const auto cred = [](const char* sub, const char* refresh) {
+                return fmt::format(LR"({{"token":{{"refresh_token":"{}"}},"id_token":"{}"}})", Widen(refresh), MakeIdToken(sub, "shared@example.com"));
+            };
+            env.Login->Value = cred("first", "r1");
+            env.Manager.List();
+            env.Login->Value = cred("second", "r2");
+            const auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(2u, list.Accounts.size());
+            VERIFY_IS_TRUE(list.Current == L"second");
+        }
+
+        TEST_METHOD(ExplicitLoginDetectsKnownAndRemovedAccountsButIgnoresAccessRenewal)
+        {
+            ManagerFixture env;
+            const auto a = MakeCredential("alice", "a1", "ra");
+            const auto b = MakeCredential("bob", "b1", "rb");
+            env.Login->Value = b;
+            env.Manager.List();
+            env.Login->Value = a;
+            const auto first = env.Manager.StartLogin();
+            VERIFY_IS_FALSE(env.Login->Value.has_value());
+            VERIFY_IS_TRUE(env.Manager.PollLogin(first) == LoginStatus::Waiting);
+            env.Login->Value = MakeCredential("alice", "a2", "ra");
+            VERIFY_IS_TRUE(env.Manager.PollLogin(first) == LoginStatus::Waiting);
+            env.Login->Value = b;
+            VERIFY_IS_TRUE(env.Manager.PollLogin(first) == LoginStatus::Added);
+            env.Manager.RemoveAccount(L"bob");
+            env.Login->Value = a;
+            const auto second = env.Manager.StartLogin();
+            env.Login->Value = b;
+            VERIFY_IS_TRUE(env.Manager.PollLogin(second) == LoginStatus::Added);
+            VERIFY_IS_TRUE(HasAccount(env.Manager.List(), L"bob"));
+        }
+
+        TEST_METHOD(CancelCloseAndTimeoutRestoreOnlyAnEmptyLogin)
+        {
+            TestDirectory directory;
+            const auto path = directory.Path / L"accounts.dat";
+            auto login = std::make_shared<MemoryLogin>();
+            const auto original = MakeCredential("alice", "a", "ra");
+            const auto replacement = MakeCredential("bob", "b", "rb");
+            login->Value = original;
+            {
+                AccountManager manager{ path, login };
+                const auto first = manager.StartLogin();
+                const auto second = manager.StartLogin();
+                manager.CancelLogin(first);
+                VERIFY_IS_FALSE(login->Value.has_value());
+                manager.CancelLogin(second);
+                VERIFY_IS_TRUE(login->Value == original);
+                const auto third = manager.StartLogin();
+                login->Value = replacement;
+                manager.CancelLogin(third);
+                VERIFY_IS_TRUE(login->Value == replacement);
+                manager.StartLogin();
+            }
+            VERIFY_IS_TRUE(login->Value == replacement);
+            login->Value.reset();
+            WriteStoreFixture(path, R"({"version":2,"accounts":[],"pending_login":{"id":"expired","restore":"old-native-value","owner":0,"expires_at":1}})");
+            AccountManager recovered{ path, login };
+            VERIFY_IS_TRUE(recovered.PollLogin(L"expired") == LoginStatus::Ended);
+            VERIFY_IS_TRUE(login->Value == L"old-native-value");
+        }
+
+        TEST_METHOD(ReauthenticationChecksTheRequestedIdentity)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a", "ra");
+            env.Manager.List();
+            const auto flow = env.Manager.StartLogin(L"alice");
+            env.Login->Value = MakeCredential("bob", "b", "rb");
+            VERIFY_IS_TRUE(env.Manager.PollLogin(flow) == LoginStatus::WrongAccount);
+            VERIFY_IS_TRUE(env.Manager.List().Current == L"bob");
+            const auto retry = env.Manager.StartLogin(L"alice");
+            env.Login->Value = MakeCredential("alice", "new", "ra");
+            VERIFY_IS_TRUE(env.Manager.PollLogin(retry) == LoginStatus::Added);
+        }
+
+        TEST_METHOD(DesktopSyncFailureCanResumeAfterRestartWithoutAnotherCredentialWrite)
+        {
+            TestDirectory directory;
+            auto login = std::make_shared<MemoryLogin>();
+            AgyPaths paths{ directory.Path / L"standalone", directory.Path / L"scope", {} };
+            const auto path = directory.Path / L"accounts.dat";
+            std::ofstream{ paths.StandaloneToken } << "old";
+            std::ofstream{ paths.DesktopScope } << "cached";
+            {
+                AccountManager manager{ path, login, paths };
+                login->Value = MakeCredential("alice", "a", "ra");
+                manager.List();
+                login->Value = MakeCredential("bob", "b", "rb");
+                manager.List();
+                wil::unique_hfile blocker{ CreateFileW(paths.DesktopScope.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr) };
+                VERIFY_IS_TRUE(static_cast<bool>(blocker));
+                VERIFY_THROWS(SwitchTo(*manager.BeginSwitch(), L"alice"), wil::ResultException);
+                VERIFY_IS_TRUE(manager.List().SwitchIncomplete);
+                VERIFY_ARE_EQUAL(1, login->Writes);
+            }
+            login->Value = MakeCredential("alice", "renewed", "ra2");
+            AccountManager reopened{ path, login, paths };
+            VERIFY_IS_TRUE(SwitchTo(*reopened.BeginSwitch(), L"alice") == SwitchResult::AlreadyCurrent);
+            VERIFY_ARE_EQUAL(1, login->Writes);
+            VERIFY_IS_FALSE(reopened.List().SwitchIncomplete);
+            VERIFY_IS_FALSE(std::filesystem::exists(paths.DesktopScope));
+            std::ifstream token{ paths.StandaloneToken };
+            const std::string json{ std::istreambuf_iterator<char>{ token }, std::istreambuf_iterator<char>{} };
+            VERIFY_IS_TRUE(ParseCredential(winrt::to_hstring(json))->RefreshToken == L"ra2");
+        }
+
+        TEST_METHOD(QuotaParsesOnlyKnownBucketsWithNumericRemainingFractions)
+        {
+            const auto output = R"({"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[
+                {"id":"3p-weekly","remaining_fraction":0},{"id":"gemini-5h","remaining_fraction":0.75,"reset_time":"2026-12-01T00:00:00Z"},
+                {"id":"future","remaining_fraction":1},{"id":"3p-5h"},{"id":"gemini-weekly","remaining_fraction":1.2}]}]}}})";
+            const auto tiers = ParseAgyUsage(output);
+            VERIFY_ARE_EQUAL(3u, tiers.size());
+            VERIFY_IS_TRUE(tiers[0].Id == L"gemini-5h" && tiers[0].RemainingFraction == 0.75);
+            VERIFY_IS_FALSE(tiers[0].ResetTime.empty());
+            VERIFY_IS_TRUE(tiers[1].RemainingFraction == 1.0 && tiers[2].RemainingFraction == 0.0);
+            VERIFY_IS_TRUE(ParseAgyUsage(R"({"status":"ERROR"})").empty());
+        }
+
+        TEST_METHOD(QuotaCachesPerAccountAndSkipsInactiveOrGatewayLogins)
+        {
+            TestDirectory directory;
+            const auto path = directory.Path / L"accounts.dat";
+            AgyPaths paths{ {}, {}, directory.Path / L"gateway.json" };
+            auto login = std::make_shared<MemoryLogin>();
+            int calls = 0;
+            const auto query = [&] {
+                ++calls;
+                const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                return QuotaSnapshot{ now, { { L"gemini-5h", 0.75, L"tomorrow" } } };
+            };
+            {
+                AccountManager manager{ path, login, paths, query };
+                login->Value = MakeCredential("alice", "a", "ra");
+                VERIFY_IS_TRUE(manager.RefreshQuota(L"alice") == QuotaStatus::Updated);
+            }
+            AccountManager reopened{ path, login, paths, query };
+            VERIFY_IS_TRUE(reopened.RefreshQuota(L"alice") == QuotaStatus::Updated);
+            login->Value = MakeCredential("bob", "b", "rb");
+            VERIFY_IS_TRUE(reopened.RefreshQuota(L"alice") == QuotaStatus::SnapshotOnly);
+            std::ofstream{ paths.GatewayConfig } << R"({"gateway":{"enabled":true}})";
+            VERIFY_IS_TRUE(reopened.RefreshQuota(L"bob") == QuotaStatus::SnapshotOnly);
+            VERIFY_ARE_EQUAL(1, calls);
+            const auto list = reopened.List();
+            const auto alice = std::ranges::find(list.Accounts, L"alice", &Account::Id);
+            VERIFY_IS_TRUE(alice != list.Accounts.end() && alice->LastQuota && alice->LastQuota->Tiers[0].RemainingFraction == 0.75);
+        }
+
+        TEST_METHOD(QuotaDiscardsResultsWhenAnAccountIsSwitchedAwayAndBack)
+        {
+            ManagerFixture env;
+            AccountManager querying{ env.Directory.Path / L"agy-accounts.json", env.Login, {}, [&] {
+                SwitchTo(*env.Manager.BeginSwitch(), L"bob");
+                SwitchTo(*env.Manager.BeginSwitch(), L"alice");
+                return QuotaSnapshot{ 1, { { L"3p-5h", 0.25, {} } } };
+            } };
+            env.Login->Value = MakeCredential("bob", "b", "rb");
+            env.Manager.List();
+            env.Login->Value = MakeCredential("alice", "a", "ra");
+            VERIFY_IS_TRUE(querying.RefreshQuota(L"alice") == QuotaStatus::SnapshotOnly);
+            const auto list = querying.List();
+            VERIFY_IS_TRUE(std::ranges::none_of(list.Accounts, [](const Account& a) { return a.LastQuota.has_value(); }));
+        }
+
+        TEST_METHOD(Agy15LoggedOutMetadataIsTreatedAsSignedOutWithoutStashing)
+        {
+            ManagerFixture env;
+            const std::array<std::wstring, 3> metadataCases{
+                LR"({"writer_id":"w1","auth_method":"consumer"})",
+                LR"({"token":null,"writer_id":"w1"})",
+                LR"({"token":{},"id_token_email":"alice@example.com"})"
+            };
+            for (const auto& metadata : metadataCases)
+            {
+                env.Login->Value = metadata;
+                const auto list = env.Manager.List();
+                VERIFY_IS_FALSE(list.Current.has_value());
+                const auto flow = env.Manager.StartLogin();
+                VERIFY_IS_FALSE(std::filesystem::exists(env.Directory.Path / L"agy-login-stash.json"));
+                VERIFY_ARE_EQUAL(0, env.Login->Deletes);
+                env.Manager.CancelLogin(flow);
+                VERIFY_ARE_EQUAL(0, env.Login->Writes);
+            }
+
+            // A token with access_token but no refresh_token is still unrecognized and stashed.
+            env.Login->Value = LR"({"token":{"access_token":"only-access"}})";
+            const auto flow = env.Manager.StartLogin();
+            VERIFY_IS_TRUE(std::filesystem::exists(env.Directory.Path / L"agy-login-stash.json"));
+            VERIFY_ARE_EQUAL(1, env.Login->Deletes);
+            env.Manager.CancelLogin(flow);
+            VERIFY_ARE_EQUAL(1, env.Login->Writes);
+        }
+
+        TEST_METHOD(IdentifyPrefersExactSubAndMatchesEmailRecordsWithoutDuplicates)
+        {
+            ManagerFixture env;
+            // Existing account stored by email:<address> (from agy 1.5 without id_token).
+            env.Login->Value = MakeEmailCredential("alice@example.com", "a1", "r1");
+            auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(1u, list.Accounts.size());
+            VERIFY_IS_TRUE(list.Current == L"email:alice@example.com");
+
+            // Re-signing in with full id_token (sub + email, new refresh token) matches the email: record without duplicating.
+            const auto flow = env.Manager.StartLogin(L"email:alice@example.com");
+            env.Login->Value = fmt::format(LR"({{"token":{{"access_token":"a2","refresh_token":"r2"}},"id_token":"{}"}})",
+                                           MakeIdToken("alice-sub", "alice@example.com"));
+            VERIFY_IS_TRUE(env.Manager.PollLogin(flow) == LoginStatus::Added);
+            list = env.Manager.List();
+            VERIFY_ARE_EQUAL(1u, list.Accounts.size());
+            VERIFY_IS_TRUE(list.Current == L"email:alice@example.com");
+
+            // Exact `sub` match takes priority over refresh_token / email fallback when `bob-sub` already exists.
+            StoreData data;
+            AccountRecord emailRec;
+            emailRec.Id = L"email:bob@example.com";
+            emailRec.Email = L"bob@example.com";
+            emailRec.CredentialJson = MakeEmailCredential("bob@example.com", "b0", "rb-old");
+            AccountRecord subRec;
+            subRec.Id = L"bob-sub";
+            subRec.Email = L"bob@example.com";
+            subRec.CredentialJson = fmt::format(LR"({{"token":{{"refresh_token":"rb-sub"}},"id_token":"{}"}})",
+                                                MakeIdToken("bob-sub", "bob@example.com"));
+            data.Accounts.emplace(emailRec.Id, emailRec);
+            data.Accounts.emplace(subRec.Id, subRec);
+            const auto freshBob = ParseCredential(fmt::format(
+                LR"({{"token":{{"refresh_token":"rb-old"}},"id_token":"{}","id_token_email":"bob@example.com"}})",
+                MakeIdToken("bob-sub", "bob@example.com")));
+            VERIFY_IS_TRUE(freshBob.has_value());
+            const auto identified = Identify(data, *freshBob);
+            VERIFY_IS_TRUE(identified.has_value() && identified->Subject == L"bob-sub");
+
+            // Two distinct real `sub`s sharing an email stay distinct even if `id_token_email` is also present.
+            StoreData legacy;
+            AccountRecord firstRec;
+            firstRec.Id = L"first";
+            firstRec.Email = L"shared@example.com";
+            firstRec.CredentialJson = fmt::format(LR"({{"token":{{"refresh_token":"r1"}},"id_token":"{}"}})",
+                                                  MakeIdToken("first", "shared@example.com"));
+            legacy.Accounts.emplace(firstRec.Id, firstRec);
+            const auto secondCred = ParseCredential(fmt::format(
+                LR"({{"token":{{"refresh_token":"r2"}},"id_token":"{}","id_token_email":"shared@example.com"}})",
+                MakeIdToken("second", "shared@example.com")));
+            VERIFY_IS_TRUE(secondCred.has_value());
+            const auto secondId = Identify(legacy, *secondCred);
+            VERIFY_IS_TRUE(secondId.has_value() && secondId->Subject == L"second");
+        }
+
+        TEST_METHOD(OversizedIdTokenReplacesEmptyOrNullIdTokenEmail)
+        {
+            for (const auto* extra : { LR"("id_token_email":"")", LR"("id_token_email":null)" })
+            {
+                const auto json = fmt::format(LR"({{"token":{{"refresh_token":"r"}},"id_token":"{}",{}}})",
+                                              MakeIdToken("alice", "alice@example.com", 3000), extra);
+                const auto encoded = EncodeLoginForWindows(json);
+                const auto parsed = ParseCredential(encoded.Json);
+                VERIFY_IS_TRUE(parsed.has_value());
+                VERIFY_IS_TRUE(parsed->TokenEmail == L"alice@example.com");
+            }
+        }
+
+        TEST_METHOD(CorruptStoreIsSetAsideWithoutOverwriting)
+        {
+            ManagerFixture env;
+            const auto path = env.Directory.Path / L"agy-accounts.json";
+            const std::string corrupt = "not-a-valid-store-payload";
+            {
+                std::ofstream out{ path, std::ios::binary };
+                out << corrupt;
+            }
+            env.Login->Value = MakeCredential("carol", "c1", "rc");
+            const auto list = env.Manager.List();
+            VERIFY_ARE_EQUAL(1u, list.Accounts.size());
+            VERIFY_IS_TRUE(list.Current == L"carol");
+
+            bool foundBackup = false;
+            for (const auto& entry : std::filesystem::directory_iterator{ env.Directory.Path })
+            {
+                const auto name = entry.path().filename().wstring();
+                if (name.starts_with(L"agy-accounts.json.corrupt-"))
+                {
+                    std::ifstream in{ entry.path(), std::ios::binary };
+                    const std::string saved{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
+                    if (saved == corrupt)
+                    {
+                        foundBackup = true;
+                    }
+                }
+            }
+            VERIFY_IS_TRUE(foundBackup);
+        }
+
+        TEST_METHOD(PollLoginDesktopSyncFailureRetriesCleanlyWithoutRewritingLogin)
+        {
+            TestDirectory directory;
+            auto login = std::make_shared<MemoryLogin>();
+            AgyPaths paths{ directory.Path / L"standalone", directory.Path / L"scope", {} };
+            const auto path = directory.Path / L"accounts.dat";
+            AccountManager manager{ path, login, paths };
+            login->Value = MakeCredential("alice", "a1", "ra");
+            manager.List();
+
+            const auto flow = manager.StartLogin();
+            login->Value = MakeCredential("bob", "b1", "rb");
+            // Create a directory where DesktopScope file lives so DeleteFileW fails.
+            std::filesystem::create_directories(paths.DesktopScope);
+            VERIFY_THROWS(manager.PollLogin(flow), wil::ResultException);
+            const auto mid = manager.List();
+            VERIFY_IS_TRUE(mid.SwitchIncomplete);
+            VERIFY_IS_TRUE(HasAccount(mid, L"bob"));
+
+            // Fix file access and retry PollLogin: completes without rewriting CredMan.
+            std::filesystem::remove_all(paths.DesktopScope);
+            std::ofstream{ paths.DesktopScope } << "cached";
+            const auto writesBefore = login->Writes;
+            VERIFY_IS_TRUE(manager.PollLogin(flow) == LoginStatus::Added);
+            VERIFY_ARE_EQUAL(writesBefore, login->Writes);
+            VERIFY_IS_FALSE(std::filesystem::exists(paths.DesktopScope));
+            VERIFY_IS_FALSE(manager.List().SwitchIncomplete);
+            VERIFY_IS_TRUE(manager.PollLogin(flow) == LoginStatus::Ended);
+        }
+
+        TEST_METHOD(FailedSwitchWriteKeepsPendingLoginAndRollsBackIncompleteTarget)
+        {
+            ManagerFixture env;
+            env.Login->Value = MakeCredential("alice", "a1", "ra");
+            env.Manager.List();
+            env.Login->Value = MakeCredential("bob", "b1", "rb");
+            env.Manager.List();
+            env.Login->Value = MakeCredential("alice", "a1", "ra");
+            env.Manager.List();
+
+            // Write failure during normal switch does not mark unchanged alice as SwitchIncomplete.
+            env.Login->FailWrites = true;
+            VERIFY_THROWS(SwitchTo(*env.Manager.BeginSwitch(), L"bob"), std::runtime_error);
+            const auto afterFail = env.Manager.List();
+            VERIFY_IS_TRUE(afterFail.Current == L"alice");
+            VERIFY_IS_FALSE(afterFail.SwitchIncomplete);
+
+            // Write failure while a login is pending leaves the pending login restorable on cancel.
+            env.Login->FailWrites = false;
+            const auto flow = env.Manager.StartLogin();
+            VERIFY_IS_FALSE(env.Login->Value.has_value());
+            env.Login->FailWrites = true;
+            VERIFY_THROWS(SwitchTo(*env.Manager.BeginSwitch(), L"bob"), std::runtime_error);
+            env.Login->FailWrites = false;
+            env.Manager.CancelLogin(flow);
+            VERIFY_IS_TRUE(env.Login->Value.has_value());
+            VERIFY_IS_TRUE(ParseCredential(*env.Login->Value)->RefreshToken == L"ra");
+
+            // Successful switch while a login is pending ends the pending flow without restoring alice.
+            const auto secondFlow = env.Manager.StartLogin();
+            VERIFY_IS_TRUE(SwitchTo(*env.Manager.BeginSwitch(), L"bob") == SwitchResult::Switched);
+            VERIFY_IS_TRUE(env.Manager.PollLogin(secondFlow) == LoginStatus::Ended);
+            VERIFY_IS_TRUE(ParseCredential(*env.Login->Value)->RefreshToken == L"rb");
+        }
+
+        TEST_METHOD(ParseAgyUsageHandlesNullAndMismatchedJsonFields)
+        {
+            const auto withNullReset = R"({"status":"SUCCESS","command":{"data":{"groups":[
+                null,
+                {"buckets":null},
+                {"buckets":[
+                    null,
+                    {"id":null,"remaining_fraction":0.5,"reset_time":null},
+                    {"id":"gemini-5h","remaining_fraction":1.0,"reset_time":null},
+                    {"id":"3p-weekly","remaining_fraction":null,"reset_time":"2026-12-01T00:00:00Z"}
+                ]}
+            ]}}})";
+            const auto tiers = ParseAgyUsage(withNullReset);
+            VERIFY_ARE_EQUAL(1u, tiers.size());
+            VERIFY_IS_TRUE(tiers[0].Id == L"gemini-5h");
+            VERIFY_ARE_EQUAL(1.0, tiers[0].RemainingFraction);
+            VERIFY_IS_TRUE(tiers[0].ResetTime.empty());
+
+            VERIFY_IS_TRUE(ParseAgyUsage(R"({"status":null,"command":null})").empty());
+            VERIFY_IS_TRUE(ParseAgyUsage(R"({"status":"SUCCESS","command":null})").empty());
+            VERIFY_IS_TRUE(ParseAgyUsage(R"({"status":"SUCCESS","command":{"data":null}})").empty());
+            VERIFY_IS_TRUE(ParseAgyUsage(R"({"status":"SUCCESS","command":{"data":{"groups":null}}})").empty());
+        }
+
+        TEST_METHOD(GatewayConfigNullDoesNotThrowAndQuotaFailureResetsAfterReauth)
+        {
+            TestDirectory directory;
+            const auto path = directory.Path / L"accounts.dat";
+            AgyPaths paths{ {}, {}, directory.Path / L"gateway.json" };
+            auto login = std::make_shared<MemoryLogin>();
+            int calls = 0;
+            bool shouldFail = true;
+            const auto query = [&]() -> QuotaSnapshot {
+                ++calls;
+                if (shouldFail)
+                {
+                    throw std::runtime_error("transient quota error");
+                }
+                const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                return QuotaSnapshot{ now, { { L"gemini-5h", 0.5, {} } } };
+            };
+            AccountManager manager{ path, login, paths, query };
+            login->Value = MakeCredential("alice", "a1", "ra");
+            manager.List();
+
+            // Null/malformed gateway config fields must not throw out of RefreshQuota.
+            std::ofstream{ paths.GatewayConfig } << R"({"gateway":null})";
+            VERIFY_IS_TRUE(manager.RefreshQuota(L"alice") == QuotaStatus::Failed);
+            VERIFY_ARE_EQUAL(1, calls);
+
+            // Within 20s without login change, failure cooldown avoids hammering agy.
+            std::ofstream{ paths.GatewayConfig } << R"({"gateway":{"enabled":null}})";
+            VERIFY_IS_TRUE(manager.RefreshQuota(L"alice") == QuotaStatus::Failed);
+            VERIFY_ARE_EQUAL(1, calls);
+
+            // Re-authenticating advances LoginGeneration so retrying quota immediately queries again.
+            shouldFail = false;
+            const auto flow = manager.StartLogin(L"alice");
+            login->Value = MakeCredential("alice", "a2", "ra");
+            VERIFY_IS_TRUE(manager.PollLogin(flow) == LoginStatus::Added);
+            VERIFY_IS_TRUE(manager.RefreshQuota(L"alice") == QuotaStatus::Updated);
+            VERIFY_ARE_EQUAL(2, calls);
+        }
+
+        TEST_METHOD(WindowsCredentialStoreRoundTrips)
+        {
+            const auto service = fmt::format(L"dubhe-agy-test-{}-{}", GetCurrentProcessId(), GetTickCount64());
+            const auto target = service + L":antigravity";
+            const auto cleanup = wil::scope_exit([&]() noexcept {
+                CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0);
+            });
+            auto store = MakeWindowsCredentialStore(service, L"antigravity");
+            VERIFY_IS_FALSE(store->Read().has_value());
+            const std::wstring value = LR"({"token":{"refresh_token":"test-refresh"},"auth_method":"consumer"})";
+            store->Write(value);
+            const auto read = store->Read();
+            VERIFY_IS_TRUE(read.has_value());
+            VERIFY_IS_TRUE(*read == value);
+            store->Clear();
+            store->Clear();
+            VERIFY_IS_FALSE(store->Read().has_value());
+        }
+    };
+}

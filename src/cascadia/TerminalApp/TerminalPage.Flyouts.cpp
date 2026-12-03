@@ -237,6 +237,17 @@ namespace winrt::TerminalApp::implementation
 
         // add static items
         {
+            WUX::Controls::MenuFlyoutItem accountsItem;
+            accountsItem.Text(RS_(L"AgyAccounts_Title"));
+            accountsItem.Icon(WUX::Controls::SymbolIcon{ WUX::Controls::Symbol::Contact });
+            accountsItem.Click([weak = get_weak()](const auto&, const auto&) {
+                if (const auto page = weak.get())
+                {
+                    LOG_IF_FAILED(page->_OpenNewTab(BaseContentArgs{ L"agy-accounts" }));
+                }
+            });
+            newTabFlyout.Items().Append(accountsItem);
+
             // Create the settings button.
             auto settingsItem = WUX::Controls::MenuFlyoutItem{};
             settingsItem.Text(RS_(L"SettingsMenuItem"));

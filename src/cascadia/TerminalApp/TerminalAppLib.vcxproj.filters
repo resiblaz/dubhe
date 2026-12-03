@@ -41,6 +41,10 @@
     <ClCompile Include="fzf/fzf.cpp">
       <Filter>fzf</Filter>
     </ClCompile>
+    <ClCompile Include="AgyAccountsPane.cpp" />
+    <ClCompile Include="AgyAccountStore.cpp" />
+    <ClCompile Include="AgyQuota.cpp" />
+    <ClCompile Include="CapturedProcess.cpp" />
     <ClCompile Include="Toast.cpp" />
     <ClCompile Include="LanguageProfileNotifier.cpp" />
     <ClCompile Include="TerminalSettingsCache.cpp" />
@@ -102,6 +106,11 @@
     <ClInclude Include="fzf/fzf.h">
       <Filter>fzf</Filter>
     </ClInclude>
+    <ClInclude Include="AgyAccountsPane.h" />
+    <ClInclude Include="AgyAccountStore.h" />
+    <ClInclude Include="AgyAccountSwitch.h" />
+    <ClInclude Include="AgyQuota.h" />
+    <ClInclude Include="CapturedProcess.h" />
     <ClInclude Include="Toast.h" />
     <ClInclude Include="LanguageProfileNotifier.h" />
     <ClInclude Include="WindowsPackageManagerFactory.h" />

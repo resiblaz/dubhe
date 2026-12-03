@@ -395,7 +395,8 @@ try
         {
             # WorkspaceGitMetadataTests runs in TE.ProcessHost.exe (no RunAs=UAP window or TestHostApp needed).
             Invoke-TaefSelection -Taef $taef -TestDll $headlessLocalTests -Label 'TerminalApp.LocalTests (headless)' -Patterns @(
-                '*WorkspaceGitMetadataTests*')
+                '*WorkspaceGitMetadataTests*',
+                '*AgyAccountSwitchTests*')
         }
         finally
         {
@@ -409,6 +410,7 @@ try
             {
                 Invoke-TaefSelection -Taef $taef -TestDll $terminalAppTests -Label 'TerminalApp.LocalTests (UWP TestHostApp)' -Patterns @(
                     '*WorkspaceSidebar*',
+                    '*AgyAccountsPage*',
                     '*WorkspaceSurfaceShortcutActions*',
                     '*WorkspaceSwitchShortcutActions*',
                     '*WorkspaceSwitchStartupActions*',

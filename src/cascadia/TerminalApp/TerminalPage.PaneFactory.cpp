@@ -15,6 +15,9 @@
 #include "../../types/inc/utils.hpp"
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
 #include "App.h"
+#include "AgyAccountStore.h"
+#include "AgyQuota.h"
+#include "AgyAccountsPane.h"
 #include "DebugTapConnection.h"
 #include "MarkdownPaneContent.h"
 #include "Remoting.h"
@@ -24,6 +27,7 @@
 #include "TabRowControl.h"
 #include "TerminalSettingsCache.h"
 #include "WorkspaceListeningPorts.h"
+#include "WorkspaceAgentResume.h"
 
 using namespace winrt;
 using namespace winrt::Microsoft::Management::Deployment;
@@ -292,6 +296,24 @@ namespace winrt::TerminalApp::implementation
             scratchPane->GetRoot().KeyDown({ get_weak(), &TerminalPage::_KeyDownHandler });
 
             content = *scratchPane;
+        }
+        else if (paneType == L"agy-accounts")
+        {
+            content = MakeAgyAccountsPane([weak = get_weak()]() {
+                const auto page = weak.get();
+                const auto command = ::TerminalApp::AgyAccounts::AgyLoginCommandline();
+                if (!page || command.empty())
+                {
+                    return false;
+                }
+                NewTerminalArgs args;
+                args.Commandline(command);
+                args.Elevate(false);
+                return SUCCEEDED(page->_OpenNewTab(args));
+            },
+            ::TerminalApp::AgyAccounts::SharedAccountProvider());
+            content.UpdateSettings(_settings, _currentWindowSettings());
+            content.GetRoot().KeyDown({ get_weak(), &TerminalPage::_KeyDownHandler });
         }
         else if (paneType == L"settings")
         {
