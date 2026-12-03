@@ -127,7 +127,7 @@ namespace winrt::TerminalApp::implementation
         _SidebarController().LayoutInitialized = true;
         _UpdateWorkspaceTitleBar();
         _UpdateWorkspaceListeningPortsTimer();
-        if constexpr (DesktopUsageFeatureEnabled)
+        if (_desktopUsageFeatureEnabled)
         {
             if (_SidebarController().Enabled && _usageSnapshot.GeneratedAtMs == 0)
             {
@@ -1555,9 +1555,60 @@ namespace winrt::TerminalApp::implementation
         _FocusLatestWorkspaceNotification();
     }
 
+    bool TerminalPage::_IsDesktopUsageFeatureEnabled() noexcept
+    {
+        wchar_t envBuf[32]{};
+        const auto envLen = GetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", envBuf, static_cast<DWORD>(std::size(envBuf)));
+        if (envLen > 0 && envLen < std::size(envBuf))
+        {
+            std::wstring_view raw{ envBuf, envLen };
+            while (!raw.empty() && (raw.front() == L' ' || raw.front() == L'\t'))
+            {
+                raw.remove_prefix(1);
+            }
+            while (!raw.empty() && (raw.back() == L' ' || raw.back() == L'\t'))
+            {
+                raw.remove_suffix(1);
+            }
+            if (til::equals_insensitive_ascii(raw, L"1") ||
+                til::equals_insensitive_ascii(raw, L"true") ||
+                til::equals_insensitive_ascii(raw, L"yes") ||
+                til::equals_insensitive_ascii(raw, L"on"))
+            {
+                return true;
+            }
+            if (til::equals_insensitive_ascii(raw, L"0") ||
+                til::equals_insensitive_ascii(raw, L"false") ||
+                til::equals_insensitive_ascii(raw, L"no") ||
+                til::equals_insensitive_ascii(raw, L"off"))
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            const auto settingsDir = CascadiaSettings::SettingsDirectory();
+            if (!settingsDir.empty())
+            {
+                std::error_code ec;
+                const auto marker = std::filesystem::path{ std::wstring_view{ settingsDir } } / L".enable-usage";
+                if (std::filesystem::exists(marker, ec) && !ec)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (...)
+        {
+        }
+
+        return false;
+    }
+
     void TerminalPage::_ToggleUsageOverlay()
     {
-        if constexpr (!DesktopUsageFeatureEnabled)
+        if (!_desktopUsageFeatureEnabled)
         {
             return;
         }
@@ -1568,7 +1619,7 @@ namespace winrt::TerminalApp::implementation
     {
         if (open)
         {
-            if constexpr (!DesktopUsageFeatureEnabled)
+            if (!_desktopUsageFeatureEnabled)
             {
                 return;
             }
@@ -1606,7 +1657,7 @@ namespace winrt::TerminalApp::implementation
 
     safe_void_coroutine TerminalPage::_RefreshUsageOverlayAsync(const bool updateOverlayUi)
     {
-        if constexpr (!DesktopUsageFeatureEnabled)
+        if (!_desktopUsageFeatureEnabled)
         {
             co_return;
         }

@@ -304,6 +304,8 @@ namespace winrt::TerminalApp::implementation
                 page->_WorkspaceMoveSurfaceRequested(surface, targetWorkspace, targetIndex);
             }
         });
+        _desktopUsageFeatureEnabled = _IsDesktopUsageFeatureEnabled();
+        workspaceSidebarImpl->SetUsageEntryVisible(_desktopUsageFeatureEnabled);
         workspaceSidebarImpl->ToggleUsageOverlayRequested([weakThis{ get_weak() }]() {
             if (const auto page = weakThis.get())
             {

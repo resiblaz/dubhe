@@ -536,7 +536,7 @@ namespace winrt::TerminalApp::implementation
     {
         const auto modifiers = _GetPressedModifierKeys();
 
-        if constexpr (DesktopUsageFeatureEnabled)
+        if (_desktopUsageFeatureEnabled)
         {
             if (down && vkey == VK_ESCAPE && _usageOverlayOpen)
             {

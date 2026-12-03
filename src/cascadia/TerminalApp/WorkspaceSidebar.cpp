@@ -270,6 +270,7 @@ namespace winrt::TerminalApp::implementation
                     }
                 });
                 self->_ApplyLayout();
+                self->_ApplyUsageEntryVisibility();
                 self->_layoutAnimationsEnabled = true;
                 self->RefreshTree();
                 const auto autoStart = WorkspaceRemoteBridge::LoadAutoStartPreference();
@@ -1517,7 +1518,33 @@ namespace winrt::TerminalApp::implementation
 
     void WorkspaceSidebar::_SidebarUsage_Click(const IInspectable&, const RoutedEventArgs&)
     {
+        if (!_usageEntryVisible)
+        {
+            return;
+        }
         ToggleUsageOverlayRequested.raise();
+    }
+
+    void WorkspaceSidebar::SetUsageEntryVisible(const bool visible)
+    {
+        _usageEntryVisible = visible;
+        _ApplyUsageEntryVisibility();
+    }
+
+    void WorkspaceSidebar::_ApplyUsageEntryVisibility()
+    {
+        const auto visibility = _usageEntryVisible ? Visibility::Visible : Visibility::Collapsed;
+        if (const auto headerButton = SidebarUsageButton())
+        {
+            headerButton.Visibility(visibility);
+            headerButton.IsEnabled(_usageEntryVisible);
+            headerButton.IsTabStop(_usageEntryVisible);
+        }
+        if (const auto footerButton = SidebarFooterUsageButton())
+        {
+            footerButton.Visibility(visibility);
+            footerButton.IsEnabled(_usageEntryVisible);
+        }
     }
 
     void WorkspaceSidebar::UpdateUsageFooterSummary(const winrt::hstring& text)

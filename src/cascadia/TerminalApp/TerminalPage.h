@@ -357,7 +357,8 @@ namespace winrt::TerminalApp::implementation
 
         bool _activated{ false };
         bool _visible{ true };
-        static constexpr bool DesktopUsageFeatureEnabled{ false };
+        static bool _IsDesktopUsageFeatureEnabled() noexcept;
+        bool _desktopUsageFeatureEnabled{ false };
         bool _usageOverlayLoaded{ false };
         bool _usageOverlayOpen{ false };
         bool _usageRange7d{ false };

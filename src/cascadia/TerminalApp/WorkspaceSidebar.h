@@ -73,6 +73,7 @@ namespace winrt::TerminalApp::implementation
         Windows::UI::Xaml::Controls::TextBox ActiveInlineRenameTextBox() const noexcept;
 
         void UpdateUsageFooterSummary(const winrt::hstring& text);
+        void SetUsageEntryVisible(bool visible);
         void SetFlatWorkspaceModeForTests(bool flat);
 
         til::typed_event<TerminalApp::WorkspaceSidebar, TerminalApp::WorkspaceItemViewModel> PinRequested;
@@ -184,6 +185,7 @@ namespace winrt::TerminalApp::implementation
         bool _isExpanded{ true };
         bool _isWindowNarrow{ false };
         bool _layoutElementsReady{ false };
+        bool _usageEntryVisible{ false };
         bool _layoutAnimationsEnabled{ false };
         bool _showWorkspaceSwitchHints{ false };
         bool _showSurfaceSwitchHints{ false };
@@ -249,6 +251,7 @@ namespace winrt::TerminalApp::implementation
         bool _remoteBridgeBusy{ false };
         uint64_t _remoteBridgeGeneration{ 0 };
 
+        void _ApplyUsageEntryVisibility();
         void _ApplyLayout();
         winrt::fire_and_forget _AutoStartRemoteBridgeAsync();
         winrt::fire_and_forget _RefreshRemoteBridgeAsync(bool refreshCode);

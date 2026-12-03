@@ -924,6 +924,16 @@ namespace TerminalAppLocalTests
             ]
         })" };
 
+        wchar_t prevEnvBuf[64]{};
+        const auto prevEnvLen = GetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", prevEnvBuf, static_cast<DWORD>(std::size(prevEnvBuf)));
+        const bool hadPrevEnv = prevEnvLen > 0 && prevEnvLen < std::size(prevEnvBuf);
+        const std::wstring prevEnv{ hadPrevEnv ? std::wstring_view{ prevEnvBuf, prevEnvLen } : std::wstring_view{} };
+        auto restoreEnv = wil::scope_exit([&]() {
+            SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", hadPrevEnv ? prevEnv.c_str() : nullptr);
+        });
+
+        // 1. Disabled by default (and when DUBHE_ENABLE_USAGE=0): buttons hidden, no scan, overlay blocked.
+        SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", L"0");
         CascadiaSettings settings{ settingsJson, {} };
         VERIFY_IS_NOT_NULL(settings);
 
@@ -940,6 +950,7 @@ namespace TerminalAppLocalTests
             VERIFY_ARE_EQUAL(Visibility::Collapsed, footerUsageButton.Visibility());
             VERIFY_IS_FALSE(footerUsageButton.IsEnabled());
 
+            VERIFY_IS_FALSE(page->_desktopUsageFeatureEnabled);
             VERIFY_ARE_EQUAL(0ull, page->_usageRefreshGeneration);
             VERIFY_IS_FALSE(page->_usageOverlayLoaded);
             VERIFY_IS_FALSE(page->_usageOverlayOpen);
@@ -951,6 +962,34 @@ namespace TerminalAppLocalTests
             VERIFY_IS_FALSE(page->_usageOverlayOpen);
 
             page = nullptr;
+        });
+
+        // 2. Opt-in via DUBHE_ENABLE_USAGE=1: buttons visible and overlay opens/closes cleanly.
+        SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", L"1");
+        CascadiaSettings enabledSettings{ settingsJson, {} };
+        VERIFY_IS_NOT_NULL(enabledSettings);
+
+        winrt::com_ptr<winrt::TerminalApp::implementation::TerminalPage> enabledPage{ nullptr };
+        _initializeTerminalPage(enabledPage, enabledSettings);
+
+        TestOnUIThread([&]() {
+            const auto headerUsageButton = enabledPage->_workspaceSidebar.FindName(L"SidebarUsageButton").try_as<Button>();
+            const auto footerUsageButton = enabledPage->_workspaceSidebar.FindName(L"SidebarFooterUsageButton").try_as<Button>();
+            VERIFY_IS_NOT_NULL(headerUsageButton);
+            VERIFY_IS_NOT_NULL(footerUsageButton);
+            VERIFY_IS_TRUE(enabledPage->_desktopUsageFeatureEnabled);
+            VERIFY_ARE_EQUAL(Visibility::Visible, headerUsageButton.Visibility());
+            VERIFY_IS_TRUE(headerUsageButton.IsEnabled());
+            VERIFY_ARE_EQUAL(Visibility::Visible, footerUsageButton.Visibility());
+            VERIFY_IS_TRUE(footerUsageButton.IsEnabled());
+
+            enabledPage->_SetUsageOverlayOpen(true);
+            VERIFY_IS_TRUE(enabledPage->_usageOverlayLoaded);
+            VERIFY_IS_TRUE(enabledPage->_usageOverlayOpen);
+            enabledPage->_SetUsageOverlayOpen(false);
+            VERIFY_IS_FALSE(enabledPage->_usageOverlayOpen);
+
+            enabledPage = nullptr;
         });
     }
 
