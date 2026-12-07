@@ -252,6 +252,18 @@
       <DependentUpon>TerminalPage.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClCompile>
+    <ClCompile Include="TerminalPage.UsageOverlay.cpp">
+      <DependentUpon>TerminalPage.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </ClCompile>
+    <ClCompile Include="TerminalPage.WorkspaceNotifications.cpp">
+      <DependentUpon>TerminalPage.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </ClCompile>
+    <ClCompile Include="TerminalPage.WorkspaceOverlays.cpp">
+      <DependentUpon>TerminalPage.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </ClCompile>
     <ClCompile Include="TerminalPage.Startup.cpp">
       <DependentUpon>TerminalPage.xaml</DependentUpon>
       <SubType>Code</SubType>
@@ -312,6 +324,21 @@
       <DependentUpon>TabRowControl.xaml</DependentUpon>
     </ClCompile>
     <ClCompile Include="WorkspaceSidebar.cpp">
+      <DependentUpon>WorkspaceSidebar.xaml</DependentUpon>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.Actions.cpp">
+      <DependentUpon>WorkspaceSidebar.xaml</DependentUpon>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.AgyAccounts.cpp">
+      <DependentUpon>WorkspaceSidebar.xaml</DependentUpon>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.InlineRename.cpp">
+      <DependentUpon>WorkspaceSidebar.xaml</DependentUpon>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.Notifications.cpp">
+      <DependentUpon>WorkspaceSidebar.xaml</DependentUpon>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.RemoteBridge.cpp">
       <DependentUpon>WorkspaceSidebar.xaml</DependentUpon>
     </ClCompile>
     <ClCompile Include="WorkspaceSidebarRow.cpp">

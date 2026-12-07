@@ -51,6 +51,30 @@
     <ClCompile Include="WorkspaceSidebar.cpp">
       <Filter>controls</Filter>
     </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.Actions.cpp">
+      <Filter>controls</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.AgyAccounts.cpp">
+      <Filter>controls</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.InlineRename.cpp">
+      <Filter>controls</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.Notifications.cpp">
+      <Filter>controls</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspaceSidebar.RemoteBridge.cpp">
+      <Filter>controls</Filter>
+    </ClCompile>
+    <ClCompile Include="TerminalPage.UsageOverlay.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
+    <ClCompile Include="TerminalPage.WorkspaceNotifications.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
+    <ClCompile Include="TerminalPage.WorkspaceOverlays.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
     <ClCompile Include="WorkspaceSidebarRow.cpp">
       <Filter>controls</Filter>
     </ClCompile>
