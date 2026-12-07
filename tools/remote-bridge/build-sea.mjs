@@ -31,6 +31,7 @@ const MODULE_ORDER = [
   'tls-cert.mjs',
   'auth-store.mjs',
   'decision-store.mjs',
+  'usage-parsers.mjs',
   'agent-inspector.mjs',
   'system-monitor.mjs',
   'hook-installer.mjs',
@@ -38,6 +39,9 @@ const MODULE_ORDER = [
   'web-ui.mjs',
   'websocket.mjs',
   'winmux-client.mjs',
+  'http-helpers.mjs',
+  'local-routes.mjs',
+  'remote-routes.mjs',
   'server.mjs',
 ];
 

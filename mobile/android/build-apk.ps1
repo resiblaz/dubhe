@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$Release,
-    [switch]$Install
+    [switch]$Install,
+    [switch]$Test
 )
 
 Set-StrictMode -Version Latest
@@ -86,7 +87,12 @@ if ($Release)
     }
 }
 
-$gradleTask = if ($Release) { ':app:assembleRelease' } else { ':app:assembleDebug' }
+$gradleTasks = [System.Collections.Generic.List[string]]::new()
+if ($Test)
+{
+    $gradleTasks.Add(':app:testDebugUnitTest')
+}
+$gradleTasks.Add($(if ($Release) { ':app:assembleRelease' } else { ':app:assembleDebug' }))
 $variantName = if ($Release) { 'Release' } else { 'Debug' }
 $expectedApk = if ($Release) {
     Join-Path $projectRoot 'app\build\outputs\apk\release\app-release.apk'
@@ -97,8 +103,8 @@ $expectedApk = if ($Release) {
 Push-Location $projectRoot
 try
 {
-    Write-Host "Building Winmux Mobile $variantName APK (JAVA_HOME=$javaHome, ANDROID_HOME=$androidSdk)..." -ForegroundColor Cyan
-    & $gradleBin $gradleTask --no-daemon --max-workers=4
+    Write-Host "Building Winmux Mobile $variantName APK (tasks=$($gradleTasks -join ' '), JAVA_HOME=$javaHome, ANDROID_HOME=$androidSdk)..." -ForegroundColor Cyan
+    & $gradleBin @gradleTasks --no-daemon --max-workers=4
     if ($LASTEXITCODE -ne 0)
     {
         throw "Gradle build failed with exit code $LASTEXITCODE"

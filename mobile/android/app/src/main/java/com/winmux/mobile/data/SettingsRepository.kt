@@ -1,10 +1,12 @@
 package com.winmux.mobile.data
 
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import com.winmux.mobile.model.BridgeConfig
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 data class ParsedPairUri(
@@ -60,18 +62,49 @@ class SettingsRepository(context: Context) {
     }
 
     companion object {
+        /**
+         * 解析 dubhe://pair 或 winmux://pair 配对深链。
+         * 使用标准 JVM 的 URI 与 URLDecoder 而非 android.net.Uri，既保持 Android 运行时行为一致，
+         * 又允许在纯 JVM 单元测试中直接验证配对协议解析。
+         */
         fun parsePairUri(raw: String): ParsedPairUri? {
             val trimmed = raw.trim()
             if (!trimmed.startsWith("winmux://pair", ignoreCase = true) &&
-                !trimmed.startsWith("dubhe://pair", ignoreCase = true)) return null
-            val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+                !trimmed.startsWith("dubhe://pair", ignoreCase = true)
+            ) {
+                return null
+            }
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+            val params = parseQueryParams(uri.rawQuery)
             return ParsedPairUri(
-                lanUrl = uri.getQueryParameter("lan")?.trim().orEmpty(),
-                remoteUrl = uri.getQueryParameter("remote")?.trim().orEmpty(),
-                code = uri.getQueryParameter("code")?.trim().orEmpty(),
-                hostname = uri.getQueryParameter("host")?.trim().orEmpty(),
-                certFingerprint = uri.getQueryParameter("fp")?.trim()?.lowercase()?.replace(":", "").orEmpty(),
+                lanUrl = params["lan"].orEmpty().trim(),
+                remoteUrl = params["remote"].orEmpty().trim(),
+                code = params["code"].orEmpty().trim(),
+                hostname = params["host"].orEmpty().trim(),
+                certFingerprint = params["fp"].orEmpty().trim().lowercase().replace(":", ""),
             )
+        }
+
+        private fun parseQueryParams(rawQuery: String?): Map<String, String> {
+            if (rawQuery.isNullOrEmpty()) return emptyMap()
+            val result = linkedMapOf<String, String>()
+            for (segment in rawQuery.split('&')) {
+                if (segment.isEmpty()) continue
+                val eqIndex = segment.indexOf('=')
+                val rawKey = if (eqIndex >= 0) segment.substring(0, eqIndex) else segment
+                val rawVal = if (eqIndex >= 0) segment.substring(eqIndex + 1) else ""
+                val key = decodeQueryComponent(rawKey)
+                if (key.isNotEmpty() && !result.containsKey(key)) {
+                    result[key] = decodeQueryComponent(rawVal)
+                }
+            }
+            return result
+        }
+
+        private fun decodeQueryComponent(value: String): String {
+            return runCatching {
+                URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+            }.getOrDefault(value)
         }
     }
 }
