@@ -10,6 +10,7 @@
 
 #include "pch.h"
 #include "TerminalPage.h"
+#include "WorkspaceAgentResume.h"
 #include "WorkspaceFeatureSet.h"
 #include "Utils.h"
 #include "../../types/inc/utils.hpp"

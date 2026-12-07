@@ -6,6 +6,11 @@
 #include "../TerminalApp/WorkspaceSidebarTreeModel.h"
 #include "../TerminalApp/WorkspaceUsageInspector.h"
 
+#include <chrono>
+#include <ctime>
+#include <fstream>
+#include <wil/resource.h>
+
 using namespace WEX::Logging;
 using namespace WEX::TestExecution;
 using namespace WEX::Common;

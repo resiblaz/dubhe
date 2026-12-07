@@ -6,6 +6,7 @@
 
 #include <shlobj.h>
 #include <cwctype>
+#include <winrt/Windows.Data.Json.h>
 
 using namespace winrt::Windows::Data::Json;
 using namespace winrt::TerminalApp::implementation;

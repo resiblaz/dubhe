@@ -54,6 +54,15 @@
     <ClCompile Include="WorkspaceSidebarRow.cpp">
       <Filter>controls</Filter>
     </ClCompile>
+    <ClCompile Include="WorkspaceSidebarTreeModel.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspaceAgentResume.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspaceUsageInspector.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
     <ClCompile Include="WorkspaceItemViewModel.cpp">
       <Filter>workspace</Filter>
     </ClCompile>
@@ -131,6 +140,9 @@
       <Filter>workspace</Filter>
     </ClInclude>
     <ClInclude Include="WorkspaceGitMetadata.h">
+      <Filter>workspace</Filter>
+    </ClInclude>
+    <ClInclude Include="WorkspaceUsageInspector.h">
       <Filter>workspace</Filter>
     </ClInclude>
     <ClInclude Include="WorkspaceAgentResume.h">

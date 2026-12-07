@@ -19,7 +19,6 @@
 #include "Toast.h"
 #include "WorkspaceItemViewModel.h"
 #include "WorkspaceSidebar.h"
-#include "WorkspaceAgentResume.h"
 #include "WorkspaceUsageInspector.h"
 
 #include "WindowsPackageManagerFactory.h"

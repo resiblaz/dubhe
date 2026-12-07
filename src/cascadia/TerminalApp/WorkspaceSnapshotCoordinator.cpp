@@ -14,6 +14,7 @@
 #include "../../types/inc/utils.hpp"
 
 #include "Utils.h"
+#include "WorkspaceAgentResume.h"
 #include "WorkspaceGitMetadata.h"
 
 using namespace winrt;

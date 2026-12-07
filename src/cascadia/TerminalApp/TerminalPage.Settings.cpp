@@ -3,6 +3,7 @@
 
 #include "pch.h"
 #include "TerminalPage.h"
+#include "WorkspaceAgentResume.h"
 #include "WorkspaceFeatureSet.h"
 
 #include <TerminalCore/ControlKeyStates.hpp>

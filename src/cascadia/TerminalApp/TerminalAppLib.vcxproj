@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup Label="Globals">
     <ProjectGuid>{CA5CAD1A-9A12-429C-B551-8562EC954746}</ProjectGuid>
@@ -138,6 +138,7 @@
     <ClInclude Include="WorkspaceListeningPorts.h" />
     <ClInclude Include="WorkspaceRemoteBridge.h" />
     <ClInclude Include="WorkspaceAgentResume.h" />
+    <ClInclude Include="WorkspaceUsageInspector.h" />
     <ClInclude Include="AgyAccountsPane.h" />
     <ClInclude Include="AgyAccountStore.h" />
     <ClInclude Include="AgyQuota.h" />
@@ -316,6 +317,7 @@
     <ClCompile Include="WorkspaceSidebarRow.cpp">
       <DependentUpon>WorkspaceSidebarRow.idl</DependentUpon>
     </ClCompile>
+    <ClCompile Include="WorkspaceSidebarTreeModel.cpp" />
     <ClCompile Include="WorkspaceItemViewModel.cpp">
       <DependentUpon>WorkspaceItemViewModel.idl</DependentUpon>
     </ClCompile>
@@ -323,6 +325,8 @@
     <ClCompile Include="WorkspaceGitMetadata.cpp" />
     <ClCompile Include="WorkspaceListeningPorts.cpp" />
     <ClCompile Include="WorkspaceRemoteBridge.cpp" />
+    <ClCompile Include="WorkspaceAgentResume.cpp" />
+    <ClCompile Include="WorkspaceUsageInspector.cpp" />
     <ClCompile Include="WorkspaceAutomation.cpp" />
     <ClCompile Include="WorkspaceAutomationController.cpp" />
     <ClCompile Include="WorkspaceFeatureSet.cpp" />

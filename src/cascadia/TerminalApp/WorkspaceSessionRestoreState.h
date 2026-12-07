@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "WorkspaceAgentResume.h"
+#include <winrt/Microsoft.Terminal.Settings.Model.h>
 
 #include <deque>
 #include <unordered_map>
