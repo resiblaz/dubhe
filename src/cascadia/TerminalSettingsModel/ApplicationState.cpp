@@ -8,6 +8,7 @@
 #include "WindowLayout.g.cpp"
 #include "WorkspaceGitBinding.g.cpp"
 #include "WorkspaceSnapshot.g.cpp"
+#include "WorkspaceSnapshotCommitResult.g.cpp"
 #include "ActionAndArgs.h"
 #include "JsonUtils.h"
 #include "FileUtils.h"
@@ -960,38 +961,88 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         return changed;
     }
     CATCH_LOG_RETURN_FALSE()
-    // Route snapshot updates through the revisioned store instead of the legacy state map.
-    bool ApplicationState::SaveWorkspaceSnapshot(const Model::WorkspaceSnapshot& snapshot)
+    namespace
+    {
+        Model::WorkspaceSnapshotStatus _toModelSnapshotStatus(const WorkspaceSnapshotStoreStatus status) noexcept
+        {
+            switch (status)
+            {
+            case WorkspaceSnapshotStoreStatus::Succeeded:
+                return Model::WorkspaceSnapshotStatus::Succeeded;
+            case WorkspaceSnapshotStoreStatus::Unchanged:
+                return Model::WorkspaceSnapshotStatus::Unchanged;
+            case WorkspaceSnapshotStoreStatus::NotFound:
+                return Model::WorkspaceSnapshotStatus::NotFound;
+            case WorkspaceSnapshotStoreStatus::Conflict:
+                return Model::WorkspaceSnapshotStatus::Conflict;
+            case WorkspaceSnapshotStoreStatus::Invalid:
+                return Model::WorkspaceSnapshotStatus::Invalid;
+            case WorkspaceSnapshotStoreStatus::Corrupt:
+                return Model::WorkspaceSnapshotStatus::Corrupt;
+            case WorkspaceSnapshotStoreStatus::Oversized:
+                return Model::WorkspaceSnapshotStatus::Oversized;
+            case WorkspaceSnapshotStoreStatus::CapacityExceeded:
+                return Model::WorkspaceSnapshotStatus::CapacityExceeded;
+            case WorkspaceSnapshotStoreStatus::ScopeUnavailable:
+                return Model::WorkspaceSnapshotStatus::ScopeUnavailable;
+            case WorkspaceSnapshotStoreStatus::IoError:
+            default:
+                return Model::WorkspaceSnapshotStatus::IoError;
+            }
+        }
+    }
+
+    // Route snapshot updates through the revisioned store and preserve exact
+    // store status semantics without mutating the caller's input object.
+    Model::WorkspaceSnapshotCommitResult ApplicationState::CommitWorkspaceSnapshot(const Model::WorkspaceSnapshot& snapshot)
     {
         auto candidate = snapshot && snapshot.Version() == WorkspaceSnapshotValidator::LegacyVersion ?
                              WorkspaceSnapshotValidator::UpgradeLegacy(snapshot) :
                              WorkspaceSnapshotValidator::DeepCopy(snapshot);
-        if (!candidate || !WorkspaceSnapshotValidator::Validate(candidate, true))
+        const auto validation = WorkspaceSnapshotValidator::Validate(candidate, true);
+        if (!validation)
         {
-            return false;
+            const auto status = validation.Error == WorkspaceSnapshotValidationError::SerializedSizeExceeded ?
+                                    Model::WorkspaceSnapshotStatus::Oversized :
+                                    Model::WorkspaceSnapshotStatus::Invalid;
+            return winrt::make<WorkspaceSnapshotCommitResult>(status, nullptr);
         }
 
         const auto expectedRevision = candidate.Revision() == 0 ?
                                           std::optional<uint64_t>{} :
                                           std::optional<uint64_t>{ candidate.Revision() };
         const auto committed = _workspaceSnapshotStore.Commit(candidate, expectedRevision);
+        const auto status = _toModelSnapshotStatus(committed.Status);
         if (!committed)
+        {
+            return winrt::make<WorkspaceSnapshotCommitResult>(status, nullptr);
+        }
+
+        if (_removeLegacyWorkspaceSnapshot(candidate.Id()))
+        {
+            _throttler();
+        }
+        return winrt::make<WorkspaceSnapshotCommitResult>(status, committed.Snapshot);
+    }
+
+    // Preserve the legacy Boolean API while forwarding to the typed commit path.
+    bool ApplicationState::SaveWorkspaceSnapshot(const Model::WorkspaceSnapshot& snapshot)
+    {
+        const auto result = CommitWorkspaceSnapshot(snapshot);
+        const auto status = result.Status();
+        if (status != Model::WorkspaceSnapshotStatus::Succeeded &&
+            status != Model::WorkspaceSnapshotStatus::Unchanged)
         {
             return false;
         }
 
-        if (committed.Snapshot)
+        if (const auto committedSnapshot = result.Snapshot())
         {
-            // Preserve the legacy Boolean API while returning the assigned
-            // revision to callers that keep their snapshot object.
-            snapshot.Version(committed.Snapshot.Version());
-            snapshot.Revision(committed.Snapshot.Revision());
-            snapshot.LastOpenedAt(committed.Snapshot.LastOpenedAt());
-            snapshot.GitBinding(committed.Snapshot.GitBinding());
-        }
-        if (_removeLegacyWorkspaceSnapshot(candidate.Id()))
-        {
-            _throttler();
+            // Preserve legacy behavior for callers that inspect the input object after save.
+            snapshot.Version(committedSnapshot.Version());
+            snapshot.Revision(committedSnapshot.Revision());
+            snapshot.LastOpenedAt(committedSnapshot.LastOpenedAt());
+            snapshot.GitBinding(committedSnapshot.GitBinding());
         }
         return true;
     }

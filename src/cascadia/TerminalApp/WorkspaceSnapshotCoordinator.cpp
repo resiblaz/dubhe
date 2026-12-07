@@ -520,14 +520,27 @@ namespace winrt::TerminalApp::implementation
                         {
                             result.Status = SnapshotSaveStatus::Invalid;
                         }
-                        else if (state.SaveWorkspaceSnapshot(snapshot))
-                        {
-                            result.Status = SnapshotSaveStatus::Succeeded;
-                            result.Snapshot = std::move(snapshot);
-                        }
                         else
                         {
-                            result.Status = SnapshotSaveStatus::Failed;
+                            const auto committed = state.CommitWorkspaceSnapshot(snapshot);
+                            switch (committed.Status())
+                            {
+                            case WorkspaceSnapshotStatus::Succeeded:
+                            case WorkspaceSnapshotStatus::Unchanged:
+                                result.Status = SnapshotSaveStatus::Succeeded;
+                                result.Snapshot = committed.Snapshot() ? committed.Snapshot() : std::move(snapshot);
+                                break;
+                            case WorkspaceSnapshotStatus::Conflict:
+                                result.Status = SnapshotSaveStatus::Conflict;
+                                break;
+                            case WorkspaceSnapshotStatus::Invalid:
+                            case WorkspaceSnapshotStatus::Oversized:
+                                result.Status = SnapshotSaveStatus::Invalid;
+                                break;
+                            default:
+                                result.Status = SnapshotSaveStatus::Failed;
+                                break;
+                            }
                         }
                     }
                 }
@@ -1164,8 +1177,14 @@ namespace winrt::TerminalApp::implementation
                 snapshot.UpdatedAt(std::chrono::duration_cast<std::chrono::milliseconds>(
                                        std::chrono::system_clock::now().time_since_epoch())
                                        .count());
-                if (ApplicationState::SharedInstance().SaveWorkspaceSnapshot(snapshot))
+                const auto committed = ApplicationState::SharedInstance().CommitWorkspaceSnapshot(snapshot);
+                if (committed.Status() == WorkspaceSnapshotStatus::Succeeded ||
+                    committed.Status() == WorkspaceSnapshotStatus::Unchanged)
                 {
+                    if (committed.Snapshot())
+                    {
+                        snapshot = committed.Snapshot();
+                    }
                     rebindStatus = SnapshotRebindStatus::Succeeded;
                 }
             }
@@ -1348,7 +1367,9 @@ namespace winrt::TerminalApp::implementation
         }
 
         snapshot.LastOpenedAt(openedAt);
-        saved = state.SaveWorkspaceSnapshot(snapshot);
+        const auto committed = state.CommitWorkspaceSnapshot(snapshot);
+        saved = committed.Status() == WorkspaceSnapshotStatus::Succeeded ||
+                committed.Status() == WorkspaceSnapshotStatus::Unchanged;
 
         co_await wil::resume_foreground(dispatcher);
         if (const auto page = weakThis.get(); page && page->_workspaceFeatures)

@@ -35,6 +35,7 @@ namespace SettingsModelUnitTests
         TEST_METHOD(WorkspaceSnapshotJsonAndDiskRoundTrips);
         TEST_METHOD(WorkspaceSnapshotLookupIsNonConsuming);
         TEST_METHOD(SaveWorkspaceSnapshotUpsertsById);
+        TEST_METHOD(CommitWorkspaceSnapshotReturnsTypedStatus);
         TEST_METHOD(RemoveWorkspaceSnapshotIsIdempotent);
         TEST_METHOD(InvalidWorkspaceSnapshotsAreRejected);
         TEST_METHOD(FromJsonIgnoresMalformedFieldsWithoutTerminating);
@@ -434,6 +435,42 @@ namespace SettingsModelUnitTests
         VERIFY_ARE_EQUAL(L"After rename", restored.Name());
         VERIFY_ARE_EQUAL(1724630400000ll, restored.UpdatedAt());
         VERIFY_ARE_EQUAL(2ull, restored.Revision());
+    }
+
+    void ApplicationStateTests::CommitWorkspaceSnapshotReturnsTypedStatus()
+    {
+        auto state = _make();
+
+        // Invalid snapshot returns Invalid without mutating state.
+        const auto invalidResult = state->CommitWorkspaceSnapshot(WorkspaceSnapshot{ nullptr });
+        VERIFY_ARE_EQUAL(static_cast<int>(WorkspaceSnapshotStatus::Invalid), static_cast<int>(invalidResult.Status()));
+        VERIFY_IS_NULL(invalidResult.Snapshot());
+
+        // Initial commit assigns revision 1 on the returned snapshot without mutating caller handle.
+        auto original = _makeSnapshot(L"Initial");
+        const auto firstCommit = state->CommitWorkspaceSnapshot(original);
+        VERIFY_ARE_EQUAL(static_cast<int>(WorkspaceSnapshotStatus::Succeeded), static_cast<int>(firstCommit.Status()));
+        VERIFY_IS_NOT_NULL(firstCommit.Snapshot());
+        VERIFY_ARE_EQUAL(1ull, firstCommit.Snapshot().Revision());
+        VERIFY_ARE_EQUAL(0ull, original.Revision());
+
+        // Advancing from revision 1 to 2 succeeds.
+        auto second = state->WorkspaceSnapshotById(_snapshotId());
+        second.Name(L"Second");
+        second.UpdatedAt(1724630400000ll);
+        const auto secondCommit = state->CommitWorkspaceSnapshot(second);
+        VERIFY_ARE_EQUAL(static_cast<int>(WorkspaceSnapshotStatus::Succeeded), static_cast<int>(secondCommit.Status()));
+        VERIFY_IS_NOT_NULL(secondCommit.Snapshot());
+        VERIFY_ARE_EQUAL(2ull, secondCommit.Snapshot().Revision());
+
+        // Committing with stale revision 1 preserves Conflict status explicitly.
+        auto stale = state->WorkspaceSnapshotById(_snapshotId());
+        stale.Revision(1);
+        stale.Name(L"Stale overwrite");
+        stale.UpdatedAt(1724630500000ll);
+        const auto conflictCommit = state->CommitWorkspaceSnapshot(stale);
+        VERIFY_ARE_EQUAL(static_cast<int>(WorkspaceSnapshotStatus::Conflict), static_cast<int>(conflictCommit.Status()));
+        VERIFY_IS_NULL(conflictCommit.Snapshot());
     }
 
     void ApplicationStateTests::RemoveWorkspaceSnapshotIsIdempotent()

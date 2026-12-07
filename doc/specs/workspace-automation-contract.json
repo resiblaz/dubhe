@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": 1,
+  "limits": {
+    "maximumMessageBytes": 65536,
+    "maximumInputCharacters": 4096,
+    "maximumReadLines": 200,
+    "maximumReadCharacters": 8192
+  },
+  "validRequests": [
+    {
+      "name": "workspace_list",
+      "expectedMethod": "workspace.list",
+      "request": {
+        "version": 1,
+        "id": "contract-list-1",
+        "method": "workspace.list",
+        "params": {}
+      }
+    },
+    {
+      "name": "workspace_snapshot",
+      "expectedMethod": "workspace.snapshot",
+      "request": {
+        "version": 1,
+        "id": "contract-snapshot-1",
+        "method": "workspace.snapshot",
+        "params": {}
+      }
+    },
+    {
+      "name": "workspace_select",
+      "expectedMethod": "workspace.select",
+      "request": {
+        "version": 1,
+        "id": "contract-select-1",
+        "method": "workspace.select",
+        "params": {
+          "id": "01020304-0506-0708-090a-0b0c0d0e0f10"
+        }
+      }
+    },
+    {
+      "name": "workspace_create",
+      "expectedMethod": "workspace.create",
+      "request": {
+        "version": 1,
+        "id": "contract-create-1",
+        "method": "workspace.create",
+        "params": {}
+      }
+    },
+    {
+      "name": "workspace_close",
+      "expectedMethod": "workspace.close",
+      "request": {
+        "version": 1,
+        "id": "contract-close-1",
+        "method": "workspace.close",
+        "params": {
+          "id": "01020304-0506-0708-090a-0b0c0d0e0f10"
+        }
+      }
+    },
+    {
+      "name": "pane_list",
+      "expectedMethod": "pane.list",
+      "request": {
+        "version": 1,
+        "id": "contract-pane-list-1",
+        "method": "pane.list",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10"
+        }
+      }
+    },
+    {
+      "name": "pane_focus",
+      "expectedMethod": "pane.focus",
+      "request": {
+        "version": 1,
+        "id": "contract-pane-focus-1",
+        "method": "pane.focus",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "surfaceId": "11111111-2222-4333-8444-555555555555",
+          "paneId": 0
+        }
+      }
+    },
+    {
+      "name": "pane_split",
+      "expectedMethod": "pane.split",
+      "request": {
+        "version": 1,
+        "id": "contract-pane-split-1",
+        "method": "pane.split",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "surfaceId": "11111111-2222-4333-8444-555555555555",
+          "paneId": 1,
+          "direction": "right",
+          "size": 0.5
+        }
+      }
+    },
+    {
+      "name": "terminal_send_input",
+      "expectedMethod": "terminal.sendInput",
+      "request": {
+        "version": 1,
+        "id": "contract-input-1",
+        "method": "terminal.sendInput",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "surfaceId": "11111111-2222-4333-8444-555555555555",
+          "paneId": 0,
+          "text": "echo ok\r"
+        }
+      }
+    },
+    {
+      "name": "terminal_read_content",
+      "expectedMethod": "terminal.readContent",
+      "request": {
+        "version": 1,
+        "id": "contract-read-1",
+        "method": "terminal.readContent",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "surfaceId": "11111111-2222-4333-8444-555555555555",
+          "paneId": 0,
+          "maxLines": 50,
+          "maxCharacters": 8192
+        }
+      }
+    },
+    {
+      "name": "agent_state",
+      "expectedMethod": "agent.state",
+      "request": {
+        "version": 1,
+        "id": "contract-agent-1",
+        "method": "agent.state",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "paneSessionId": "22222222-3333-4444-8555-666666666666",
+          "provider": "claude",
+          "phase": "waiting_approval",
+          "title": "Claude Code",
+          "detail": "Bash: git status"
+        }
+      }
+    },
+    {
+      "name": "notification_create",
+      "expectedMethod": "notification.create",
+      "request": {
+        "version": 1,
+        "id": "contract-notify-1",
+        "method": "notification.create",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "surfaceId": "11111111-2222-4333-8444-555555555555",
+          "paneId": 0,
+          "title": "Dubhe",
+          "body": "Build finished"
+        }
+      }
+    },
+    {
+      "name": "status_set",
+      "expectedMethod": "status.set",
+      "request": {
+        "version": 1,
+        "id": "contract-status-1",
+        "method": "status.set",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "text": "Thinking"
+        }
+      }
+    },
+    {
+      "name": "progress_set",
+      "expectedMethod": "progress.set",
+      "request": {
+        "version": 1,
+        "id": "contract-progress-1",
+        "method": "progress.set",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "state": "normal",
+          "value": 64
+        }
+      }
+    }
+  ],
+  "invalidRequests": [
+    {
+      "name": "unsupported_version",
+      "expectedError": "unsupported_version",
+      "request": {
+        "version": 2,
+        "id": "contract-bad-version",
+        "method": "workspace.list"
+      }
+    },
+    {
+      "name": "unknown_root_property",
+      "expectedError": "invalid_request",
+      "request": {
+        "version": 1,
+        "id": "contract-bad-root",
+        "method": "workspace.list",
+        "unexpectedField": true
+      }
+    },
+    {
+      "name": "unsafe_workspace_create_commandline",
+      "expectedError": "invalid_params",
+      "request": {
+        "version": 1,
+        "id": "contract-bad-create",
+        "method": "workspace.create",
+        "params": {
+          "commandline": "cmd.exe"
+        }
+      }
+    },
+    {
+      "name": "malformed_workspace_guid",
+      "expectedError": "invalid_params",
+      "request": {
+        "version": 1,
+        "id": "contract-bad-guid",
+        "method": "workspace.select",
+        "params": {
+          "id": "not-a-guid"
+        }
+      }
+    },
+    {
+      "name": "invalid_split_direction",
+      "expectedError": "invalid_params",
+      "request": {
+        "version": 1,
+        "id": "contract-bad-split",
+        "method": "pane.split",
+        "params": {
+          "workspaceId": "01020304-0506-0708-090a-0b0c0d0e0f10",
+          "paneId": 0,
+          "direction": "diagonal"
+        }
+      }
+    }
+  ]
+}

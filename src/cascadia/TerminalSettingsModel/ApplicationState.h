@@ -16,6 +16,7 @@ Abstract:
 #include "WindowLayout.g.h"
 #include "WorkspaceGitBinding.g.h"
 #include "WorkspaceSnapshot.g.h"
+#include "WorkspaceSnapshotCommitResult.g.h"
 
 #include <inc/cppwinrt_utils.h>
 #include "JsonUtils.h"
@@ -115,6 +116,19 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         friend ::Microsoft::Terminal::Settings::Model::JsonUtils::ConversionTrait<Model::WorkspaceGitBinding>;
     };
 
+    struct WorkspaceSnapshotCommitResult : WorkspaceSnapshotCommitResultT<WorkspaceSnapshotCommitResult>
+    {
+        WorkspaceSnapshotCommitResult() = default;
+        WorkspaceSnapshotCommitResult(Model::WorkspaceSnapshotStatus status, Model::WorkspaceSnapshot snapshot) noexcept :
+            _Status{ status },
+            _Snapshot{ std::move(snapshot) }
+        {
+        }
+
+        WINRT_PROPERTY(Model::WorkspaceSnapshotStatus, Status, Model::WorkspaceSnapshotStatus::IoError);
+        WINRT_PROPERTY(Model::WorkspaceSnapshot, Snapshot, nullptr);
+    };
+
 #define COMMA ,
 
     struct ApplicationState : public ApplicationStateT<ApplicationState>
@@ -142,6 +156,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         Model::WindowLayout TakeWorkspace(const hstring& name);
         Windows::Foundation::Collections::IMapView<hstring, Model::WindowLayout> AllPersistedWorkspaces();
 
+        Model::WorkspaceSnapshotCommitResult CommitWorkspaceSnapshot(const Model::WorkspaceSnapshot& snapshot);
         bool SaveWorkspaceSnapshot(const Model::WorkspaceSnapshot& snapshot);
         Model::WorkspaceSnapshot WorkspaceSnapshotById(const winrt::guid& id);
         bool RemoveWorkspaceSnapshot(const winrt::guid& id);
@@ -186,6 +201,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::factory_implementation
 {
     BASIC_FACTORY(WindowLayout)
     BASIC_FACTORY(WorkspaceGitBinding)
+    BASIC_FACTORY(WorkspaceSnapshotCommitResult)
     BASIC_FACTORY(WorkspaceSnapshot)
     BASIC_FACTORY(ApplicationState);
 }

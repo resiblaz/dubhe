@@ -10,6 +10,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 import { WinmuxBridgeServer } from '../src/server.mjs';
+import { WinmuxClient } from '../src/winmux-client.mjs';
 import { PWA_INDEX_HTML } from '../src/web-ui.mjs';
 
 function startMockWinmuxPipe() {
@@ -1663,5 +1664,83 @@ test('AuthStore deduplicates re-paired phones by clientKey and legacy duplicate 
     }
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('shared workspace-automation-contract.json fixture stays aligned with WinmuxClient requests', async () => {
+  const contractPath = path.resolve(
+    path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')),
+    '../../../doc/specs/workspace-automation-contract.json'
+  );
+  const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'));
+  assert.equal(contract.protocolVersion, 1);
+  assert.ok(Array.isArray(contract.validRequests) && contract.validRequests.length >= 10);
+  assert.ok(Array.isArray(contract.invalidRequests) && contract.invalidRequests.length >= 4);
+
+  const validMethods = new Set(contract.validRequests.map((entry) => entry.expectedMethod));
+  for (const requiredMethod of [
+    'workspace.list',
+    'workspace.snapshot',
+    'workspace.select',
+    'workspace.create',
+    'workspace.close',
+    'pane.list',
+    'pane.focus',
+    'pane.split',
+    'terminal.sendInput',
+    'terminal.readContent',
+    'agent.state',
+  ]) {
+    assert.ok(validMethods.has(requiredMethod), `Contract fixture must cover ${requiredMethod}`);
+  }
+
+  // Verify WinmuxClient emits requests matching the exact contract envelope version and methods.
+  const captured = [];
+  const pipeName = `\\\\.\\pipe\\winmux-contract-test-${process.pid}-${Date.now()}`;
+  const mockPipe = net.createServer((socket) => {
+    let buf = '';
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      let idx = buf.indexOf('\n');
+      while (idx !== -1) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (line) {
+          const req = JSON.parse(line);
+          captured.push(req);
+          const result = req.method === 'workspace.snapshot'
+            ? { workspaces: [] }
+            : req.method === 'terminal.readContent'
+              ? { text: '', truncated: false }
+              : { ok: true };
+          socket.write(JSON.stringify({ version: 1, id: req.id, ok: true, result }) + '\n');
+        }
+        idx = buf.indexOf('\n');
+      }
+    });
+  });
+
+  await new Promise((resolve) => mockPipe.listen(pipeName, resolve));
+  const client = new WinmuxClient({ pipe: pipeName, requestTimeoutMs: 2000 });
+  try {
+    await client.getSnapshot();
+    await client.selectWorkspace('01020304-0506-0708-090a-0b0c0d0e0f10');
+    await client.createWorkspace();
+    await client.closeWorkspace('01020304-0506-0708-090a-0b0c0d0e0f10');
+    await client.focusPane('01020304-0506-0708-090a-0b0c0d0e0f10', '11111111-2222-4333-8444-555555555555', 0);
+    await client.splitPane('01020304-0506-0708-090a-0b0c0d0e0f10', '11111111-2222-4333-8444-555555555555', 0, 'right');
+    await client.sendTerminalInput('01020304-0506-0708-090a-0b0c0d0e0f10', '11111111-2222-4333-8444-555555555555', 0, 'echo hi\r');
+    await client.readTerminalContent('01020304-0506-0708-090a-0b0c0d0e0f10', '11111111-2222-4333-8444-555555555555', 0, 50, 8192);
+
+    assert.equal(captured.length, 8);
+    for (const req of captured) {
+      assert.equal(req.version, contract.protocolVersion);
+      assert.equal(typeof req.id, 'string');
+      assert.ok(validMethods.has(req.method), `Emitted method ${req.method} missing from contract fixture`);
+      assert.equal(typeof req.params, 'object');
+    }
+  } finally {
+    client.close();
+    await new Promise((resolve) => mockPipe.close(resolve));
   }
 });

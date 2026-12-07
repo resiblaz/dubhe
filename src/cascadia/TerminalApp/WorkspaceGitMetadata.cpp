@@ -3,6 +3,7 @@
 
 #include "pch.h"
 #include "WorkspaceGitMetadata.h"
+#include "../inc/WorkspaceGitBindingValidation.hpp"
 
 namespace winrt::TerminalApp::implementation
 {
@@ -29,45 +30,13 @@ namespace winrt::TerminalApp::implementation
 
         bool _hasControlCharacter(const std::wstring_view value) noexcept
         {
-            return std::ranges::any_of(value, [](const wchar_t character) {
-                return character < L' ' || character == 0x7f;
-            });
-        }
-
-        bool _isAsciiDriveLetter(const wchar_t ch) noexcept
-        {
-            return (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z');
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::HasControlCharacter(value);
         }
 
         bool _validPathSyntax(const std::filesystem::path& path) noexcept
         {
-            try
-            {
-                const auto& value = path.native();
-                if (value.size() < 3 ||
-                    value.size() > WorkspaceGitMetadata::MaximumPathCharacters ||
-                    value.find(L'\0') != std::wstring::npos ||
-                    _hasControlCharacter(value) ||
-                    !_isAsciiDriveLetter(value[0]) ||
-                    value[1] != L':' ||
-                    (value[2] != L'\\' && value[2] != L'/') ||
-                    value.find(L"://") != std::wstring::npos)
-                {
-                    return false;
-                }
-                for (const auto& component : path)
-                {
-                    if (component.native() == L"..")
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            catch (...)
-            {
-                return false;
-            }
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidAbsoluteWindowsPath(
+                path.native(), WorkspaceGitMetadata::MaximumPathCharacters);
         }
 
         std::optional<std::filesystem::path> _canonicalDirectory(const std::filesystem::path& path) noexcept
@@ -95,35 +64,18 @@ namespace winrt::TerminalApp::implementation
 
         bool _samePath(const std::filesystem::path& lhs, const std::filesystem::path& rhs) noexcept
         {
-            try
-            {
-                return _equalsIgnoreCase(lhs.lexically_normal().native(), rhs.lexically_normal().native());
-            }
-            catch (...)
-            {
-                return false;
-            }
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::SameWindowsPath(lhs, rhs);
         }
 
         bool _validHead(const std::wstring_view value) noexcept
         {
-            if (value.size() != 40 && value.size() != 64)
-            {
-                return false;
-            }
-            return std::ranges::all_of(value, [](const wchar_t character) {
-                return (character >= L'0' && character <= L'9') ||
-                       (character >= L'a' && character <= L'f') ||
-                       (character >= L'A' && character <= L'F');
-            });
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidHeadObjectId(value);
         }
 
         bool _validBranchRef(const std::wstring_view value) noexcept
         {
-            return value.empty() ||
-                   (value.size() <= WorkspaceGitMetadata::MaximumRefCharacters &&
-                    value.starts_with(L"refs/") &&
-                    !_hasControlCharacter(value));
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidBranchRef(
+                value, WorkspaceGitMetadata::MaximumRefCharacters);
         }
 
         std::optional<std::wstring> _strictUtf8(const std::string_view bytes) noexcept
@@ -672,21 +624,16 @@ namespace winrt::TerminalApp::implementation
 
     bool WorkspaceGitMetadata::IsValidBinding(const WorkspaceGitBinding& binding) noexcept
     {
-        try
-        {
-            return _validPathSyntax(binding.RepositoryRoot) &&
-                   _validPathSyntax(binding.WorktreePath) &&
-                   _validPathSyntax(binding.CommonGitDirectory) &&
-                   _validPathSyntax(binding.GitDirectory) &&
-                   _samePath(binding.RepositoryRoot, binding.CommonGitDirectory.parent_path()) &&
-                   _validBranchRef(std::wstring_view{ binding.BranchRef }) &&
-                   _validHead(std::wstring_view{ binding.Head }) &&
-                   binding.CapturedAt >= 0 &&
-                   binding.CapturedAt <= MaximumUnixMilliseconds;
-        }
-        catch (...)
-        {
-            return false;
-        }
+        const ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::BindingFieldsView fields{
+            .RepositoryRoot = binding.RepositoryRoot.native(),
+            .WorktreePath = binding.WorktreePath.native(),
+            .CommonGitDirectory = binding.CommonGitDirectory.native(),
+            .GitDirectory = binding.GitDirectory.native(),
+            .BranchRef = std::wstring_view{ binding.BranchRef },
+            .Head = std::wstring_view{ binding.Head },
+            .CapturedAt = binding.CapturedAt,
+        };
+        return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidBinding(
+            fields, MaximumPathCharacters, MaximumRefCharacters);
     }
 }

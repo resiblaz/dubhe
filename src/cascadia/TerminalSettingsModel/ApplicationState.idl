@@ -93,6 +93,28 @@ namespace Microsoft.Terminal.Settings.Model
         WorkspaceGitBinding GitBinding;
     };
 
+    enum WorkspaceSnapshotStatus
+    {
+        Succeeded = 0,
+        Unchanged = 1,
+        NotFound = 2,
+        Conflict = 3,
+        Invalid = 4,
+        Corrupt = 5,
+        Oversized = 6,
+        CapacityExceeded = 7,
+        ScopeUnavailable = 8,
+        IoError = 9,
+    };
+
+    runtimeclass WorkspaceSnapshotCommitResult
+    {
+        WorkspaceSnapshotCommitResult();
+
+        WorkspaceSnapshotStatus Status { get; };
+        WorkspaceSnapshot Snapshot { get; };
+    };
+
     [default_interface] runtimeclass ApplicationState {
         static ApplicationState SharedInstance();
 
@@ -109,6 +131,7 @@ namespace Microsoft.Terminal.Settings.Model
         WindowLayout TakeWorkspace(String name);
         Windows.Foundation.Collections.IMapView<String, WindowLayout> AllPersistedWorkspaces();
 
+        WorkspaceSnapshotCommitResult CommitWorkspaceSnapshot(WorkspaceSnapshot snapshot);
         Boolean SaveWorkspaceSnapshot(WorkspaceSnapshot snapshot);
         WorkspaceSnapshot WorkspaceSnapshotById(Guid id);
         Boolean RemoveWorkspaceSnapshot(Guid id);

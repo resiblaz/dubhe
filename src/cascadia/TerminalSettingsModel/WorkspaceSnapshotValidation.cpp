@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "WorkspaceSnapshotValidation.h"
 
+#include "../inc/WorkspaceGitBindingValidation.hpp"
 #include "ActionAndArgs.h"
 #include "ActionArgs.h"
 #include "ApplicationState.h"
@@ -48,27 +49,9 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         }
 
         bool _isAbsoluteSafePath(const winrt::hstring& value) noexcept
-        try
         {
-            if (!_isBoundedText(value, WorkspaceSnapshotValidator::MaximumTextCharacters) ||
-                _containsControlCharacter(value))
-            {
-                return false;
-            }
-            const std::wstring_view text{ value };
-            if (text.size() < 3 ||
-                !_isAsciiDriveLetter(text[0]) ||
-                text[1] != L':' ||
-                (text[2] != L'\\' && text[2] != L'/') ||
-                text.find(L"://") != std::wstring_view::npos)
-            {
-                return false;
-            }
-            return !_hasParentTraversal(text);
-        }
-        catch (...)
-        {
-            return false;
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidAbsoluteWindowsPath(
+                std::wstring_view{ value }, WorkspaceSnapshotValidator::MaximumTextCharacters);
         }
 
         bool _isSafeStartingDirectory(const winrt::hstring& value) noexcept
@@ -111,30 +94,8 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         }
 
         bool _sameWindowsPath(const std::filesystem::path& left, const std::filesystem::path& right) noexcept
-        try
         {
-            auto normalize = [](const std::filesystem::path& path) {
-                auto text = path.lexically_normal().native();
-                std::ranges::replace(text, L'/', L'\\');
-                while (text.size() > 3 && text.back() == L'\\')
-                {
-                    text.pop_back();
-                }
-                return text;
-            };
-            const auto lhs = normalize(left);
-            const auto rhs = normalize(right);
-            if (lhs.empty() || rhs.empty() ||
-                lhs.size() > static_cast<size_t>(std::numeric_limits<int>::max()) ||
-                rhs.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
-            {
-                return false;
-            }
-            return CompareStringOrdinal(lhs.data(), gsl::narrow<int>(lhs.size()), rhs.data(), gsl::narrow<int>(rhs.size()), TRUE) == CSTR_EQUAL;
-        }
-        catch (...)
-        {
-            return false;
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::SameWindowsPath(left, right);
         }
 
         bool _isSafeContent(const Model::INewContentArgs& content) noexcept
@@ -173,22 +134,9 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
             }
         }
 
-        bool _isHexObjectId(const std::wstring_view value) noexcept
-        {
-            if (value.size() != 40 && value.size() != 64)
-            {
-                return false;
-            }
-            return std::ranges::all_of(value, [](const auto ch) {
-                return (ch >= L'0' && ch <= L'9') ||
-                       (ch >= L'a' && ch <= L'f') ||
-                       (ch >= L'A' && ch <= L'F');
-            });
-        }
-
         bool _validTimestamp(const int64_t value) noexcept
         {
-            return value >= 0 && value <= WorkspaceSnapshotValidator::MaximumUnixMilliseconds;
+            return ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidUnixTimestampMs(value);
         }
     }
 
@@ -381,21 +329,19 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
 
             if (const auto binding = snapshot.GitBinding())
             {
-                if (binding.RepositoryRoot().empty() || binding.WorktreePath().empty() ||
-                    binding.CommonGitDirectory().empty() || binding.GitDirectory().empty() || binding.Head().empty() ||
-                    !_isAbsoluteSafePath(binding.RepositoryRoot()) ||
-                    !_isAbsoluteSafePath(binding.WorktreePath()) ||
-                    !_isAbsoluteSafePath(binding.CommonGitDirectory()) ||
-                    !_isAbsoluteSafePath(binding.GitDirectory()) ||
-                    !_isBoundedText(binding.BranchRef(), MaximumBranchCharacters) ||
-                    _containsControlCharacter(binding.BranchRef()) ||
-                    (!binding.BranchRef().empty() && !std::wstring_view{ binding.BranchRef() }.starts_with(L"refs/")) ||
-                    !_isBoundedText(binding.Head(), 64) ||
-                    !_isHexObjectId(binding.Head()) || !_validTimestamp(binding.CapturedAt()) ||
+                const ::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::BindingFieldsView fields{
+                    .RepositoryRoot = std::wstring_view{ binding.RepositoryRoot() },
+                    .WorktreePath = std::wstring_view{ binding.WorktreePath() },
+                    .CommonGitDirectory = std::wstring_view{ binding.CommonGitDirectory() },
+                    .GitDirectory = std::wstring_view{ binding.GitDirectory() },
+                    .BranchRef = std::wstring_view{ binding.BranchRef() },
+                    .Head = std::wstring_view{ binding.Head() },
+                    .CapturedAt = binding.CapturedAt(),
+                };
+                if (!::winrt::Microsoft::Terminal::WorkspaceGitBindingValidation::IsValidBinding(
+                        fields, MaximumTextCharacters, MaximumBranchCharacters) ||
                     !_sameWindowsPath(std::filesystem::path{ std::wstring_view{ snapshot.RootDirectory() } },
-                                      std::filesystem::path{ std::wstring_view{ binding.WorktreePath() } }) ||
-                    !_sameWindowsPath(std::filesystem::path{ std::wstring_view{ binding.RepositoryRoot() } },
-                                      std::filesystem::path{ std::wstring_view{ binding.CommonGitDirectory() } }.parent_path()))
+                                      std::filesystem::path{ std::wstring_view{ binding.WorktreePath() } }))
                 {
                     return { WorkspaceSnapshotValidationError::InvalidGitBinding };
                 }

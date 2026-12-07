@@ -5,6 +5,8 @@
 #include "../TerminalApp/WorkspaceAutomation.h"
 
 #include <aclapi.h>
+#include <filesystem>
+#include <fstream>
 #include <wil/token_helpers.h>
 #include <winrt/Windows.Data.Json.h>
 
@@ -19,6 +21,7 @@ namespace TerminalAppUnitTests
         END_TEST_CLASS()
 
         TEST_METHOD(ParsesWorkspaceMethods);
+        TEST_METHOD(MatchesSharedAutomationContractFixture);
         TEST_METHOD(RejectsUnsafeOrMalformedRequests);
         TEST_METHOD(TruncatesTerminalContent);
         TEST_METHOD(SerializesVersionedResponses);
@@ -640,5 +643,59 @@ namespace TerminalAppUnitTests
 
         client.reset();
         server.Stop();
+    }
+
+    void WorkspaceAutomationTests::MatchesSharedAutomationContractFixture()
+    {
+        using namespace winrt::TerminalApp::implementation;
+
+        std::filesystem::path fixturePath;
+        auto probe = std::filesystem::path{ __FILE__ }.parent_path();
+        for (int depth = 0; depth < 8 && !probe.empty(); ++depth)
+        {
+            const auto candidate = probe / L"doc" / L"specs" / L"workspace-automation-contract.json";
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(candidate, ec))
+            {
+                fixturePath = candidate;
+                break;
+            }
+            probe = probe.parent_path();
+        }
+        VERIFY_IS_FALSE(fixturePath.empty());
+
+        std::ifstream stream{ fixturePath, std::ios::binary };
+        VERIFY_IS_TRUE(stream.is_open());
+        const std::string raw{ (std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>() };
+        const auto root = JsonObject::Parse(winrt::to_hstring(raw));
+
+        VERIFY_ARE_EQUAL(static_cast<double>(WorkspaceAutomationProtocol::Version), root.GetNamedNumber(L"protocolVersion"));
+        const auto limits = root.GetNamedObject(L"limits");
+        VERIFY_ARE_EQUAL(static_cast<double>(WorkspaceAutomationProtocol::MaximumMessageBytes), limits.GetNamedNumber(L"maximumMessageBytes"));
+        VERIFY_ARE_EQUAL(static_cast<double>(WorkspaceAutomationProtocol::MaximumInputCharacters), limits.GetNamedNumber(L"maximumInputCharacters"));
+        VERIFY_ARE_EQUAL(static_cast<double>(WorkspaceAutomationProtocol::MaximumReadLines), limits.GetNamedNumber(L"maximumReadLines"));
+        VERIFY_ARE_EQUAL(static_cast<double>(WorkspaceAutomationProtocol::MaximumReadCharacters), limits.GetNamedNumber(L"maximumReadCharacters"));
+
+        const auto validCases = root.GetNamedArray(L"validRequests");
+        VERIFY_IS_GREATER_THAN(validCases.Size(), 0u);
+        for (const auto& entryVal : validCases)
+        {
+            const auto entry = entryVal.GetObject();
+            const auto reqJson = winrt::to_string(entry.GetNamedObject(L"request").Stringify());
+            const auto parsed = WorkspaceAutomationProtocol::ParseRequest(reqJson);
+            VERIFY_IS_TRUE(static_cast<bool>(parsed));
+        }
+
+        const auto invalidCases = root.GetNamedArray(L"invalidRequests");
+        VERIFY_IS_GREATER_THAN(invalidCases.Size(), 0u);
+        for (const auto& entryVal : invalidCases)
+        {
+            const auto entry = entryVal.GetObject();
+            const auto expectedError = winrt::to_string(entry.GetNamedString(L"expectedError"));
+            const auto reqJson = winrt::to_string(entry.GetNamedObject(L"request").Stringify());
+            const auto parsed = WorkspaceAutomationProtocol::ParseRequest(reqJson);
+            VERIFY_IS_FALSE(static_cast<bool>(parsed));
+            VERIFY_ARE_EQUAL(expectedError, parsed.ErrorCode);
+        }
     }
 }

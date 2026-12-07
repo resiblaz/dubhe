@@ -254,6 +254,9 @@ try
     Get-Content -LiteralPath (Join-Path $repoRoot 'doc\cascadia\profiles.schema.json') -Raw |
         ConvertFrom-Json -AsHashtable |
         Out-Null
+    Get-Content -LiteralPath (Join-Path $repoRoot 'doc\specs\workspace-automation-contract.json') -Raw |
+        ConvertFrom-Json -AsHashtable |
+        Out-Null
 
     foreach ($project in @(
             'src\cascadia\TerminalApp\TerminalAppLib.vcxproj',
