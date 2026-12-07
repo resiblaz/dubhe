@@ -29,6 +29,7 @@ namespace TerminalApp::AgyAccounts
         std::wstring Label;
         bool NeedsSignIn = false;
         std::optional<QuotaSnapshot> LastQuota;
+        std::wstring SecondaryLabel;
     };
 
     struct AccountList
@@ -46,6 +47,13 @@ namespace TerminalApp::AgyAccounts
     class AccountProvider
     {
     public:
+        using ChangeCallback = std::function<void()>;
+
+        struct ChangeSubscription
+        {
+            std::shared_ptr<void> Token;
+        };
+
         virtual ~AccountProvider() = default;
         virtual AccountList List() = 0;
         virtual std::wstring StartLogin(std::wstring_view expectedAccount = {}) = 0;
@@ -54,6 +62,7 @@ namespace TerminalApp::AgyAccounts
         virtual QuotaStatus RefreshQuota(std::wstring_view id) = 0;
         virtual void RemoveAccount(std::wstring_view id) = 0;
         virtual std::unique_ptr<SwitchTransaction> BeginSwitch() = 0;
+        virtual ChangeSubscription Subscribe(ChangeCallback /*callback*/) { return {}; }
     };
 }
 

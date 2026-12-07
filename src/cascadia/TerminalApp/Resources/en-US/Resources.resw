@@ -1876,4 +1876,55 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="AgyAccounts_ThirdWeek" xml:space="preserve">
     <value>Claude / GPT · weekly</value>
   </data>
+  <data name="AgyAccounts_Manage" xml:space="preserve">
+    <value>Manage</value>
+  </data>
+  <data name="AgyAccounts_SwitchNow" xml:space="preserve">
+    <value>Switch now</value>
+  </data>
+  <data name="AgyAccounts_Recommended" xml:space="preserve">
+    <value>Recommended</value>
+  </data>
+  <data name="AgyAccounts_RecommendBanner" xml:space="preserve">
+    <value>Low quota on the current account. Consider switching to {0}.</value>
+  </data>
+  <data name="AgyAccounts_QuotaLow" xml:space="preserve">
+    <value>Low quota</value>
+  </data>
+  <data name="AgyAccounts_QuotaResetsIn" xml:space="preserve">
+    <value>resets in {0}</value>
+  </data>
+  <data name="AgyAccounts_ConfirmRemovePrompt" xml:space="preserve">
+    <value>Remove from Dubhe? This does not sign agy out.</value>
+  </data>
+  <data name="AgyAccounts_ConfirmRemove" xml:space="preserve">
+    <value>Confirm remove</value>
+  </data>
+  <data name="AgyAccounts_CancelAction" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="AgyAccounts_SyncIncompleteBadge" xml:space="preserve">
+    <value>Sync incomplete</value>
+  </data>
+  <data name="AgyAccounts_QuickSwitchTitle" xml:space="preserve">
+    <value>AGY Accounts</value>
+  </data>
+  <data name="AgyAccounts_QuickSwitchEmpty" xml:space="preserve">
+    <value>No saved AGY accounts yet. Open Manage to add one.</value>
+  </data>
+  <data name="AgyAccounts_Switching" xml:space="preserve">
+    <value>Switching account…</value>
+  </data>
+  <data name="AgyAccounts_Switched" xml:space="preserve">
+    <value>Switched to {0}.</value>
+  </data>
+  <data name="AgyAccounts_SidebarFallback" xml:space="preserve">
+    <value>AGY</value>
+  </data>
+  <data name="AgyAccounts_SidebarTooltip" xml:space="preserve">
+    <value>AGY account: {0}</value>
+  </data>
+  <data name="AgyAccounts_SidebarEmptyTooltip" xml:space="preserve">
+    <value>Switch or manage AGY accounts</value>
+  </data>
 </root>

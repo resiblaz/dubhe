@@ -143,8 +143,16 @@ namespace TerminalApp::AgyAccounts
         QuotaStatus RefreshQuota(std::wstring_view id) override;
         void RemoveAccount(std::wstring_view id) override;
         std::unique_ptr<SwitchTransaction> BeginSwitch() override;
+        ChangeSubscription Subscribe(ChangeCallback callback) override;
 
     private:
+        struct ListenerRegistry
+        {
+            std::mutex Mutex;
+            uint64_t NextId{ 1 };
+            std::map<uint64_t, ChangeCallback> Callbacks;
+        };
+
         enum class LiveKind
         {
             None,
@@ -172,6 +180,7 @@ namespace TerminalApp::AgyAccounts
         void _FinishSwitch(const std::wstring& credential);
         void _SetAsideCorruptStore() noexcept;
         bool _GatewayEnabled() const noexcept;
+        void _NotifyChanged() noexcept;
 
         std::filesystem::path _storePath;
         std::shared_ptr<LoginStore> _login;
@@ -179,6 +188,7 @@ namespace TerminalApp::AgyAccounts
         std::function<QuotaSnapshot()> _queryQuota;
         std::mutex _mutex;
         std::mutex _quotaMutex;
+        std::shared_ptr<ListenerRegistry> _listeners{ std::make_shared<ListenerRegistry>() };
         StoreData _store;
         std::wstring _ownedLogin;
         bool _checkedBackups{};

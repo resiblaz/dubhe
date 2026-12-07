@@ -1765,4 +1765,55 @@
   <data name="AgyAccounts_ThirdWeek" xml:space="preserve">
     <value>Claude / GPT · 每周</value>
   </data>
+  <data name="AgyAccounts_Manage" xml:space="preserve">
+    <value>管理</value>
+  </data>
+  <data name="AgyAccounts_SwitchNow" xml:space="preserve">
+    <value>立即切换</value>
+  </data>
+  <data name="AgyAccounts_Recommended" xml:space="preserve">
+    <value>推荐切换</value>
+  </data>
+  <data name="AgyAccounts_RecommendBanner" xml:space="preserve">
+    <value>当前账号额度偏低，建议切换到 {0}。</value>
+  </data>
+  <data name="AgyAccounts_QuotaLow" xml:space="preserve">
+    <value>额度偏低</value>
+  </data>
+  <data name="AgyAccounts_QuotaResetsIn" xml:space="preserve">
+    <value>{0}后重置</value>
+  </data>
+  <data name="AgyAccounts_ConfirmRemovePrompt" xml:space="preserve">
+    <value>从 Dubhe 移除此账号？（不会退出 agy 登录）</value>
+  </data>
+  <data name="AgyAccounts_ConfirmRemove" xml:space="preserve">
+    <value>确认移除</value>
+  </data>
+  <data name="AgyAccounts_CancelAction" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="AgyAccounts_SyncIncompleteBadge" xml:space="preserve">
+    <value>同步未完成</value>
+  </data>
+  <data name="AgyAccounts_QuickSwitchTitle" xml:space="preserve">
+    <value>AGY 账号切换</value>
+  </data>
+  <data name="AgyAccounts_QuickSwitchEmpty" xml:space="preserve">
+    <value>暂无已保存的 AGY 账号，点击“管理”打开账号页添加。</value>
+  </data>
+  <data name="AgyAccounts_Switching" xml:space="preserve">
+    <value>正在切换账号…</value>
+  </data>
+  <data name="AgyAccounts_Switched" xml:space="preserve">
+    <value>已切换到 {0}。</value>
+  </data>
+  <data name="AgyAccounts_SidebarFallback" xml:space="preserve">
+    <value>AGY</value>
+  </data>
+  <data name="AgyAccounts_SidebarTooltip" xml:space="preserve">
+    <value>当前 AGY 账号：{0}</value>
+  </data>
+  <data name="AgyAccounts_SidebarEmptyTooltip" xml:space="preserve">
+    <value>切换或管理 AGY 账号</value>
+  </data>
 </root>

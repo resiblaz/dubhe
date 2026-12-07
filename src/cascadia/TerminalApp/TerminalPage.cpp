@@ -15,6 +15,7 @@
 #include "../../types/inc/utils.hpp"
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
 #include "App.h"
+#include "AgyAccountStore.h"
 #include "DebugTapConnection.h"
 #include "MarkdownPaneContent.h"
 #include "Remoting.h"
@@ -310,6 +311,13 @@ namespace winrt::TerminalApp::implementation
             if (const auto page = weakThis.get())
             {
                 page->_ToggleUsageOverlay();
+            }
+        });
+        workspaceSidebarImpl->SetAgyAccountProvider(::TerminalApp::AgyAccounts::SharedAccountProvider());
+        workspaceSidebarImpl->OpenAgyAccountsRequested([weakThis{ get_weak() }]() {
+            if (const auto page = weakThis.get())
+            {
+                page->OpenAgyAccountsUI();
             }
         });
         workspaceSidebarImpl->WorkspaceRenameCommitted([weakThis{ get_weak() }](const auto& item, const winrt::hstring& newTitle) {

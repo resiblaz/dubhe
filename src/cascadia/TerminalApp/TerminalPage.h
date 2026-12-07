@@ -245,6 +245,7 @@ namespace winrt::TerminalApp::implementation
         bool IsRunningElevated() const noexcept;
 
         void OpenSettingsUI();
+        void OpenAgyAccountsUI();
         void WindowActivated(const bool activated);
         bool FocusTab(const winrt::TerminalApp::Tab& tab);
 
@@ -340,6 +341,7 @@ namespace winrt::TerminalApp::implementation
         void _UpdateTabIndices();
 
         TerminalApp::Tab _settingsTab{ nullptr };
+        TerminalApp::Tab _agyAccountsTab{ nullptr };
 
         bool _isInFocusMode{ false };
         bool _isFullscreen{ false };

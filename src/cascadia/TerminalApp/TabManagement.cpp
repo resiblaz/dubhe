@@ -63,9 +63,26 @@ namespace winrt::TerminalApp::implementation
     // - existingConnection: An optional connection that is already established to a PTY
     //   for this tab to host instead of creating one.
     //   If not defined, the tab will create the connection.
+    void TerminalPage::OpenAgyAccountsUI()
+    {
+        LOG_IF_FAILED(_OpenNewTab(BaseContentArgs{ L"agy-accounts" }));
+    }
+
     HRESULT TerminalPage::_OpenNewTab(const INewContentArgs& newContentArgs)
     try
     {
+        if (newContentArgs && newContentArgs.Type() == L"agy-accounts")
+        {
+            if (_agyAccountsTab)
+            {
+                _tabView.SelectedItem(_agyAccountsTab.TabViewItem());
+                return S_OK;
+            }
+            const auto workspaceId = _WorkspaceIdForNewTab();
+            _agyAccountsTab = _CreateNewTabFromPane(_MakePane(newContentArgs, nullptr, nullptr, true, workspaceId), -1, workspaceId);
+            return S_OK;
+        }
+
         // Resolve both ownership and directory before elevation or ConPTY
         // creation, so every launch uses the same Workspace context.
         const auto workspaceId = _WorkspaceIdForNewTab();
@@ -620,8 +637,9 @@ namespace winrt::TerminalApp::implementation
 
     // Removes the tab (both TerminalControl and XAML).
     // NOTE: Don't call this directly, but rather `tab.Close()`.
-    void TerminalPage::_RemoveTab(const winrt::TerminalApp::Tab& tab)
+    void TerminalPage::_RemoveTab(const winrt::TerminalApp::Tab& tabRef)
     {
+        const auto tab{ tabRef };
         if (_surfaceTabInlineRename.Active && _surfaceTabInlineRename.Surface == tab)
         {
             _CancelInlineRenameSurfaceTab(false);
@@ -660,6 +678,10 @@ namespace winrt::TerminalApp::implementation
         if (tab == _settingsTab)
         {
             _settingsTab = nullptr;
+        }
+        if (tab == _agyAccountsTab)
+        {
+            _agyAccountsTab = nullptr;
         }
 
         if (_stashed.draggedTab && *_stashed.draggedTab == tab)

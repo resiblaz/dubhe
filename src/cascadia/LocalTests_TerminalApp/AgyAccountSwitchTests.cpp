@@ -1022,5 +1022,125 @@ namespace TerminalAppLocalTests
             store->Clear();
             VERIFY_IS_FALSE(store->Read().has_value());
         }
+
+        TEST_METHOD(CompactLabelsInitialsAndResetCountdownsFormatCleanly)
+        {
+            VERIFY_IS_TRUE(FormatCompactAccountLabel(L"  alice.smith@gmail.com  ") == L"alice.smith");
+            VERIFY_IS_TRUE(FormatCompactAccountLabel(L"verylongusername12345@example.com", 10) == L"verylongu\u2026");
+            VERIFY_IS_TRUE(FormatCompactAccountLabel(L"Bob", 10) == L"Bob");
+            VERIFY_IS_TRUE(FormatCompactAccountLabel(L"   ").empty());
+
+            VERIFY_IS_TRUE(AccountInitial(L"alice@example.com", L"charlie") == L"C");
+            VERIFY_IS_TRUE(AccountInitial(L"alice@example.com") == L"A");
+            VERIFY_IS_TRUE(AccountInitial(L"---") == L"?");
+
+            const auto baseMs = ParseIso8601UtcMilliseconds(L"2026-12-03T12:00:00Z");
+            VERIFY_IS_TRUE(baseMs.has_value());
+            const auto sameWithOffset = ParseIso8601UtcMilliseconds(L"2026-12-03T20:00:00+08:00");
+            VERIFY_IS_TRUE(sameWithOffset.has_value());
+            VERIFY_ARE_EQUAL(*baseMs, *sameWithOffset);
+            const auto withFraction = ParseIso8601UtcMilliseconds(L"2026-12-03T12:00:30.500Z");
+            VERIFY_IS_TRUE(withFraction.has_value());
+            VERIFY_ARE_EQUAL(*baseMs + 30500, *withFraction);
+
+            VERIFY_IS_TRUE(FormatQuotaResetCountdown(L"2026-12-03T12:00:45Z", *baseMs) == std::optional<std::wstring>{ L"<1m" });
+            VERIFY_IS_TRUE(FormatQuotaResetCountdown(L"2026-12-03T12:45:00Z", *baseMs) == std::optional<std::wstring>{ L"45m" });
+            VERIFY_IS_TRUE(FormatQuotaResetCountdown(L"2026-12-03T14:15:00Z", *baseMs) == std::optional<std::wstring>{ L"2h 15m" });
+            VERIFY_IS_TRUE(FormatQuotaResetCountdown(L"2026-12-06T16:00:00Z", *baseMs) == std::optional<std::wstring>{ L"3d 4h" });
+            VERIFY_IS_FALSE(FormatQuotaResetCountdown(L"2026-12-03T11:59:59Z", *baseMs).has_value());
+            VERIFY_IS_FALSE(FormatQuotaResetCountdown(L"not-a-timestamp", *baseMs).has_value());
+        }
+
+        TEST_METHOD(RecommendSwitchTargetSelectsHealthiestAlternateOnlyWhenNeeded)
+        {
+            const auto makeQuota = [](double fiveHour, double weekly) {
+                return QuotaSnapshot{ 1000, { { L"gemini-5h", fiveHour, {} }, { L"gemini-weekly", weekly, {} } } };
+            };
+
+            // Healthy current account -> no recommendation.
+            AccountList healthy{
+                { { L"A", L"alice@example.com", false, makeQuota(0.65, 0.80) },
+                  { L"B", L"bob@example.com", false, makeQuota(0.95, 0.95) } },
+                L"A"
+            };
+            VERIFY_IS_FALSE(FindRecommendedSwitchTarget(healthy).has_value());
+
+            // Low current account -> pick healthiest available alternate, skipping NeedsSignIn.
+            AccountList low{
+                { { L"A", L"alice@example.com", false, makeQuota(0.10, 0.70) },
+                  { L"B", L"bob@example.com", true, makeQuota(0.99, 0.99) },
+                  { L"C", L"carol@example.com", false, makeQuota(0.60, 0.70) },
+                  { L"D", L"dave@example.com", false, makeQuota(0.85, 0.90) } },
+                L"A"
+            };
+            VERIFY_IS_TRUE(FindRecommendedSwitchTarget(low) == std::optional<std::wstring>{ L"D" });
+
+            // Marginal difference (< 15% above current) does not nag.
+            AccountList marginal{
+                { { L"A", L"alice@example.com", false, makeQuota(0.18, 0.80) },
+                  { L"B", L"bob@example.com", false, makeQuota(0.28, 0.80) } },
+                L"A"
+            };
+            VERIFY_IS_FALSE(FindRecommendedSwitchTarget(marginal).has_value());
+
+            // Current needs reauth -> recommend best healthy alternate.
+            AccountList reauth{
+                { { L"A", L"alice@example.com", true, std::nullopt },
+                  { L"B", L"bob@example.com", false, makeQuota(0.75, 0.80) } },
+                L"A"
+            };
+            VERIFY_IS_TRUE(FindRecommendedSwitchTarget(reauth) == std::optional<std::wstring>{ L"B" });
+        }
+
+        TEST_METHOD(AccountManagerNotifiesSubscribersWithoutDeadlockAndPopulatesSecondaryLabel)
+        {
+            TestDirectory directory;
+            auto login = std::make_shared<MemoryLogin>();
+            const auto query = []() -> QuotaSnapshot {
+                const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                return QuotaSnapshot{ now, { { L"gemini-5h", 0.8, {} } } };
+            };
+            AccountManager manager{ directory.Path / L"agy-accounts.json", login, {}, query };
+            login->Value = MakeCredential("alice", "a1", "ra");
+            const auto initial = manager.List();
+            VERIFY_ARE_EQUAL(size_t{ 1 }, initial.Accounts.size());
+            VERIFY_IS_TRUE(initial.Accounts[0].Label == L"alice@example.com");
+            VERIFY_IS_TRUE(initial.Accounts[0].SecondaryLabel == L"alice");
+
+            int notifications = 0;
+            size_t observedCount = 0;
+            auto subscription = manager.Subscribe([&]() {
+                ++notifications;
+                // Re-entering List() inside the callback must not deadlock.
+                observedCount = manager.List().Accounts.size();
+            });
+            VERIFY_IS_TRUE(static_cast<bool>(subscription.Token));
+
+            const auto flow = manager.StartLogin();
+            VERIFY_ARE_EQUAL(1, notifications);
+            login->Value = MakeCredential("bob", "b1", "rb");
+            VERIFY_IS_TRUE(manager.PollLogin(flow) == LoginStatus::Added);
+            VERIFY_ARE_EQUAL(2, notifications);
+            VERIFY_ARE_EQUAL(size_t{ 2 }, observedCount);
+
+            {
+                auto tx = manager.BeginSwitch();
+                VERIFY_IS_TRUE(SwitchTo(*tx, L"alice") == SwitchResult::Switched);
+            }
+            VERIFY_ARE_EQUAL(3, notifications);
+
+            VERIFY_IS_TRUE(manager.RefreshQuota(L"alice") == QuotaStatus::Updated);
+            VERIFY_ARE_EQUAL(4, notifications);
+
+            manager.RemoveAccount(L"bob");
+            VERIFY_ARE_EQUAL(5, notifications);
+            VERIFY_ARE_EQUAL(size_t{ 1 }, observedCount);
+
+            // Dropping subscription stops further notifications.
+            subscription = {};
+            const auto cancelFlow = manager.StartLogin();
+            manager.CancelLogin(cancelFlow);
+            VERIFY_ARE_EQUAL(5, notifications);
+        }
     };
 }

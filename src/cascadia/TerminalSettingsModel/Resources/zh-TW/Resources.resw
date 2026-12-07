@@ -750,6 +750,9 @@
   <data name="WorkspacesCommandKey" xml:space="preserve">
     <value>工作區...</value>
   </data>
+  <data name="OpenAgyAccountsCommandKey" xml:space="preserve">
+    <value>開啟 AGY 帳號切換</value>
+  </data>
   <data name="CloseTab" xml:space="preserve">
     <value>關閉索引標籤</value>
   </data>

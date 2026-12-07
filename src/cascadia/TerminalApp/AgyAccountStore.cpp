@@ -1244,6 +1244,10 @@ namespace TerminalApp::AgyAccounts
             if (!account->Email.empty())
             {
                 entry.Label = account->Email;
+                if (!account->Name.empty() && !SameText(account->Email, account->Name))
+                {
+                    entry.SecondaryLabel = account->Name;
+                }
             }
             else if (!account->Name.empty())
             {
@@ -1306,102 +1310,120 @@ namespace TerminalApp::AgyAccounts
 
     std::wstring AccountManager::StartLogin(std::wstring_view expectedAccount)
     {
-        LockedStore lock{ *this };
-        if (!expectedAccount.empty() && !_store.Accounts.contains(std::wstring{ expectedAccount }))
+        std::wstring flowId;
         {
-            throw std::runtime_error("Account to sign in again is no longer saved");
-        }
-        // A second flow takes over the original backup if the credential is still empty.
-        const auto live = _ReadLive();
-        PendingLogin pending;
-        pending.Id = NewId();
-        pending.ExpectedAccount = expectedAccount;
-        pending.OwnerPid = GetCurrentProcessId();
-        pending.ExpiresAt = NowMilliseconds() + 10 * 60 * 1000;
-        pending.RestoreRaw = live.Kind == LiveKind::None && _store.Pending ? _store.Pending->RestoreRaw : live.Raw;
-        if (live.Kind == LiveKind::Unrecognized)
-        {
-            _Stash(live.Raw);
-        }
-        if (live.Kind == LiveKind::Known)
-        {
-            Absorb(_store, live.Value, true);
-        }
-        _store.Pending = pending;
-        ++_store.LoginGeneration;
-        _Save(); // The full original value is durable before agy is signed out.
-        _ownedLogin = pending.Id;
-        if (live.Kind != LiveKind::None)
-        {
-            try
+            LockedStore lock{ *this };
+            if (!expectedAccount.empty() && !_store.Accounts.contains(std::wstring{ expectedAccount }))
             {
-                _login->Clear();
+                throw std::runtime_error("Account to sign in again is no longer saved");
             }
-            catch (...)
+            // A second flow takes over the original backup if the credential is still empty.
+            const auto live = _ReadLive();
+            PendingLogin pending;
+            pending.Id = NewId();
+            pending.ExpectedAccount = expectedAccount;
+            pending.OwnerPid = GetCurrentProcessId();
+            pending.ExpiresAt = NowMilliseconds() + 10 * 60 * 1000;
+            pending.RestoreRaw = live.Kind == LiveKind::None && _store.Pending ? _store.Pending->RestoreRaw : live.Raw;
+            if (live.Kind == LiveKind::Unrecognized)
             {
-                _CancelPending();
-                throw;
+                _Stash(live.Raw);
             }
+            if (live.Kind == LiveKind::Known)
+            {
+                Absorb(_store, live.Value, true);
+            }
+            _store.Pending = pending;
+            ++_store.LoginGeneration;
+            _Save(); // The full original value is durable before agy is signed out.
+            _ownedLogin = pending.Id;
+            if (live.Kind != LiveKind::None)
+            {
+                try
+                {
+                    _login->Clear();
+                }
+                catch (...)
+                {
+                    _CancelPending();
+                    throw;
+                }
+            }
+            flowId = std::move(pending.Id);
         }
-        return pending.Id;
+        _NotifyChanged();
+        return flowId;
     }
 
     LoginStatus AccountManager::PollLogin(std::wstring_view flow)
     {
-        LockedStore lock{ *this };
-        if (!_store.Pending || _store.Pending->Id != flow)
+        auto status = LoginStatus::Waiting;
         {
-            return LoginStatus::Ended;
-        }
-        const auto pending = *_store.Pending;
-        LiveLogin live;
-        try
-        {
-            live = _ReadLive();
-        }
-        catch (...)
-        {
-            // Transient keychain read errors while polling should keep waiting (matching CC Switch).
-            return LoginStatus::Waiting;
-        }
-        if (live.Kind != LiveKind::Known)
-        {
-            return LoginStatus::Waiting;
-        }
-        // A running old agy session can write its renewed access token after the clear.
-        // An explicit reauthentication may legitimately return the same refresh token.
-        if (pending.ExpectedAccount.empty())
-        {
-            const auto previous = ParseCredential(pending.RestoreRaw);
-            if (previous && previous->RefreshToken == live.Value.RefreshToken)
+            LockedStore lock{ *this };
+            if (!_store.Pending || _store.Pending->Id != flow)
+            {
+                return LoginStatus::Ended;
+            }
+            const auto pending = *_store.Pending;
+            LiveLogin live;
+            try
+            {
+                live = _ReadLive();
+            }
+            catch (...)
+            {
+                // Transient keychain read errors while polling should keep waiting (matching CC Switch).
+                return LoginStatus::Waiting;
+            }
+            if (live.Kind != LiveKind::Known)
             {
                 return LoginStatus::Waiting;
             }
+            // A running old agy session can write its renewed access token after the clear.
+            // An explicit reauthentication may legitimately return the same refresh token.
+            if (pending.ExpectedAccount.empty())
+            {
+                const auto previous = ParseCredential(pending.RestoreRaw);
+                if (previous && previous->RefreshToken == live.Value.RefreshToken)
+                {
+                    return LoginStatus::Waiting;
+                }
+            }
+            const auto result = Absorb(_store, live.Value, true);
+            if (!result.Current)
+            {
+                return LoginStatus::Waiting;
+            }
+            const auto wrongAccount = !pending.ExpectedAccount.empty() && pending.ExpectedAccount != *result.Current;
+            const bool dirty = result.Changed || _store.IncompleteTarget != *result.Current;
+            _store.IncompleteTarget = *result.Current;
+            if (dirty)
+            {
+                // Persist the new account and IncompleteTarget while keeping Pending on disk so
+                // a desktop sync failure remains retryable (matching CC Switch).
+                _Save();
+            }
+            _FinishSwitch(live.Value.Json);
+            status = wrongAccount ? LoginStatus::WrongAccount : LoginStatus::Added;
         }
-        const auto result = Absorb(_store, live.Value, true);
-        if (!result.Current)
-        {
-            return LoginStatus::Waiting;
-        }
-        const auto wrongAccount = !pending.ExpectedAccount.empty() && pending.ExpectedAccount != *result.Current;
-        const bool dirty = result.Changed || _store.IncompleteTarget != *result.Current;
-        _store.IncompleteTarget = *result.Current;
-        if (dirty)
-        {
-            // Persist the new account and IncompleteTarget while keeping Pending on disk so
-            // a desktop sync failure remains retryable (matching CC Switch).
-            _Save();
-        }
-        _FinishSwitch(live.Value.Json);
-        return wrongAccount ? LoginStatus::WrongAccount : LoginStatus::Added;
+        _NotifyChanged();
+        return status;
     }
 
     void AccountManager::CancelLogin(std::wstring_view flow)
     {
-        LockedStore lock{ *this };
-        if (_store.Pending && _store.Pending->Id == flow)
+        bool cancelled = false;
         {
-            _CancelPending();
+            LockedStore lock{ *this };
+            if (_store.Pending && _store.Pending->Id == flow)
+            {
+                _CancelPending();
+                cancelled = true;
+            }
+        }
+        if (cancelled)
+        {
+            _NotifyChanged();
         }
     }
 
@@ -1521,54 +1543,133 @@ namespace TerminalApp::AgyAccounts
             _lastQuotaFailure = std::chrono::steady_clock::now();
             return QuotaStatus::Failed;
         }
-        LockedStore lock{ *this };
-        const auto live = _ReadLive();
-        const auto it = _store.Accounts.find(accountId);
-        if (it == _store.Accounts.end() || live.Kind != LiveKind::Known || live.Value.RefreshToken != fingerprint ||
-            _store.LoginGeneration != generation || _GatewayEnabled())
+        bool savedQuota = false;
         {
-            return QuotaStatus::SnapshotOnly;
+            LockedStore lock{ *this };
+            const auto live = _ReadLive();
+            const auto it = _store.Accounts.find(accountId);
+            if (it == _store.Accounts.end() || live.Kind != LiveKind::Known || live.Value.RefreshToken != fingerprint ||
+                _store.LoginGeneration != generation || _GatewayEnabled())
+            {
+                return QuotaStatus::SnapshotOnly;
+            }
+            if (!it->second.LastQuota || it->second.LastQuota->QueriedAt <= snapshot.QueriedAt)
+            {
+                it->second.LastQuota = std::move(snapshot);
+                _Save();
+                savedQuota = true;
+            }
+            _lastQuotaFailureId.clear();
+            _lastQuotaFailureGeneration = 0;
+            _lastQuotaFailureToken.clear();
         }
-        if (!it->second.LastQuota || it->second.LastQuota->QueriedAt <= snapshot.QueriedAt)
+        if (savedQuota)
         {
-            it->second.LastQuota = std::move(snapshot);
-            _Save();
+            _NotifyChanged();
         }
-        _lastQuotaFailureId.clear();
-        _lastQuotaFailureGeneration = 0;
-        _lastQuotaFailureToken.clear();
         return QuotaStatus::Updated;
     }
 
     void AccountManager::RemoveAccount(std::wstring_view id)
     {
-        LockedStore lock{ *this };
-        const auto it = _store.Accounts.find(std::wstring{ id });
-        if (it == _store.Accounts.end())
         {
-            throw std::runtime_error("The Antigravity account is no longer saved");
+            LockedStore lock{ *this };
+            const auto it = _store.Accounts.find(std::wstring{ id });
+            if (it == _store.Accounts.end())
+            {
+                throw std::runtime_error("The Antigravity account is no longer saved");
+            }
+            if (std::none_of(_store.Dismissed.begin(), _store.Dismissed.end(), [id](const std::wstring& value) {
+                    return SameText(value, id);
+                }))
+            {
+                _store.Dismissed.emplace_back(id);
+            }
+            if (!it->second.Email.empty())
+            {
+                _store.DismissedEmails[it->second.Id] = it->second.Email;
+            }
+            _store.Accounts.erase(it);
+            _Save();
         }
-        if (std::none_of(_store.Dismissed.begin(), _store.Dismissed.end(), [id](const std::wstring& value) {
-                return SameText(value, id);
-            }))
+        _NotifyChanged();
+    }
+
+    AccountProvider::ChangeSubscription AccountManager::Subscribe(ChangeCallback callback)
+    {
+        if (!callback)
         {
-            _store.Dismissed.emplace_back(id);
+            return {};
         }
-        if (!it->second.Email.empty())
+        const auto registry = _listeners;
+        uint64_t id{};
         {
-            _store.DismissedEmails[it->second.Id] = it->second.Email;
+            std::lock_guard lock{ registry->Mutex };
+            id = registry->NextId++;
+            registry->Callbacks.emplace(id, std::move(callback));
         }
-        _store.Accounts.erase(it);
-        _Save();
+        return { std::shared_ptr<int>(new int{}, [registry, id](int* sentinel) noexcept {
+            delete sentinel;
+            try
+            {
+                std::lock_guard lock{ registry->Mutex };
+                registry->Callbacks.erase(id);
+            }
+            catch (...)
+            {
+            }
+        }) };
+    }
+
+    void AccountManager::_NotifyChanged() noexcept
+    {
+        if (ProcessShutdownInProgress())
+        {
+            return;
+        }
+        std::vector<ChangeCallback> callbacks;
+        try
+        {
+            std::lock_guard lock{ _listeners->Mutex };
+            callbacks.reserve(_listeners->Callbacks.size());
+            for (const auto& [id, cb] : _listeners->Callbacks)
+            {
+                callbacks.push_back(cb);
+            }
+        }
+        catch (...)
+        {
+            return;
+        }
+        for (const auto& cb : callbacks)
+        {
+            try
+            {
+                cb();
+            }
+            catch (...)
+            {
+            }
+        }
     }
 
     class AccountManager::SwitchOperation final : public SwitchTransaction
     {
     public:
         explicit SwitchOperation(AccountManager& manager) :
-            _manager{ manager },
-            _lock{ manager }
+            _manager{ manager }
         {
+            _lock.emplace(manager);
+        }
+
+        ~SwitchOperation() override
+        {
+            // Release the store lock before notifying listeners so subscribers can call List() safely.
+            _lock.reset();
+            if (_changed)
+            {
+                _manager._NotifyChanged();
+            }
         }
 
         Availability FindTarget(std::wstring_view id) override
@@ -1609,6 +1710,7 @@ namespace TerminalApp::AgyAccounts
             try
             {
                 _manager._login->Write(encoded.Json);
+                _changed = true;
             }
             catch (...)
             {
@@ -1653,13 +1755,15 @@ namespace TerminalApp::AgyAccounts
         void FinishActivation(std::wstring_view) override
         {
             _manager._FinishSwitch(_verifiedCredential);
+            _changed = true;
         }
 
     private:
         AccountManager& _manager;
-        LockedStore _lock;
+        std::optional<LockedStore> _lock;
         std::wstring _verifiedCredential;
         std::wstring _expectedRefreshToken;
+        bool _changed{ false };
     };
 
     std::unique_ptr<SwitchTransaction> AccountManager::BeginSwitch()

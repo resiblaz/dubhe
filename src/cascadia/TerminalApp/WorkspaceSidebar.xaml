@@ -1926,6 +1926,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="SidebarFooterRemoteButton"
                             Grid.Column="0"
@@ -1953,7 +1954,8 @@
                                            FontSize="10.5"
                                            FontWeight="Medium"
                                            Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
-                                           Text="Remote Off" />
+                                           Text="Remote Off"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
                     </Button>
@@ -2006,6 +2008,98 @@
                                            Foreground="{StaticResource WorkspaceFooterTunnelFgBrush}" />
                             </StackPanel>
                         </Border>
+                    </Button>
+                    <Button x:Name="SidebarFooterAgyButton"
+                            Grid.Column="3"
+                            Margin="4,0,0,0"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="SidebarFooterAgyButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            CornerRadius="10"
+                            IsTabStop="False">
+                        <Border x:Name="SidebarFooterAgyPill"
+                                Padding="7,3"
+                                Background="Transparent"
+                                BorderBrush="{ThemeResource WorkspaceChromeDividerBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="5">
+                                <FontIcon x:Name="SidebarFooterAgyIcon"
+                                          VerticalAlignment="Center"
+                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                          FontSize="9.5"
+                                          Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
+                                          Glyph="&#xE77B;" />
+                                <TextBlock x:Name="SidebarFooterAgyText"
+                                           MaxWidth="88"
+                                           VerticalAlignment="Center"
+                                           FontSize="10"
+                                           FontWeight="Medium"
+                                           Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
+                                           Text="AGY"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+                        <Button.Flyout>
+                            <Flyout x:Name="AgyQuickSwitchFlyout"
+                                    Opening="_AgyQuickSwitchFlyout_Opening"
+                                    Placement="Right">
+                                <StackPanel Width="292"
+                                            Spacing="8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="AgyQuickSwitchTitleText"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="14"
+                                                   FontWeight="SemiBold" />
+                                        <Button x:Name="AgyQuickSwitchRefreshButton"
+                                                Grid.Column="1"
+                                                Margin="0,0,4,0"
+                                                Click="_AgyQuickSwitchRefresh_Click"
+                                                Style="{StaticResource SidebarHeaderIconButtonStyle}">
+                                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                      FontSize="11"
+                                                      Glyph="&#xE72C;" />
+                                        </Button>
+                                        <Button x:Name="AgyQuickSwitchManageButton"
+                                                Grid.Column="2"
+                                                Height="26"
+                                                Padding="10,0"
+                                                Click="_AgyQuickSwitchManage_Click"
+                                                CornerRadius="6"
+                                                FontSize="11" />
+                                    </Grid>
+                                    <Border x:Name="AgyQuickSwitchBanner"
+                                            Padding="8,6"
+                                            Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
+                                            BorderBrush="{StaticResource WorkspaceAgentThinkingBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Visibility="Collapsed">
+                                        <TextBlock x:Name="AgyQuickSwitchStatusText"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
+                                    <ScrollViewer MaxHeight="280"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="AgyQuickSwitchList"
+                                                    Spacing="4" />
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="AgyQuickSwitchHintText"
+                                               FontSize="10.5"
+                                               Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
                     </Button>
                 </Grid>
             </Border>

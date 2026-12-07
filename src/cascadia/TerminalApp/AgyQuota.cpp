@@ -5,6 +5,7 @@
 #include "WorkspaceAgentResume.h"
 
 #include <shlobj.h>
+#include <cwctype>
 
 using namespace winrt::Windows::Data::Json;
 using namespace winrt::TerminalApp::implementation;
@@ -159,5 +160,339 @@ namespace TerminalApp::AgyAccounts
         }
         return { std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(),
                  std::move(tiers) };
+    }
+
+    namespace
+    {
+        std::wstring_view TrimView(std::wstring_view text) noexcept
+        {
+            while (!text.empty() && std::iswspace(text.front()))
+            {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && std::iswspace(text.back()))
+            {
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+
+        bool ParseFixedDigits(std::wstring_view text, size_t offset, size_t count, int& out) noexcept
+        {
+            if (offset + count > text.size())
+            {
+                return false;
+            }
+            int value = 0;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const auto ch = text[offset + i];
+                if (ch < L'0' || ch > L'9')
+                {
+                    return false;
+                }
+                value = value * 10 + (ch - L'0');
+            }
+            out = value;
+            return true;
+        }
+    }
+
+    std::wstring FormatCompactAccountLabel(std::wstring_view label, size_t maxChars)
+    {
+        auto trimmed = TrimView(label);
+        if (trimmed.empty())
+        {
+            return {};
+        }
+        if (const auto at = trimmed.find(L'@'); at != std::wstring_view::npos && at > 0)
+        {
+            trimmed = trimmed.substr(0, at);
+        }
+        if (maxChars >= 2 && trimmed.size() > maxChars)
+        {
+            std::wstring result{ trimmed.substr(0, maxChars - 1) };
+            result.push_back(L'\u2026');
+            return result;
+        }
+        return std::wstring{ trimmed };
+    }
+
+    std::wstring AccountInitial(std::wstring_view primary, std::wstring_view secondary)
+    {
+        const auto pick = [](std::wstring_view text) -> std::wstring {
+            for (const auto ch : TrimView(text))
+            {
+                if (std::iswalnum(ch))
+                {
+                    return std::wstring(1, static_cast<wchar_t>(std::towupper(ch)));
+                }
+            }
+            return {};
+        };
+        if (auto initial = pick(secondary); !initial.empty())
+        {
+            return initial;
+        }
+        if (auto initial = pick(primary); !initial.empty())
+        {
+            return initial;
+        }
+        return L"?";
+    }
+
+    std::optional<double> AccountMinQuotaFraction(const Account& account) noexcept
+    {
+        if (!account.LastQuota || account.LastQuota->Tiers.empty())
+        {
+            return std::nullopt;
+        }
+        std::optional<double> minimum;
+        for (const auto& tier : account.LastQuota->Tiers)
+        {
+            if (std::ranges::find(QuotaTierIds, tier.Id) == QuotaTierIds.end())
+            {
+                continue;
+            }
+            const auto clamped = std::clamp(tier.RemainingFraction, 0.0, 1.0);
+            if (!minimum || clamped < *minimum)
+            {
+                minimum = clamped;
+            }
+        }
+        return minimum;
+    }
+
+    std::optional<std::wstring> FindRecommendedSwitchTarget(const AccountList& list)
+    {
+        if (list.Accounts.size() < 2)
+        {
+            return std::nullopt;
+        }
+
+        const Account* currentAccount = nullptr;
+        if (list.Current)
+        {
+            for (const auto& account : list.Accounts)
+            {
+                if (account.Id == *list.Current)
+                {
+                    currentAccount = &account;
+                    break;
+                }
+            }
+        }
+
+        std::optional<double> currentMin;
+        bool currentNeedsHelp = false;
+        if (!currentAccount || currentAccount->NeedsSignIn)
+        {
+            currentNeedsHelp = true;
+        }
+        else
+        {
+            currentMin = AccountMinQuotaFraction(*currentAccount);
+            currentNeedsHelp = currentMin.has_value() && *currentMin <= LowQuotaWarningThreshold;
+        }
+        if (!currentNeedsHelp)
+        {
+            return std::nullopt;
+        }
+
+        const auto averageQuota = [](const Account& account) noexcept -> double {
+            if (!account.LastQuota)
+            {
+                return 0.0;
+            }
+            double sum = 0.0;
+            size_t count = 0;
+            for (const auto& tier : account.LastQuota->Tiers)
+            {
+                if (std::ranges::find(QuotaTierIds, tier.Id) != QuotaTierIds.end())
+                {
+                    sum += std::clamp(tier.RemainingFraction, 0.0, 1.0);
+                    ++count;
+                }
+            }
+            return count > 0 ? sum / static_cast<double>(count) : 0.0;
+        };
+
+        const double minAcceptable = currentMin ? std::max(0.25, *currentMin + 0.15) : 0.25;
+        std::optional<std::wstring> bestId;
+        double bestMin = -1.0;
+        double bestAvg = -1.0;
+
+        for (const auto& account : list.Accounts)
+        {
+            if (account.NeedsSignIn || (list.Current && account.Id == *list.Current))
+            {
+                continue;
+            }
+            const auto candidateMin = AccountMinQuotaFraction(account);
+            if (!candidateMin || *candidateMin < minAcceptable)
+            {
+                continue;
+            }
+            const auto candidateAvg = averageQuota(account);
+            if (!bestId || *candidateMin > bestMin + 1e-6 ||
+                (std::abs(*candidateMin - bestMin) <= 1e-6 && candidateAvg > bestAvg + 1e-6))
+            {
+                bestId = account.Id;
+                bestMin = *candidateMin;
+                bestAvg = candidateAvg;
+            }
+        }
+        return bestId;
+    }
+
+    std::optional<int64_t> ParseIso8601UtcMilliseconds(std::wstring_view iso) noexcept
+    {
+        const auto text = TrimView(iso);
+        // Minimum: YYYY-MM-DDTHH:MM:SSZ (20 chars)
+        if (text.size() < 20 || text[4] != L'-' || text[7] != L'-' ||
+            (text[10] != L'T' && text[10] != L't' && text[10] != L' ') ||
+            text[13] != L':' || text[16] != L':')
+        {
+            return std::nullopt;
+        }
+
+        int year{}, month{}, day{}, hour{}, minute{}, second{};
+        if (!ParseFixedDigits(text, 0, 4, year) ||
+            !ParseFixedDigits(text, 5, 2, month) ||
+            !ParseFixedDigits(text, 8, 2, day) ||
+            !ParseFixedDigits(text, 11, 2, hour) ||
+            !ParseFixedDigits(text, 14, 2, minute) ||
+            !ParseFixedDigits(text, 17, 2, second))
+        {
+            return std::nullopt;
+        }
+        if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 ||
+            hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
+        {
+            return std::nullopt;
+        }
+
+        size_t pos = 19;
+        int milliseconds = 0;
+        if (pos < text.size() && text[pos] == L'.')
+        {
+            ++pos;
+            int scale = 100;
+            size_t digits = 0;
+            while (pos < text.size() && text[pos] >= L'0' && text[pos] <= L'9')
+            {
+                if (scale > 0)
+                {
+                    milliseconds += (text[pos] - L'0') * scale;
+                    scale /= 10;
+                }
+                ++digits;
+                ++pos;
+            }
+            if (digits == 0)
+            {
+                return std::nullopt;
+            }
+        }
+
+        if (pos >= text.size())
+        {
+            return std::nullopt;
+        }
+
+        int64_t offsetMs = 0;
+        if (text[pos] == L'Z' || text[pos] == L'z')
+        {
+            ++pos;
+        }
+        else if (text[pos] == L'+' || text[pos] == L'-')
+        {
+            const int sign = text[pos] == L'+' ? 1 : -1;
+            ++pos;
+            int tzHour{}, tzMinute{};
+            if (!ParseFixedDigits(text, pos, 2, tzHour))
+            {
+                return std::nullopt;
+            }
+            pos += 2;
+            if (pos < text.size() && text[pos] == L':')
+            {
+                ++pos;
+            }
+            if (!ParseFixedDigits(text, pos, 2, tzMinute))
+            {
+                return std::nullopt;
+            }
+            pos += 2;
+            if (tzHour > 23 || tzMinute > 59)
+            {
+                return std::nullopt;
+            }
+            offsetMs = static_cast<int64_t>(sign) * (static_cast<int64_t>(tzHour) * 60 + tzMinute) * 60 * 1000;
+        }
+        else
+        {
+            return std::nullopt;
+        }
+
+        if (pos != text.size())
+        {
+            return std::nullopt;
+        }
+
+        SYSTEMTIME st{};
+        st.wYear = static_cast<WORD>(year);
+        st.wMonth = static_cast<WORD>(month);
+        st.wDay = static_cast<WORD>(day);
+        st.wHour = static_cast<WORD>(hour);
+        st.wMinute = static_cast<WORD>(minute);
+        st.wSecond = static_cast<WORD>(second);
+        st.wMilliseconds = static_cast<WORD>(milliseconds);
+
+        FILETIME ft{};
+        if (!SystemTimeToFileTime(&st, &ft))
+        {
+            return std::nullopt;
+        }
+
+        ULARGE_INTEGER uli{};
+        uli.LowPart = ft.dwLowDateTime;
+        uli.HighPart = ft.dwHighDateTime;
+        constexpr uint64_t UnixEpoch100ns = 116444736000000000ULL;
+        if (uli.QuadPart < UnixEpoch100ns)
+        {
+            return std::nullopt;
+        }
+
+        const auto utcMs = static_cast<int64_t>((uli.QuadPart - UnixEpoch100ns) / 10000ULL) - offsetMs;
+        return utcMs;
+    }
+
+    std::optional<std::wstring> FormatQuotaResetCountdown(std::wstring_view resetTimeIso, int64_t nowMs)
+    {
+        const auto targetMs = ParseIso8601UtcMilliseconds(resetTimeIso);
+        if (!targetMs || *targetMs <= nowMs)
+        {
+            return std::nullopt;
+        }
+        const auto remainingSeconds = (*targetMs - nowMs) / 1000;
+        if (remainingSeconds < 60)
+        {
+            return L"<1m";
+        }
+        const auto totalMinutes = remainingSeconds / 60;
+        if (totalMinutes < 60)
+        {
+            return fmt::format(L"{}m", totalMinutes);
+        }
+        const auto totalHours = totalMinutes / 60;
+        const auto minutes = totalMinutes % 60;
+        if (totalHours < 24)
+        {
+            return minutes == 0 ? fmt::format(L"{}h", totalHours) : fmt::format(L"{}h {}m", totalHours, minutes);
+        }
+        const auto days = totalHours / 24;
+        const auto hours = totalHours % 24;
+        return hours == 0 ? fmt::format(L"{}d", days) : fmt::format(L"{}d {}h", days, hours);
     }
 }

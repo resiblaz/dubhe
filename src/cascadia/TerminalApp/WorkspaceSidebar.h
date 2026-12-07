@@ -5,6 +5,7 @@
 
 #include "WorkspaceSidebar.g.h"
 #include "WorkspaceSidebarRow.h"
+#include "AgyAccountsPane.h"
 #include "WorkspaceSidebarTreeModel.h"
 #include "WorkspaceRemoteBridge.h"
 
@@ -61,6 +62,7 @@ namespace winrt::TerminalApp::implementation
         til::event<winrt::delegate<TerminalApp::WorkspaceItemViewModel, uint32_t>> ReorderWorkspaceRequested;
         til::event<winrt::delegate<TerminalApp::Tab, TerminalApp::WorkspaceItemViewModel, std::optional<uint32_t>>> MoveSurfaceRequested;
         til::event<winrt::delegate<>> ToggleUsageOverlayRequested;
+        til::event<winrt::delegate<>> OpenAgyAccountsRequested;
         til::event<winrt::delegate<TerminalApp::WorkspaceItemViewModel, winrt::hstring>> WorkspaceRenameCommitted;
         til::event<winrt::delegate<TerminalApp::Tab, winrt::hstring>> SurfaceRenameCommitted;
         til::event<winrt::delegate<>> InlineRenameEnded;
@@ -74,6 +76,7 @@ namespace winrt::TerminalApp::implementation
 
         void UpdateUsageFooterSummary(const winrt::hstring& text);
         void SetUsageEntryVisible(bool visible);
+        void SetAgyAccountProvider(std::shared_ptr<::TerminalApp::AgyAccounts::AccountProvider> provider);
         void SetFlatWorkspaceModeForTests(bool flat);
 
         til::typed_event<TerminalApp::WorkspaceSidebar, TerminalApp::WorkspaceItemViewModel> PinRequested;
@@ -155,6 +158,9 @@ namespace winrt::TerminalApp::implementation
         void _RemoteBridgeRevokeDevice_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _SidebarFooterRemote_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _SidebarUsage_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _AgyQuickSwitchFlyout_Opening(const Windows::Foundation::IInspectable& sender, const Windows::Foundation::IInspectable& args);
+        void _AgyQuickSwitchRefresh_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _AgyQuickSwitchManage_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
 
     private:
         static constexpr double MinimumExpandedWidth{ 180.0 };
@@ -250,8 +256,18 @@ namespace winrt::TerminalApp::implementation
         std::string _renderedQrKey;
         bool _remoteBridgeBusy{ false };
         uint64_t _remoteBridgeGeneration{ 0 };
+        std::shared_ptr<::TerminalApp::AgyAccounts::AccountProvider> _agyProvider;
+        ::TerminalApp::AgyAccounts::AccountProvider::ChangeSubscription _agySubscription;
+        std::optional<::TerminalApp::AgyAccounts::AccountList> _agyAccounts;
+        bool _agyBusy{ false };
+        uint64_t _agyGeneration{ 0 };
 
         void _ApplyUsageEntryVisibility();
+        void _BindAgySubscription();
+        winrt::fire_and_forget _RefreshAgyAccountsAsync(bool renderFlyout);
+        winrt::fire_and_forget _SwitchAgyAccountAsync(std::wstring accountId, std::wstring displayLabel);
+        void _ApplyAgyFooterState();
+        void _RenderAgyQuickSwitchList(const winrt::hstring& feedbackMessage = {}, bool isWarning = false);
         void _ApplyLayout();
         winrt::fire_and_forget _AutoStartRemoteBridgeAsync();
         winrt::fire_and_forget _RefreshRemoteBridgeAsync(bool refreshCode);

@@ -135,6 +135,8 @@ namespace TerminalAppLocalTests
         TEST_METHOD(TryCreateXamlObjects);
         TEST_METHOD(AgyAccountsPageOpensWithoutStartingASignIn);
         TEST_METHOD(AgyAccountsPageSelectsThroughTheProvider);
+        TEST_METHOD(AgyAccountsPageConfirmsBeforeRemovingAccount);
+        TEST_METHOD(AgyAccountsPageReusesSingleInstanceTabAndSidebarQuickSwitch);
 
         TEST_METHOD(TryInitializePage);
 
@@ -322,6 +324,34 @@ namespace TerminalAppLocalTests
             });
         });
 
+        const auto findByName = [](auto&& self, const UIElement& root, const std::wstring_view targetName) -> FrameworkElement {
+            if (const auto fe = root.try_as<FrameworkElement>(); fe && fe.Name() == targetName)
+            {
+                return fe;
+            }
+            if (const auto border = root.try_as<Border>())
+            {
+                if (const auto child = border.Child())
+                {
+                    if (const auto found = self(self, child, targetName))
+                    {
+                        return found;
+                    }
+                }
+            }
+            else if (const auto panel = root.try_as<Panel>())
+            {
+                for (const auto& child : panel.Children())
+                {
+                    if (const auto found = self(self, child, targetName))
+                    {
+                        return found;
+                    }
+                }
+            }
+            return nullptr;
+        };
+
         const auto waitForBob = [&](bool selected) {
             const auto deadline = GetTickCount64() + 5000;
             bool matched = false;
@@ -329,23 +359,21 @@ namespace TerminalAppLocalTests
             {
                 TestOnUIThread([&]() {
                     const auto panel = pane.GetRoot().as<ScrollViewer>().Content().as<StackPanel>();
-                    for (const auto& element : panel.Children())
+                    const auto list = findByName(findByName, panel, L"AgyAccountsList").try_as<StackPanel>();
+                    if (!list || list.Children().Size() != 2)
                     {
-                        const auto list = element.try_as<StackPanel>();
-                        if (!list || list.Name() != L"AgyAccountsList" || list.Children().Size() != 2)
-                        {
-                            continue;
-                        }
-                        const auto row = list.Children().GetAt(1).as<StackPanel>();
-                        VERIFY_IS_TRUE(row.Children().GetAt(0).as<TextBlock>().Text() == L"Bob");
-                        const auto button = row.Children().GetAt(1).as<StackPanel>().Children().GetAt(0).as<Button>();
-                        matched = button.IsEnabled() != selected;
-                        if (matched && !selected)
-                        {
-                            using namespace winrt::Windows::UI::Xaml::Automation;
-                            const auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(button);
-                            peer.GetPattern(Peers::PatternInterface::Invoke).as<Provider::IInvokeProvider>().Invoke();
-                        }
+                        return;
+                    }
+                    const auto card = list.Children().GetAt(1);
+                    const auto label = findByName(findByName, card, L"AgyAccountPrimaryLabel").as<TextBlock>();
+                    VERIFY_IS_TRUE(label.Text() == L"Bob");
+                    const auto button = findByName(findByName, card, L"AgyAccountSelectButton").as<Button>();
+                    matched = button.IsEnabled() != selected;
+                    if (matched && !selected)
+                    {
+                        using namespace winrt::Windows::UI::Xaml::Automation;
+                        const auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(button);
+                        peer.GetPattern(Peers::PatternInterface::Invoke).as<Provider::IInvokeProvider>().Invoke();
                     }
                 });
                 if (!matched)
@@ -358,6 +386,271 @@ namespace TerminalAppLocalTests
         VERIFY_IS_TRUE(waitForBob(false));
         VERIFY_IS_TRUE(waitForBob(true));
         VERIFY_ARE_EQUAL(1u, directory->Selections.load());
+    }
+
+    void TabTests::AgyAccountsPageConfirmsBeforeRemovingAccount()
+    {
+        using namespace ::TerminalApp::AgyAccounts;
+        struct Directory : AccountProvider
+        {
+            AccountList List() override
+            {
+                std::vector<Account> accounts;
+                accounts.push_back({ L"A", L"alice@example.com" });
+                if (!Removed.load())
+                {
+                    accounts.push_back({ L"B", L"bob@example.com" });
+                }
+                return { std::move(accounts), L"A" };
+            }
+            std::wstring StartLogin(std::wstring_view) override { throw std::logic_error("unexpected add"); }
+            LoginStatus PollLogin(std::wstring_view) override { throw std::logic_error("unexpected poll"); }
+            void CancelLogin(std::wstring_view) override { throw std::logic_error("unexpected cancel"); }
+            QuotaStatus RefreshQuota(std::wstring_view) override { throw std::logic_error("unexpected quota"); }
+            void RemoveAccount(std::wstring_view id) override
+            {
+                if (id == L"B")
+                {
+                    ++RemoveCalls;
+                    Removed.store(true);
+                }
+            }
+            std::unique_ptr<SwitchTransaction> BeginSwitch() override { throw std::logic_error("unexpected switch"); }
+            std::atomic<bool> Removed{ false };
+            std::atomic<unsigned> RemoveCalls{ 0 };
+        };
+
+        auto directory = std::make_shared<Directory>();
+        winrt::TerminalApp::IPaneContent pane{ nullptr };
+        UIElement previous{ nullptr };
+        TestOnUIThread([&]() {
+            pane = winrt::TerminalApp::implementation::MakeAgyAccountsPane([]() { return false; }, directory);
+            const auto window = Window::Current();
+            previous = window.Content();
+            window.Content(pane.GetRoot());
+            window.Activate();
+        });
+        const auto restore = wil::scope_exit([&]() {
+            TestOnUIThread([&]() {
+                pane.Close();
+                Window::Current().Content(previous);
+                pane = nullptr;
+            });
+        });
+
+        const auto findByName = [](auto&& self, const UIElement& root, const std::wstring_view targetName) -> FrameworkElement {
+            if (const auto fe = root.try_as<FrameworkElement>(); fe && fe.Name() == targetName)
+            {
+                return fe;
+            }
+            if (const auto border = root.try_as<Border>())
+            {
+                if (const auto child = border.Child())
+                {
+                    if (const auto found = self(self, child, targetName))
+                    {
+                        return found;
+                    }
+                }
+            }
+            else if (const auto panel = root.try_as<Panel>())
+            {
+                for (const auto& child : panel.Children())
+                {
+                    if (const auto found = self(self, child, targetName))
+                    {
+                        return found;
+                    }
+                }
+            }
+            return nullptr;
+        };
+
+        const auto invokeButton = [](const Button& button) {
+            using namespace winrt::Windows::UI::Xaml::Automation;
+            const auto peer = Peers::FrameworkElementAutomationPeer::CreatePeerForElement(button);
+            peer.GetPattern(Peers::PatternInterface::Invoke).as<Provider::IInvokeProvider>().Invoke();
+        };
+
+        const auto waitForCardCount = [&](uint32_t expected) {
+            const auto deadline = GetTickCount64() + 5000;
+            while (GetTickCount64() < deadline)
+            {
+                bool ok = false;
+                TestOnUIThread([&]() {
+                    const auto panel = pane.GetRoot().as<ScrollViewer>().Content().as<StackPanel>();
+                    const auto list = findByName(findByName, panel, L"AgyAccountsList").try_as<StackPanel>();
+                    ok = list && list.Children().Size() == expected;
+                });
+                if (ok)
+                {
+                    return true;
+                }
+                Sleep(10);
+            }
+            return false;
+        };
+
+        VERIFY_IS_TRUE(waitForCardCount(2));
+
+        // First click enters inline confirmation without removing.
+        TestOnUIThread([&]() {
+            const auto panel = pane.GetRoot().as<ScrollViewer>().Content().as<StackPanel>();
+            const auto list = findByName(findByName, panel, L"AgyAccountsList").as<StackPanel>();
+            const auto bobCard = list.Children().GetAt(1);
+            const auto removeBtn = findByName(findByName, bobCard, L"AgyAccountRemoveButton").as<Button>();
+            invokeButton(removeBtn);
+
+            const auto cancelBtn = findByName(findByName, list.Children().GetAt(1), L"AgyAccountCancelRemoveButton").try_as<Button>();
+            const auto confirmBtn = findByName(findByName, list.Children().GetAt(1), L"AgyAccountConfirmRemoveButton").try_as<Button>();
+            VERIFY_IS_NOT_NULL(cancelBtn);
+            VERIFY_IS_NOT_NULL(confirmBtn);
+            VERIFY_ARE_EQUAL(0u, directory->RemoveCalls.load());
+
+            // Cancel exits confirmation without removing.
+            invokeButton(cancelBtn);
+            VERIFY_IS_NULL(findByName(findByName, list.Children().GetAt(1), L"AgyAccountConfirmRemoveButton"));
+            VERIFY_ARE_EQUAL(0u, directory->RemoveCalls.load());
+
+            // Click Remove again, then Confirm -> actually removes Bob.
+            invokeButton(findByName(findByName, list.Children().GetAt(1), L"AgyAccountRemoveButton").as<Button>());
+            invokeButton(findByName(findByName, list.Children().GetAt(1), L"AgyAccountConfirmRemoveButton").as<Button>());
+        });
+
+        VERIFY_IS_TRUE(waitForCardCount(1));
+        VERIFY_ARE_EQUAL(1u, directory->RemoveCalls.load());
+    }
+
+    void TabTests::AgyAccountsPageReusesSingleInstanceTabAndSidebarQuickSwitch()
+    {
+        using namespace ::TerminalApp::AgyAccounts;
+        static constexpr std::wstring_view settingsJson{ LR"(
+        {
+            "defaultProfile": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+            "tabLayout": "workspaceSidebar",
+            "showTabsInTitlebar": false,
+            "profiles": [
+                {
+                    "name": "profile0",
+                    "guid": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+                    "closeOnExit": "never"
+                }
+            ]
+        })" };
+
+        const auto defaults = CascadiaSettings::LoadDefaults();
+        const auto openAgyCommand = defaults.ActionMap().GetActionByID(L"Terminal.OpenAgyAccounts");
+        VERIFY_IS_NOT_NULL(openAgyCommand);
+        VERIFY_IS_FALSE(openAgyCommand.Name().empty());
+        VERIFY_IS_NOT_NULL(openAgyCommand.ActionAndArgs());
+        VERIFY_ARE_EQUAL(ShortcutAction::NewTab, openAgyCommand.ActionAndArgs().Action());
+        const auto newTabArgs = openAgyCommand.ActionAndArgs().Args().try_as<NewTabArgs>();
+        VERIFY_IS_NOT_NULL(newTabArgs);
+        VERIFY_ARE_EQUAL(L"agy-accounts", newTabArgs.ContentArgs().Type());
+
+        CascadiaSettings settings{ settingsJson, {} };
+        VERIFY_IS_NOT_NULL(settings);
+
+        winrt::com_ptr<winrt::TerminalApp::implementation::TerminalPage> page{ nullptr };
+        _initializeTerminalPage(page, settings);
+
+        struct Directory : AccountProvider
+        {
+            AccountList List() override
+            {
+                return { { { L"A", L"alice@example.com" }, { L"B", L"bob@example.com" } }, CurrentIsBob.load() ? L"B" : L"A" };
+            }
+            std::wstring StartLogin(std::wstring_view) override { throw std::logic_error("unexpected add"); }
+            LoginStatus PollLogin(std::wstring_view) override { throw std::logic_error("unexpected poll"); }
+            void CancelLogin(std::wstring_view) override { throw std::logic_error("unexpected cancel"); }
+            QuotaStatus RefreshQuota(std::wstring_view) override { throw std::logic_error("unexpected quota"); }
+            void RemoveAccount(std::wstring_view) override { throw std::logic_error("unexpected remove"); }
+            std::unique_ptr<SwitchTransaction> BeginSwitch() override { throw std::logic_error("unexpected switch"); }
+            ChangeSubscription Subscribe(ChangeCallback callback) override
+            {
+                std::lock_guard lock{ Mutex };
+                Callback = std::move(callback);
+                return { std::shared_ptr<int>(new int{}, [this](int* p) noexcept {
+                    delete p;
+                    std::lock_guard g{ Mutex };
+                    Callback = {};
+                }) };
+            }
+            void Notify()
+            {
+                ChangeCallback cb;
+                {
+                    std::lock_guard lock{ Mutex };
+                    cb = Callback;
+                }
+                if (cb)
+                {
+                    cb();
+                }
+            }
+            std::atomic<bool> CurrentIsBob{ false };
+            std::mutex Mutex;
+            ChangeCallback Callback;
+        };
+
+        auto directory = std::make_shared<Directory>();
+        UIElement previous{ nullptr };
+        TestOnUIThread([&]() {
+            const auto window = Window::Current();
+            previous = window.Content();
+            window.Content(*page);
+            window.Activate();
+
+            const auto sidebarImpl = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceSidebar>(page->_workspaceSidebar);
+            sidebarImpl->SetAgyAccountProvider(directory);
+
+            const auto initialTabCount = page->_tabs.Size();
+            page->OpenAgyAccountsUI();
+            VERIFY_ARE_EQUAL(initialTabCount + 1, page->_tabs.Size());
+            VERIFY_IS_NOT_NULL(page->_agyAccountsTab);
+
+            // Second invocation reuses the existing tab rather than creating a duplicate.
+            page->OpenAgyAccountsUI();
+            VERIFY_ARE_EQUAL(initialTabCount + 1, page->_tabs.Size());
+            VERIFY_ARE_EQUAL(page->_agyAccountsTab.TabViewItem(), page->_tabView.SelectedItem());
+
+            // Removing the tab clears the singleton reference cleanly.
+            page->_RemoveTab(page->_agyAccountsTab);
+            VERIFY_IS_NULL(page->_agyAccountsTab);
+            VERIFY_ARE_EQUAL(initialTabCount, page->_tabs.Size());
+        });
+
+        const auto restore = wil::scope_exit([&]() {
+            TestOnUIThread([&]() {
+                Window::Current().Content(previous);
+                page = nullptr;
+            });
+        });
+
+        const auto waitForSidebarText = [&](std::wstring_view expected) {
+            const auto deadline = GetTickCount64() + 5000;
+            while (GetTickCount64() < deadline)
+            {
+                bool matched = false;
+                TestOnUIThread([&]() {
+                    if (const auto text = page->_workspaceSidebar.FindName(L"SidebarFooterAgyText").try_as<TextBlock>())
+                    {
+                        matched = text.Text() == expected;
+                    }
+                });
+                if (matched)
+                {
+                    return true;
+                }
+                Sleep(10);
+            }
+            return false;
+        };
+
+        VERIFY_IS_TRUE(waitForSidebarText(L"alice"));
+        directory->CurrentIsBob.store(true);
+        directory->Notify();
+        VERIFY_IS_TRUE(waitForSidebarText(L"bob"));
     }
 
     void TabTests::TryCreateXamlObjects()

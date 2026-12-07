@@ -526,6 +526,7 @@
         { "command": "workspaceBack", "id": "Terminal.WorkspaceBack" },
         { "command": "workspaceForward", "id": "Terminal.WorkspaceForward" },
         { "command": "workspaces", "id": "Terminal.Workspaces" },
+        { "command": { "action": "newTab", "type": "agy-accounts" }, "id": "Terminal.OpenAgyAccounts", "name": { "key": "OpenAgyAccountsCommandKey" } },
 
         // Tab Management
         // "command": "closeTab" is unbound by default.

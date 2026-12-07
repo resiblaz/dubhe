@@ -237,16 +237,24 @@ namespace winrt::TerminalApp::implementation
 
         // add static items
         {
+            auto actionMap = _settings.ActionMap();
+
             WUX::Controls::MenuFlyoutItem accountsItem;
             accountsItem.Text(RS_(L"AgyAccounts_Title"));
             accountsItem.Icon(WUX::Controls::SymbolIcon{ WUX::Controls::Symbol::Contact });
             accountsItem.Click([weak = get_weak()](const auto&, const auto&) {
                 if (const auto page = weak.get())
                 {
-                    LOG_IF_FAILED(page->_OpenNewTab(BaseContentArgs{ L"agy-accounts" }));
+                    page->OpenAgyAccountsUI();
                 }
             });
             newTabFlyout.Items().Append(accountsItem);
+
+            const auto agyAccountsKeyChord{ actionMap.GetKeyBindingForAction(L"Terminal.OpenAgyAccounts") };
+            if (agyAccountsKeyChord)
+            {
+                _SetAcceleratorForMenuItem(accountsItem, agyAccountsKeyChord);
+            }
 
             // Create the settings button.
             auto settingsItem = WUX::Controls::MenuFlyoutItem{};
@@ -263,7 +271,6 @@ namespace winrt::TerminalApp::implementation
             settingsItem.Click({ this, &TerminalPage::_SettingsButtonOnClick });
             newTabFlyout.Items().Append(settingsItem);
 
-            auto actionMap = _settings.ActionMap();
             const auto settingsKeyChord{ actionMap.GetKeyBindingForAction(L"Terminal.OpenSettingsUI") };
             if (settingsKeyChord)
             {
