@@ -13,6 +13,10 @@ param(
 
     [switch]$IncludeHookTests,
 
+    [switch]$SkipBridgeTests,
+
+    [string]$BaseRef = '',
+
     [switch]$SkipCliSmoke,
 
     [switch]$IncludeUiTests,
@@ -33,6 +37,7 @@ $configuration = 'Release'
 $openConsoleModule = Join-Path $repoRoot 'tools\OpenConsole.psm1'
 $packageBuild = Join-Path $repoRoot 'tools\Deploy-LocalRelease.ps1'
 $hookTests = Join-Path $repoRoot '.codex\hooks\test-workspace-history.ps1'
+$bridgeTests = Join-Path $repoRoot 'tools\remote-bridge\test\bridge.test.mjs'
 $localTestsDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\LocalTests_TerminalApp"
 $testHostDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\TestHostApp"
 $settingsTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_SettingsModel"
@@ -222,6 +227,15 @@ try
     $git = (Get-Command git.exe -ErrorAction Stop).Source
     Invoke-CheckedCommand -Executable $git -Arguments @('-c', 'core.whitespace=cr-at-eol', 'diff', '--check')
     Invoke-CheckedCommand -Executable $git -Arguments @('-c', 'core.whitespace=cr-at-eol', 'diff', '--cached', '--check')
+    if (-not [string]::IsNullOrWhiteSpace($BaseRef))
+    {
+        $mergeBase = (& $git merge-base $BaseRef HEAD) | Select-Object -First 1
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($mergeBase))
+        {
+            throw "Failed to resolve merge-base for BaseRef '$BaseRef'."
+        }
+        Invoke-CheckedCommand -Executable $git -Arguments @('-c', 'core.whitespace=cr-at-eol', 'diff', '--check', "$mergeBase..HEAD")
+    }
 
     $normalNumstat = (& $git diff --numstat -- .) -join [Environment]::NewLine
     $eolIgnoredNumstat = (& $git diff --ignore-space-at-eol --numstat -- .) -join [Environment]::NewLine
@@ -230,28 +244,31 @@ try
         throw 'The worktree contains EOL-only changes.'
     }
 
-    Get-Content -LiteralPath (Join-Path $repoRoot '.codex\hooks.json') -Raw |
-        ConvertFrom-Json -AsHashtable |
-        Out-Null
+    $legacyHooksJson = Join-Path $repoRoot '.codex\hooks.json'
+    if (Test-Path -LiteralPath $legacyHooksJson -PathType Leaf)
+    {
+        Get-Content -LiteralPath $legacyHooksJson -Raw |
+            ConvertFrom-Json -AsHashtable |
+            Out-Null
+    }
     Get-Content -LiteralPath (Join-Path $repoRoot 'doc\cascadia\profiles.schema.json') -Raw |
         ConvertFrom-Json -AsHashtable |
         Out-Null
 
     foreach ($project in @(
             'src\cascadia\TerminalApp\TerminalAppLib.vcxproj',
+            'src\cascadia\TerminalApp\dll\TerminalApp.vcxproj',
             'src\cascadia\LocalTests_TerminalApp\TerminalApp.LocalTests.vcxproj',
             'src\cascadia\LocalTests_TerminalApp\TestHostApp\TestHostApp.vcxproj',
-            'src\cascadia\UnitTests_SettingsModel\SettingsModel.UnitTests.vcxproj'))
+            'src\cascadia\UnitTests_SettingsModel\SettingsModel.UnitTests.vcxproj',
+            'src\cascadia\ut_app\TerminalApp.UnitTests.vcxproj'))
     {
         [xml](Get-Content -LiteralPath (Join-Path $repoRoot $project) -Raw) | Out-Null
     }
 
-    Assert-PowerShellSyntax -Paths @(
-        (Join-Path $repoRoot '.codex\hooks\workspace-history.ps1'),
-        (Join-Path $repoRoot '.codex\hooks\install-workspace-history.ps1'),
-        (Join-Path $repoRoot '.codex\hooks\uninstall-workspace-history.ps1'),
-        $hookTests,
+    $psPaths = [System.Collections.Generic.List[string]]@(
         $packageBuild,
+        (Join-Path $repoRoot 'tools\deploy\build-all-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\build-portable-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\PortableSettings.ps1'),
         (Join-Path $repoRoot 'tools\deploy\PortableDeployment.ps1'),
@@ -261,7 +278,20 @@ try
         (Join-Path $repoRoot 'tools\deploy\prepare-github-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\publish-github-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\test-github-release.ps1'),
+        (Join-Path $repoRoot 'tools\remote-bridge\Start-WinmuxBridge.ps1'),
         $PSCommandPath)
+    foreach ($legacyHookScript in @(
+            (Join-Path $repoRoot '.codex\hooks\workspace-history.ps1'),
+            (Join-Path $repoRoot '.codex\hooks\install-workspace-history.ps1'),
+            (Join-Path $repoRoot '.codex\hooks\uninstall-workspace-history.ps1'),
+            $hookTests))
+    {
+        if (Test-Path -LiteralPath $legacyHookScript -PathType Leaf)
+        {
+            $psPaths.Add($legacyHookScript)
+        }
+    }
+    Assert-PowerShellSyntax -Paths $psPaths.ToArray()
 
     Invoke-CheckedCommand -Executable (Get-Command pwsh.exe -ErrorAction Stop).Source -Arguments @(
         '-NoLogo', '-NoProfile', '-File', (Join-Path $repoRoot 'tools\deploy\test-portable-settings.ps1'))
@@ -270,7 +300,18 @@ try
     Invoke-CheckedCommand -Executable (Get-Command pwsh.exe -ErrorAction Stop).Source -Arguments @(
         '-NoLogo', '-NoProfile', '-File', (Join-Path $repoRoot 'tools\deploy\test-github-release.ps1'))
 
-    if (-not $SkipHookTests)
+    if (-not $SkipBridgeTests -and (Test-Path -LiteralPath $bridgeTests -PathType Leaf))
+    {
+        $node = Get-Command node -ErrorAction SilentlyContinue
+        if (-not $node)
+        {
+            throw 'Node.js is required to run Remote Bridge tests (pass -SkipBridgeTests to skip).'
+        }
+        Write-Host 'Running Remote Bridge tests...' -ForegroundColor Cyan
+        Invoke-CheckedCommand -Executable $node.Source -Arguments @('--test', $bridgeTests)
+    }
+
+    if (-not $SkipHookTests -and (Test-Path -LiteralPath $hookTests -PathType Leaf))
     {
         $hookChanges = @(& $git status --porcelain -- '.codex/hooks' '.codex/hooks.json')
         if ($LASTEXITCODE -ne 0)
