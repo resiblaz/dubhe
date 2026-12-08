@@ -34,6 +34,18 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         Automation::AutomationProperties::SetHelpText(UseDefaultLaunchPositionCheckbox(), RS_(L"Globals_DefaultLaunchPositionCheckbox/[using:Windows.UI.Xaml.Controls]ToolTipService/ToolTip"));
         Automation::AutomationProperties::SetName(CenterOnLaunchToggle(), RS_(L"Globals_CenterOnLaunch/Text"));
         Automation::AutomationProperties::SetHelpText(CenterOnLaunchToggle(), RS_(L"Globals_CenterOnLaunch/[using:Windows.UI.Xaml.Controls]ToolTipService/ToolTip"));
+        Automation::AutomationProperties::SetName(ProxyModeComboBox(), RS_(L"Globals_ProxyModeSetting/Text"));
+        Automation::AutomationProperties::SetName(ProxyScopeComboBox(), RS_(L"Globals_ProxyScopeSetting/Text"));
+        Automation::AutomationProperties::SetName(ProxyUrlTextBox(), RS_(L"Globals_ProxyUrlSetting/Text"));
+        Automation::AutomationProperties::SetName(ProxyNoProxyTextBox(), RS_(L"Globals_ProxyNoProxySetting/Text"));
+    }
+
+    void Launch::ReadSystemProxy_Click(const IInspectable&, const RoutedEventArgs&)
+    {
+        if (_ViewModel)
+        {
+            _ViewModel.ReadSystemProxy();
+        }
     }
 
     void Launch::OnNavigatedTo(const NavigationEventArgs& e)

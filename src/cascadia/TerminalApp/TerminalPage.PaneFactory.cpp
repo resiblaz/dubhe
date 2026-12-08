@@ -201,7 +201,11 @@ namespace winrt::TerminalApp::implementation
                     _SessionRestore().TrackedAgentSessionsLoaded = true;
                 }
                 const auto capturedEnv = WorkspaceAgentResume::FindTrackedEnvironment(entry, _SessionRestore().TrackedAgentSessions);
-                if (const auto resumedCommandline = WorkspaceAgentResume::TryBuildAutoResumeCommandline(entry, controlSettings.DefaultSettings()->Commandline(), capturedEnv);
+                const auto configuredProxy = WorkspaceProxyConfig::ResolveForAgent(
+                    WorkspaceProxyConfig::CaptureFromGlobalSettings(_settings.GlobalSettings()),
+                    entry.Provider);
+                const auto effectiveEnv = WorkspaceProxyConfig::MergeAgentEnvironment(configuredProxy, capturedEnv);
+                if (const auto resumedCommandline = WorkspaceAgentResume::TryBuildAutoResumeCommandline(entry, controlSettings.DefaultSettings()->Commandline(), effectiveEnv);
                     !resumedCommandline.empty())
                 {
                     startupCommandlineOverride = resumedCommandline;
@@ -307,8 +311,16 @@ namespace winrt::TerminalApp::implementation
         {
             content = MakeAgyAccountsPane([weak = get_weak()]() {
                 const auto page = weak.get();
-                const auto command = ::TerminalApp::AgyAccounts::AgyLoginCommandline();
-                if (!page || command.empty())
+                if (!page)
+                {
+                    return false;
+                }
+                const auto proxyEnv = WorkspaceProxyConfig::ToEnvironmentMap(
+                    WorkspaceProxyConfig::ResolveForAgent(
+                        WorkspaceProxyConfig::CaptureFromGlobalSettings(page->_settings.GlobalSettings()),
+                        WorkspaceAgentResume::AgyProvider));
+                const auto command = ::TerminalApp::AgyAccounts::AgyLoginCommandline(proxyEnv);
+                if (command.empty())
                 {
                     return false;
                 }

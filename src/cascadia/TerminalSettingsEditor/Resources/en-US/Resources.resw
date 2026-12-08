@@ -465,6 +465,110 @@
     <value>Automatically resume active Claude Code, Codex, and Antigravity sessions when restoring the previous layout.</value>
     <comment>Help text for the "Resume AI agents on startup" setting.</comment>
   </data>
+  <data name="Globals_Proxy.Header" xml:space="preserve">
+    <value>Network proxy</value>
+    <comment>Header for the network proxy settings expander.</comment>
+  </data>
+  <data name="Globals_Proxy.HelpText" xml:space="preserve">
+    <value>Configure an HTTP or SOCKS proxy for AI coding agents or all terminal sessions.</value>
+    <comment>Help text for the network proxy settings expander.</comment>
+  </data>
+  <data name="Globals_ProxyModeSetting.Text" xml:space="preserve">
+    <value>Proxy mode</value>
+    <comment>Label for the proxy mode dropdown.</comment>
+  </data>
+  <data name="Globals_ProxyModeOff.Content" xml:space="preserve">
+    <value>Off</value>
+    <comment>Option to disable Dubhe's built-in proxy injection.</comment>
+  </data>
+  <data name="Globals_ProxyModeManual.Content" xml:space="preserve">
+    <value>Manual</value>
+    <comment>Option to use a manually configured proxy URL.</comment>
+  </data>
+  <data name="Globals_ProxyModeSystem.Content" xml:space="preserve">
+    <value>Follow Windows system proxy</value>
+    <comment>Option to follow the active Windows system proxy settings.</comment>
+  </data>
+  <data name="Globals_ProxyScopeSetting.Text" xml:space="preserve">
+    <value>Scope</value>
+    <comment>Label for the proxy scope dropdown.</comment>
+  </data>
+  <data name="Globals_ProxyScopeAgents.Content" xml:space="preserve">
+    <value>AI agents only</value>
+    <comment>Option to apply the proxy only to AI coding agents and AGY quota/login.</comment>
+  </data>
+  <data name="Globals_ProxyScopeAll.Content" xml:space="preserve">
+    <value>All terminals</value>
+    <comment>Option to apply the proxy to all terminal sessions and AI coding agents.</comment>
+  </data>
+  <data name="Globals_ProxyAgentsSetting.Text" xml:space="preserve">
+    <value>Agents</value>
+    <comment>Label for choosing which AI coding agents receive the proxy.</comment>
+  </data>
+  <data name="Globals_ProxyAgentAgy.Content" xml:space="preserve">
+    <value>AGY</value>
+    <comment>Checkbox label for Antigravity (AGY) proxy selection.</comment>
+  </data>
+  <data name="Globals_ProxyAgentCodex.Content" xml:space="preserve">
+    <value>Codex</value>
+    <comment>Checkbox label for Codex proxy selection.</comment>
+  </data>
+  <data name="Globals_ProxyAgentClaude.Content" xml:space="preserve">
+    <value>Claude Code</value>
+    <comment>Checkbox label for Claude Code proxy selection.</comment>
+  </data>
+  <data name="Globals_ProxyUrlSetting.Text" xml:space="preserve">
+    <value>Proxy URL</value>
+    <comment>Label for the manual proxy URL input box.</comment>
+  </data>
+  <data name="Globals_ProxyUrlBox.PlaceholderText" xml:space="preserve">
+    <value>http://127.0.0.1:7897</value>
+    <comment>Placeholder example for the proxy URL input box.</comment>
+  </data>
+  <data name="Globals_ProxyReadSystemButton.Content" xml:space="preserve">
+    <value>Read system proxy</value>
+    <comment>Button label to read the Windows system proxy address into the manual proxy URL field.</comment>
+  </data>
+  <data name="Globals_ProxyNoProxySetting.Text" xml:space="preserve">
+    <value>Bypass list (NO_PROXY)</value>
+    <comment>Label for the NO_PROXY bypass list input box.</comment>
+  </data>
+  <data name="Globals_ProxyNoProxyBox.PlaceholderText" xml:space="preserve">
+    <value>localhost,127.0.0.1,::1</value>
+    <comment>Placeholder example for the NO_PROXY bypass list.</comment>
+  </data>
+  <data name="Globals_ProxyNoProxyHint.Text" xml:space="preserve">
+    <value>Loopback addresses (localhost, 127.0.0.1, ::1) are always bypassed automatically. Profile environment variables take precedence.</value>
+    <comment>Hint explaining loopback bypass protection and profile override precedence.</comment>
+  </data>
+  <data name="Globals_ProxySystemActive" xml:space="preserve">
+    <value>Active Windows system proxy: {}</value>
+    <comment>{} is replaced by the active Windows system proxy URL.</comment>
+  </data>
+  <data name="Globals_ProxySystemDisabledWithSaved" xml:space="preserve">
+    <value>Windows system proxy is disabled (saved address: {}). Switch to Manual and click "Read system proxy" to use it.</value>
+    <comment>{} is replaced by the saved Windows system proxy URL.</comment>
+  </data>
+  <data name="Globals_ProxySystemNotConfigured" xml:space="preserve">
+    <value>No Windows system proxy is currently configured.</value>
+    <comment>Status text when Windows system proxy has no address configured.</comment>
+  </data>
+  <data name="Globals_ProxyReadSystemNotFound" xml:space="preserve">
+    <value>No Windows system proxy address was found in Internet Settings.</value>
+    <comment>Message shown when clicking Read system proxy finds no address.</comment>
+  </data>
+  <data name="Globals_ProxyUrlEmptyHint" xml:space="preserve">
+    <value>Enter a proxy URL (for example http://127.0.0.1:7897) or click "Read system proxy".</value>
+    <comment>Hint shown when manual proxy mode is enabled with an empty URL.</comment>
+  </data>
+  <data name="Globals_ProxyUrlCredentialsUnsupported" xml:space="preserve">
+    <value>Embedded credentials (user:pass@) in proxy URLs are not supported.</value>
+    <comment>Validation message when the proxy URL contains an @ character.</comment>
+  </data>
+  <data name="Globals_ProxyUrlInvalid" xml:space="preserve">
+    <value>Enter a valid http://, https://, socks5://, socks5h://, or socks4:// host[:port] address.</value>
+    <comment>Validation message when the manual proxy URL is malformed.</comment>
+  </data>
   <data name="Globals_LaunchParameters.Header" xml:space="preserve">
     <value>Launch parameters</value>
     <comment>Header for a set of settings that determine how terminal launches. These settings include the launch mode, launch position and whether the terminal should center itself on launch.</comment>

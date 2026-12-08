@@ -5,6 +5,7 @@
 #include "AppLogic.h"
 #include "AppLogic.g.cpp"
 #include "SettingsLoadEventArgs.h"
+#include "WorkspaceProxyConfig.h"
 
 #include <WtExeUtils.h>
 #include <wil/token_helpers.h>
@@ -229,6 +230,7 @@ namespace winrt::TerminalApp::implementation
             }
 
             _settings = std::move(newSettings);
+            WorkspaceProxyConfig::UpdateActiveSettings(_settings.GlobalSettings());
 
             hr = _warnings.empty() ? S_OK : S_FALSE;
         }
@@ -363,6 +365,7 @@ namespace winrt::TerminalApp::implementation
             if (initialLoad)
             {
                 _settings = CascadiaSettings::LoadDefaults();
+                WorkspaceProxyConfig::UpdateActiveSettings(_settings.GlobalSettings());
             }
             else
             {

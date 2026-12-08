@@ -2644,6 +2644,51 @@
           ],
           "type": "string"
         },
+        "proxy.mode": {
+          "default": "off",
+          "description": "Controls Dubhe's built-in network proxy injection for AI coding agents or all terminals. \"off\" disables injection, \"manual\" uses \"proxy.url\", and \"system\" reads the active Windows system proxy (WinINET).",
+          "enum": [
+            "off",
+            "manual",
+            "system"
+          ],
+          "type": "string"
+        },
+        "proxy.scope": {
+          "default": "agents",
+          "description": "Controls which sessions receive the configured network proxy. \"agents\" applies only to selected AI coding agents (AGY, Codex, Claude) and AGY quota/login; \"all\" applies to all newly opened and restored terminal tabs as well.",
+          "enum": [
+            "agents",
+            "all"
+          ],
+          "type": "string"
+        },
+        "proxy.url": {
+          "default": "",
+          "description": "Proxy URL used when \"proxy.mode\" is \"manual\" (for example, \"http://127.0.0.1:7897\" or \"socks5://127.0.0.1:7897\"). Credentials in URLs are not permitted.",
+          "type": "string"
+        },
+        "proxy.noProxy": {
+          "default": "localhost,127.0.0.1,::1",
+          "description": "Comma-separated list of hosts or suffixes that bypass the proxy. Loopback entries (localhost, 127.0.0.1, ::1) are always preserved.",
+          "type": "string"
+        },
+        "proxy.agents": {
+          "default": null,
+          "description": "Optional allowlist of agent providers (\"agy\", \"codex\", \"claude\") that receive the proxy when \"proxy.scope\" is \"agents\". Omit or set to null to include all supported agents.",
+          "items": {
+            "enum": [
+              "agy",
+              "codex",
+              "claude"
+            ],
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "launchMode": {
           "default": "default",
           "description": "Defines whether the terminal will launch as maximized, full screen, or in a window. Setting this to \"focus\" is equivalent to launching the terminal in the \"default\" mode, but with the focus mode enabled. Similar, setting this to \"maximizedFocus\" will result in launching the terminal in a maximized window with the focus mode enabled.",

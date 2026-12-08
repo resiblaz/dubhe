@@ -38,6 +38,24 @@ namespace Microsoft.Terminal.Settings.Editor
         IObservableVector<Microsoft.Terminal.Settings.Editor.EnumEntry> WindowingBehaviorList { get; };
 
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(Boolean, AutoResumeAgentSessions);
+        IInspectable CurrentProxyMode;
+        IObservableVector<Microsoft.Terminal.Settings.Editor.EnumEntry> ProxyModeList { get; };
+        IInspectable CurrentProxyScope;
+        IObservableVector<Microsoft.Terminal.Settings.Editor.EnumEntry> ProxyScopeList { get; };
+        PERMANENT_OBSERVABLE_PROJECTED_SETTING(String, ProxyUrl);
+        PERMANENT_OBSERVABLE_PROJECTED_SETTING(String, ProxyNoProxy);
+        Boolean ProxyAgentAgy { get; set; };
+        Boolean ProxyAgentCodex { get; set; };
+        Boolean ProxyAgentClaude { get; set; };
+        String ProxyCurrentValue { get; };
+        Boolean IsProxyEnabled { get; };
+        Boolean IsManualProxy { get; };
+        Boolean IsSystemProxy { get; };
+        Boolean IsAgentScope { get; };
+        String SystemProxyStatusText { get; };
+        String ProxyValidationMessage { get; };
+        Boolean HasProxyValidationMessage { get; };
+        void ReadSystemProxy();
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(Boolean, CenterOnLaunch);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(Int32, InitialRows);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(Int32, InitialCols);

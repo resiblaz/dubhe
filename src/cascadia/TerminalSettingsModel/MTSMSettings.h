@@ -24,6 +24,11 @@ Author(s):
     X(bool, InputServiceWarning, "warning.inputService", true)                                                                     \
     X(Model::FirstWindowPreference, FirstWindowPreference, "firstWindowPreference", FirstWindowPreference::DefaultProfile)         \
     X(bool, AutoResumeAgentSessions, "autoResumeAgentSessions", true)                                                              \
+    X(Model::ProxyMode, ProxyMode, "proxy.mode", Model::ProxyMode::Off)                                                            \
+    X(Model::ProxyScope, ProxyScope, "proxy.scope", Model::ProxyScope::Agents)                                                     \
+    X(hstring, ProxyUrl, "proxy.url", L"")                                                                                         \
+    X(hstring, ProxyNoProxy, "proxy.noProxy", L"localhost,127.0.0.1,::1")                                                          \
+    X(winrt::Windows::Foundation::Collections::IVector<winrt::hstring>, ProxyAgents, "proxy.agents", nullptr)                      \
     X(bool, DebugFeaturesEnabled, "debugFeatures", debugFeaturesDefault)                                                           \
     X(Model::WindowingMode, WindowingBehavior, "windowingBehavior", Model::WindowingMode::UseNew)                                  \
     X(bool, AlwaysShowNotificationIcon, "alwaysShowNotificationIcon", false)                                                       \

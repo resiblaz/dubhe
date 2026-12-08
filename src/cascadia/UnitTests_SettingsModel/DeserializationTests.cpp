@@ -32,6 +32,7 @@ namespace SettingsModelUnitTests
         TEST_METHOD(WorkspaceAutomationPermissionsSetting);
         TEST_METHOD(AgentHistoryRetentionSettings);
         TEST_METHOD(AutoResumeAgentSessionsSetting);
+        TEST_METHOD(ProxySettingsDeserialization);
         TEST_METHOD(VimModeSettings);
         TEST_METHOD(ValidateProfileOrdering);
         TEST_METHOD(ValidateHideProfiles);
@@ -467,6 +468,62 @@ namespace SettingsModelUnitTests
             "profiles": [ { "name": "profile0" } ]
         })");
         VERIFY_IS_FALSE(disabled->GlobalSettings().AutoResumeAgentSessions());
+    }
+
+    void DeserializationTests::ProxySettingsDeserialization()
+    {
+        const auto defaults = createSettings(R"({
+            "profiles": [ { "name": "profile0" } ]
+        })");
+        VERIFY_ARE_EQUAL(ProxyMode::Off, defaults->GlobalSettings().ProxyMode());
+        VERIFY_ARE_EQUAL(ProxyScope::Agents, defaults->GlobalSettings().ProxyScope());
+        VERIFY_ARE_EQUAL(L"", defaults->GlobalSettings().ProxyUrl());
+        VERIFY_ARE_EQUAL(L"localhost,127.0.0.1,::1", defaults->GlobalSettings().ProxyNoProxy());
+        VERIFY_IS_NULL(defaults->GlobalSettings().ProxyAgents());
+
+        const auto manual = createSettings(R"({
+            "proxy.mode": "manual",
+            "proxy.scope": "all",
+            "proxy.url": "http://127.0.0.1:7897",
+            "proxy.noProxy": "localhost,127.0.0.1,::1,.corp.local",
+            "proxy.agents": [ "agy", "codex" ],
+            "profiles": [ { "name": "profile0" } ]
+        })");
+        VERIFY_ARE_EQUAL(ProxyMode::Manual, manual->GlobalSettings().ProxyMode());
+        VERIFY_ARE_EQUAL(ProxyScope::All, manual->GlobalSettings().ProxyScope());
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", manual->GlobalSettings().ProxyUrl());
+        VERIFY_ARE_EQUAL(L"localhost,127.0.0.1,::1,.corp.local", manual->GlobalSettings().ProxyNoProxy());
+        VERIFY_IS_NOT_NULL(manual->GlobalSettings().ProxyAgents());
+        VERIFY_ARE_EQUAL(2u, manual->GlobalSettings().ProxyAgents().Size());
+        VERIFY_ARE_EQUAL(L"agy", manual->GlobalSettings().ProxyAgents().GetAt(0));
+        VERIFY_ARE_EQUAL(L"codex", manual->GlobalSettings().ProxyAgents().GetAt(1));
+
+        const auto serialized = Json::writeString(Json::StreamWriterBuilder{}, manual->ToJson());
+        const auto reloaded = createSettings(serialized);
+        VERIFY_ARE_EQUAL(ProxyMode::Manual, reloaded->GlobalSettings().ProxyMode());
+        VERIFY_ARE_EQUAL(ProxyScope::All, reloaded->GlobalSettings().ProxyScope());
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", reloaded->GlobalSettings().ProxyUrl());
+        VERIFY_ARE_EQUAL(L"localhost,127.0.0.1,::1,.corp.local", reloaded->GlobalSettings().ProxyNoProxy());
+        VERIFY_IS_NOT_NULL(reloaded->GlobalSettings().ProxyAgents());
+        VERIFY_ARE_EQUAL(2u, reloaded->GlobalSettings().ProxyAgents().Size());
+
+        // Copy must deep-copy ProxyAgents so mutating the copy does not affect the source.
+        const auto copied = manual->Copy();
+        copied.GlobalSettings().ProxyAgents().Append(L"claude");
+        VERIFY_ARE_EQUAL(2u, manual->GlobalSettings().ProxyAgents().Size());
+        VERIFY_ARE_EQUAL(3u, copied.GlobalSettings().ProxyAgents().Size());
+
+        // Explicit empty agent list must stay distinct from unset (nullptr).
+        const auto systemEmptyAgents = createSettings(R"({
+            "proxy.mode": "system",
+            "proxy.scope": "agents",
+            "proxy.agents": [],
+            "profiles": [ { "name": "profile0" } ]
+        })");
+        VERIFY_ARE_EQUAL(ProxyMode::System, systemEmptyAgents->GlobalSettings().ProxyMode());
+        VERIFY_ARE_EQUAL(ProxyScope::Agents, systemEmptyAgents->GlobalSettings().ProxyScope());
+        VERIFY_IS_NOT_NULL(systemEmptyAgents->GlobalSettings().ProxyAgents());
+        VERIFY_ARE_EQUAL(0u, systemEmptyAgents->GlobalSettings().ProxyAgents().Size());
     }
 
     void DeserializationTests::VimModeSettings()

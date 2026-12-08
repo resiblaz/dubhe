@@ -3,6 +3,7 @@
 #include "AgyQuota.h"
 #include "CapturedProcess.h"
 #include "WorkspaceAgentResume.h"
+#include "WorkspaceProxyConfig.h"
 
 #include <shlobj.h>
 #include <cwctype>
@@ -55,21 +56,32 @@ namespace TerminalApp::AgyAccounts
         }
     }
 
-    static std::wstring OfficialCommand(const winrt::hstring& shell, bool usage)
+    static std::wstring OfficialCommand(const winrt::hstring& shell,
+                                        bool usage,
+                                        const std::map<std::wstring, std::wstring>& proxyEnvironment = {})
     {
         const auto agy = WorkspaceAgentResume::ResolveAgentCliPath(WorkspaceAgentResume::AgyProvider, false);
         if (shell.empty() || agy.empty())
         {
             return {};
         }
+        std::wstring envPrefix{ LR"(set "GEMINI_API_KEY=" & set "GOOGLE_GEMINI_BASE_URL=")" };
+        const auto safeEnv = WorkspaceAgentResume::SanitizeCapturedEnvironment(WorkspaceAgentResume::AgyProvider, proxyEnvironment);
+        for (const auto& [key, value] : safeEnv)
+        {
+            if (key == L"HTTP_PROXY" || key == L"HTTPS_PROXY" || key == L"ALL_PROXY" || key == L"NO_PROXY")
+            {
+                envPrefix.append(fmt::format(FMT_COMPILE(LR"( & set "{}={}")"), key, value));
+            }
+        }
         // /s removes the enclosing /c quotes. Both paths are resolved locally.
-        return fmt::format(LR"("{}" /d /v:off /s /c "set "GEMINI_API_KEY=" & set "GOOGLE_GEMINI_BASE_URL=" & "{}"{}")",
-                           shell, agy, usage ? L" --print /usage --output-format json" : L"");
+        return fmt::format(LR"("{}" /d /v:off /s /c "{} & "{}"{}")",
+                           shell, envPrefix, agy, usage ? L" --print /usage --output-format json" : L"");
     }
 
-    std::wstring AgyLoginCommandline()
+    std::wstring AgyLoginCommandline(const std::map<std::wstring, std::wstring>& proxyEnvironment)
     {
-        return OfficialCommand(WorkspaceAgentResume::ResolveSystemCommandProcessorPath(), false);
+        return OfficialCommand(WorkspaceAgentResume::ResolveSystemCommandProcessorPath(), false, proxyEnvironment);
     }
 
     std::vector<QuotaTier> ParseAgyUsage(std::string_view output)
@@ -146,10 +158,18 @@ namespace TerminalApp::AgyAccounts
             throw std::runtime_error("Antigravity CLI was not found");
         }
         const auto workingDirectory = QuotaWorkingDirectory();
+        const auto resolvedProxy = WorkspaceProxyConfig::ResolveForAgent(
+            WorkspaceProxyConfig::ActiveSettings(),
+            WorkspaceAgentResume::AgyProvider,
+            std::nullopt,
+            true);
+        auto envBlock = WorkspaceProxyConfig::BuildProcessEnvironmentBlock(
+            { L"GEMINI_API_KEY", L"GOOGLE_GEMINI_BASE_URL" },
+            WorkspaceProxyConfig::ToEnvironmentMap(resolvedProxy));
         const auto output = RunCapturedProcess(shell.c_str(), std::move(command),
-                                              workingDirectory.empty() ? nullptr : workingDirectory.c_str(),
-                                              nullptr,
-                                              std::chrono::steady_clock::now() + std::chrono::seconds{ 30 }, 256 * 1024, 64 * 1024);
+                                               workingDirectory.empty() ? nullptr : workingDirectory.c_str(),
+                                               envBlock.data(),
+                                               std::chrono::steady_clock::now() + std::chrono::seconds{ 30 }, 256 * 1024, 64 * 1024);
         if (output.Status != CommandStatus::Completed || output.ExitCode != 0)
         {
             throw std::runtime_error("Antigravity quota query failed");

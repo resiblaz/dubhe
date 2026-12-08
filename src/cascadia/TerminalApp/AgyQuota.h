@@ -3,6 +3,7 @@
 
 #include "AgyAccountsPane.h"
 #include <array>
+#include <map>
 
 namespace TerminalApp::AgyAccounts
 {
@@ -12,7 +13,7 @@ namespace TerminalApp::AgyAccounts
 
     inline constexpr double LowQuotaWarningThreshold = 0.20;
 
-    std::wstring AgyLoginCommandline();
+    std::wstring AgyLoginCommandline(const std::map<std::wstring, std::wstring>& proxyEnvironment = {});
     std::vector<QuotaTier> ParseAgyUsage(std::string_view output);
     QuotaSnapshot QueryAgyQuota();
 

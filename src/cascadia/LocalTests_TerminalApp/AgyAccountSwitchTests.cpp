@@ -4,10 +4,16 @@
 #include "../TerminalApp/AgyAccountStore.h"
 #include "../TerminalApp/AgyQuota.h"
 #include "../TerminalApp/AgyAccountSwitch.h"
+#include "../TerminalApp/WorkspaceAgentResume.h"
+#include "../TerminalApp/WorkspaceProxyConfig.h"
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <wincred.h>
 #include <dpapi.h>
 #include <fstream>
+
+#pragma comment(lib, "ws2_32.lib")
 
 #include <algorithm>
 #include <filesystem>
@@ -1141,6 +1147,238 @@ namespace TerminalAppLocalTests
             const auto cancelFlow = manager.StartLogin();
             manager.CancelLogin(cancelFlow);
             VERIFY_ARE_EQUAL(5, notifications);
+        }
+
+        TEST_METHOD(WorkspaceProxyConfigSanitizesUrlsParsesWinInetAndResolvesScopes)
+        {
+            namespace Proxy = winrt::TerminalApp::implementation::WorkspaceProxyConfig;
+            namespace Resume = winrt::TerminalApp::implementation::WorkspaceAgentResume;
+            using winrt::Microsoft::Terminal::Settings::Model::ProxyMode;
+            using winrt::Microsoft::Terminal::Settings::Model::ProxyScope;
+
+            // URL sanitization
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"  http://127.0.0.1:7897  ") == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"HTTPS://proxy.corp.local:8080/") == L"https://proxy.corp.local:8080");
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"socks5://[::1]:7897") == L"socks5://[::1]:7897");
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"socks5h://localhost:1080") == L"socks5h://localhost:1080");
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"socks4://127.0.0.1:1080") == L"socks4://127.0.0.1:1080");
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"http://user:pass@127.0.0.1:7897").empty());
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"ftp://127.0.0.1:7897").empty());
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"http://127.0.0.1:7897;calc").empty());
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"http://127.0.0.1:99999").empty());
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"http://127.0.0.1:7897/path").empty());
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"http://").empty());
+            VERIFY_IS_TRUE(Proxy::SanitizeProxyUrl(L"").empty());
+
+            // WinINET ProxyServer normalization
+            VERIFY_IS_TRUE(Proxy::NormalizeWinInetProxyServer(L"127.0.0.1:7897") == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(Proxy::NormalizeWinInetProxyServer(L"http=127.0.0.1:7890;https=127.0.0.1:7897") == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(Proxy::NormalizeWinInetProxyServer(L"socks=127.0.0.1:7898") == L"socks5://127.0.0.1:7898");
+
+            // NO_PROXY normalization & loopback guarantee
+            VERIFY_IS_TRUE(Proxy::NormalizeNoProxyList(L"", false) == L"localhost,127.0.0.1,::1");
+            VERIFY_IS_TRUE(Proxy::NormalizeNoProxyList(L".corp.local,bad$host,LOCALHOST", false) == L".corp.local,LOCALHOST,127.0.0.1,::1");
+            VERIFY_IS_TRUE(Proxy::NormalizeNoProxyList(L"<local>;*.internal.corp;bad$host", true) == L"localhost,*.internal.corp,127.0.0.1,::1");
+
+            // Scope + per-agent resolution
+            Proxy::ProxySettingsSnapshot cfg;
+            cfg.Mode = ProxyMode::Manual;
+            cfg.Scope = ProxyScope::Agents;
+            cfg.Url = L"http://127.0.0.1:7897";
+            cfg.NoProxy = L".corp.local";
+
+            VERIFY_IS_FALSE(Proxy::ResolveForAllTerminals(cfg).HasProxy());
+            const auto agyDefault = Proxy::ResolveForAgent(cfg, Resume::AgyProvider);
+            VERIFY_IS_TRUE(agyDefault.HasProxy());
+            VERIFY_IS_TRUE(agyDefault.ProxyUrl == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(agyDefault.NoProxy == L".corp.local,localhost,127.0.0.1,::1");
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::CodexProvider).HasProxy());
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::ClaudeProvider).HasProxy());
+
+            // Explicit allowlist excludes claude (e.g. direct DeepSeek API)
+            cfg.Agents = std::vector<std::wstring>{ L"agy", L"codex" };
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::AgyProvider).HasProxy());
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::CodexProvider).HasProxy());
+            VERIFY_IS_FALSE(Proxy::ResolveForAgent(cfg, Resume::ClaudeProvider).HasProxy());
+
+            // Explicit empty allowlist disables all agents
+            cfg.Agents = std::vector<std::wstring>{};
+            VERIFY_IS_FALSE(Proxy::ResolveForAgent(cfg, Resume::AgyProvider).HasProxy());
+
+            // Scope::All applies to both regular terminals and agents
+            cfg.Scope = ProxyScope::All;
+            VERIFY_IS_TRUE(Proxy::ResolveForAllTerminals(cfg).HasProxy());
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::ClaudeProvider).HasProxy());
+
+            // System mode respects Enabled flag and merges ProxyOverride
+            Proxy::ProxySettingsSnapshot sysCfg;
+            sysCfg.Mode = ProxyMode::System;
+            sysCfg.Scope = ProxyScope::Agents;
+            sysCfg.NoProxy = L"localhost,127.0.0.1,::1";
+
+            Proxy::SystemProxySnapshot disabledSys;
+            disabledSys.Enabled = false;
+            disabledSys.RawProxyServer = L"127.0.0.1:7897";
+            disabledSys.NormalizedUrl = L"http://127.0.0.1:7897";
+            VERIFY_IS_FALSE(Proxy::ResolveForAgent(sysCfg, Resume::AgyProvider, disabledSys).HasProxy());
+
+            Proxy::SystemProxySnapshot enabledSys = disabledSys;
+            enabledSys.Enabled = true;
+            enabledSys.NormalizedNoProxy = L"localhost,*.lan,127.0.0.1,::1";
+            const auto sysResolved = Proxy::ResolveForAgent(sysCfg, Resume::AgyProvider, enabledSys);
+            VERIFY_IS_TRUE(sysResolved.HasProxy());
+            VERIFY_IS_TRUE(sysResolved.ProxyUrl == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(sysResolved.NoProxy == L"localhost,127.0.0.1,::1,*.lan");
+
+            // MergeAgentEnvironment: Dubhe proxy overrides hook proxy while keeping config dirs
+            const std::map<std::wstring, std::wstring> hookEnv{
+                { L"http_proxy", L"http://127.0.0.1:7890" },
+                { L"HTTPS_PROXY", L"http://127.0.0.1:7890" },
+                { L"GEMINI_CLI_HOME", L"C:\\Users\\dev\\.agy-alt" },
+            };
+            const auto mergedOverride = Proxy::MergeAgentEnvironment(agyDefault, hookEnv);
+            VERIFY_IS_TRUE(mergedOverride.find(L"http_proxy") == mergedOverride.end());
+            VERIFY_IS_TRUE(mergedOverride.at(L"HTTP_PROXY") == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(mergedOverride.at(L"HTTPS_PROXY") == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(mergedOverride.at(L"ALL_PROXY") == L"http://127.0.0.1:7897");
+            VERIFY_IS_TRUE(mergedOverride.at(L"NO_PROXY") == L".corp.local,localhost,127.0.0.1,::1");
+            VERIFY_IS_TRUE(mergedOverride.at(L"GEMINI_CLI_HOME") == L"C:\\Users\\dev\\.agy-alt");
+
+            const auto mergedOff = Proxy::MergeAgentEnvironment({}, hookEnv);
+            VERIFY_IS_TRUE(mergedOff.at(L"http_proxy") == L"http://127.0.0.1:7890");
+            VERIFY_IS_TRUE(mergedOff.at(L"GEMINI_CLI_HOME") == L"C:\\Users\\dev\\.agy-alt");
+
+            // Process environment block builder unsets conflicting keys and injects proxy keys
+            const auto envBlock = Proxy::BuildProcessEnvironmentBlock(
+                { L"GEMINI_API_KEY", L"GOOGLE_GEMINI_BASE_URL" },
+                Proxy::ToEnvironmentMap(agyDefault));
+            VERIFY_IS_TRUE(envBlock.size() >= 2);
+            VERIFY_ARE_EQUAL(L'\0', envBlock[envBlock.size() - 1]);
+            VERIFY_ARE_EQUAL(L'\0', envBlock[envBlock.size() - 2]);
+            bool foundHttpProxy = false;
+            bool foundGeminiApiKey = false;
+            for (const wchar_t* cursor = envBlock.data(); *cursor != L'\0';)
+            {
+                const std::wstring_view entry{ cursor };
+                cursor += entry.size() + 1;
+                if (entry == L"HTTP_PROXY=http://127.0.0.1:7897")
+                {
+                    foundHttpProxy = true;
+                }
+                if (entry.starts_with(L"GEMINI_API_KEY="))
+                {
+                    foundGeminiApiKey = true;
+                }
+            }
+            VERIFY_IS_TRUE(foundHttpProxy);
+            VERIFY_IS_FALSE(foundGeminiApiKey);
+
+            // Loopback reachability probe
+            VERIFY_IS_TRUE(Proxy::IsLoopbackProxyUrl(L"http://127.0.0.1:7897"));
+            VERIFY_IS_TRUE(Proxy::IsLoopbackProxyUrl(L"socks5://[::1]:7897"));
+            VERIFY_IS_FALSE(Proxy::IsLoopbackProxyUrl(L"http://proxy.example.com:8080"));
+            VERIFY_IS_TRUE(Proxy::IsLoopbackProxyReachable(L"http://proxy.example.com:8080"));
+
+            WSADATA wsaData{};
+            if (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0)
+            {
+                const auto cleanupWsa = wil::scope_exit([]() noexcept { WSACleanup(); });
+                SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+                if (listener != INVALID_SOCKET)
+                {
+                    sockaddr_in addr{};
+                    addr.sin_family = AF_INET;
+                    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                    addr.sin_port = 0;
+                    if (bind(listener, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0 &&
+                        listen(listener, 1) == 0)
+                    {
+                        int addrLen = sizeof(addr);
+                        if (getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0)
+                        {
+                            const auto port = ntohs(addr.sin_port);
+                            const auto url = fmt::format(L"http://127.0.0.1:{}", port);
+                            VERIFY_IS_TRUE(Proxy::IsLoopbackProxyReachable(url, std::chrono::milliseconds{ 150 }));
+                            closesocket(listener);
+                            listener = INVALID_SOCKET;
+                            VERIFY_IS_FALSE(Proxy::IsLoopbackProxyReachable(url, std::chrono::milliseconds{ 150 }));
+                        }
+                    }
+                    if (listener != INVALID_SOCKET)
+                    {
+                        closesocket(listener);
+                    }
+                }
+            }
+        }
+
+        TEST_METHOD(InteractiveCodexResumeAndAgyLoginInjectSanitizedProxy)
+        {
+            namespace Resume = winrt::TerminalApp::implementation::WorkspaceAgentResume;
+            winrt::Microsoft::Terminal::Settings::Model::AgentResumeInfo codexInfo{};
+            codexInfo.Version = Resume::CurrentVersion;
+            codexInfo.WorkspaceId = winrt::guid{ 0x11111111, 0x2222, 0x3333, { 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb } };
+            codexInfo.Provider = Resume::CodexProvider;
+            codexInfo.SessionId = L"0199f847-29b2-7d53-9901-8ccde9f11234";
+            codexInfo.RequiresConfirmation = true;
+            codexInfo.AutoResume = false;
+
+            const Resume::CapturedEnvironment proxyEnv{
+                { L"HTTP_PROXY", L"http://127.0.0.1:7897" },
+                { L"HTTPS_PROXY", L"http://127.0.0.1:7897" },
+                { L"ALL_PROXY", L"http://127.0.0.1:7897" },
+                { L"NO_PROXY", L"localhost,127.0.0.1,::1" },
+            };
+
+            // Default PowerShell profile uses Get-Command codex (invoking user's $PROFILE wrapper) + scoped proxy env
+            const auto pwshCmd = std::wstring{ Resume::BuildInteractiveCodexResumeCommandline(
+                codexInfo,
+                L"pwsh.exe -NoLogo",
+                L"C:\\Windows\\System32\\cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd",
+                proxyEnv) };
+            VERIFY_IS_TRUE(pwshCmd.find(L"Get-Command codex") != std::wstring::npos);
+            VERIFY_IS_TRUE(pwshCmd.find(L"http://127.0.0.1:7897") != std::wstring::npos);
+            VERIFY_IS_TRUE(pwshCmd.find(L"codex resume 0199f847-29b2-7d53-9901-8ccde9f11234") != std::wstring::npos);
+
+            // Unsupported default shell falls back to cmd.exe with scoped proxy env
+            const auto fallbackCmd = std::wstring{ Resume::BuildInteractiveCodexResumeCommandline(
+                codexInfo,
+                L"wsl.exe -d Ubuntu",
+                L"C:\\Windows\\System32\\cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd",
+                proxyEnv) };
+            VERIFY_IS_TRUE(fallbackCmd.find(LR"(if not defined HTTP_PROXY set "HTTP_PROXY=http://127.0.0.1:7897")") != std::wstring::npos);
+            VERIFY_IS_TRUE(fallbackCmd.find(LR"("C:\Users\dev\AppData\Roaming\npm\codex.cmd" resume 0199f847-29b2-7d53-9901-8ccde9f11234)") != std::wstring::npos);
+
+            // Unsupported shell with no proxy falls back to exact BuildCodexCommandline
+            const auto fallbackPlain = Resume::BuildInteractiveCodexResumeCommandline(
+                codexInfo,
+                L"wsl.exe -d Ubuntu",
+                L"C:\\Windows\\System32\\cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd");
+            VERIFY_IS_TRUE(fallbackPlain == Resume::BuildCodexCommandline(
+                codexInfo.SessionId,
+                L"C:\\Windows\\System32\\cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd"));
+
+            // AGY login commandline (runs when local agy CLI is installed)
+            const auto baseLogin = AgyLoginCommandline();
+            if (!baseLogin.empty())
+            {
+                const std::map<std::wstring, std::wstring> mixedEnv{
+                    { L"HTTP_PROXY", L"http://127.0.0.1:7897" },
+                    { L"HTTPS_PROXY", L"http://127.0.0.1:7897;calc" },
+                    { L"NO_PROXY", L"localhost,127.0.0.1,::1" },
+                    { L"GEMINI_CLI_HOME", L"C:\\Users\\dev\\.agy-alt" },
+                };
+                const auto proxiedLogin = AgyLoginCommandline(mixedEnv);
+                VERIFY_IS_TRUE(proxiedLogin.find(LR"(set "GEMINI_API_KEY=" & set "GOOGLE_GEMINI_BASE_URL=")") != std::wstring::npos);
+                VERIFY_IS_TRUE(proxiedLogin.find(LR"(set "HTTP_PROXY=http://127.0.0.1:7897")") != std::wstring::npos);
+                VERIFY_IS_TRUE(proxiedLogin.find(LR"(set "NO_PROXY=localhost,127.0.0.1,::1")") != std::wstring::npos);
+                VERIFY_IS_TRUE(proxiedLogin.find(L"calc") == std::wstring::npos);
+                VERIFY_IS_TRUE(proxiedLogin.find(L"GEMINI_CLI_HOME") == std::wstring::npos);
+            }
         }
     };
 }

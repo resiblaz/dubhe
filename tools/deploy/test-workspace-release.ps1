@@ -468,7 +468,8 @@ try
                     '*WorkspaceNotification*',
                     '*PaneAttentionState*',
                     '*WorkspaceLayoutPersistsMetadata*',
-                    '*WorkspaceAgent*')
+                    '*WorkspaceAgent*',
+                    '*WorkspaceProxy*')
             }
             finally
             {
@@ -494,7 +495,8 @@ try
                 '*VimModeSettings*',
                 '*VimModeEntryBindings*',
                 '*AgentHistoryRetentionSettings*',
-                '*AutoResumeAgentSessionsSetting*')
+                '*AutoResumeAgentSessionsSetting*',
+                '*ProxySettingsDeserialization*')
         }
         finally
         {

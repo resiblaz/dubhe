@@ -69,6 +69,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     winrt::hstring BuildCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                     std::wstring_view commandProcessorPath,
                                     std::wstring_view resolvedCliPath);
+    winrt::hstring BuildInteractiveCodexResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
+                                                          std::wstring_view defaultShellCommandline,
+                                                          std::wstring_view commandProcessorPath,
+                                                          std::wstring_view resolvedCliPath,
+                                                          const CapturedEnvironment& capturedEnvironment = {});
     winrt::hstring BuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                               std::wstring_view originalShellCommandline,
                                               std::wstring_view resolvedCliPath,

@@ -7,6 +7,7 @@
 #include "EnumEntry.h"
 
 #include <WtExeUtils.h>
+#include <unordered_set>
 
 using namespace winrt::Windows::UI::Xaml::Navigation;
 using namespace winrt::Windows::Foundation;
@@ -55,6 +56,8 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         _LaunchModeList.RemoveAt(6); // fullscreenFocus
         _LaunchModeList.RemoveAt(3); // maximizedFullscreen
         INITIALIZE_BINDABLE_ENUM_SETTING(WindowingBehavior, WindowingMode, WindowingMode, L"Globals_WindowingBehavior", L"Content");
+        INITIALIZE_BINDABLE_ENUM_SETTING(ProxyMode, ProxyMode, ProxyMode, L"Globals_ProxyMode", L"Content");
+        INITIALIZE_BINDABLE_ENUM_SETTING(ProxyScope, ProxyScope, ProxyScope, L"Globals_ProxyScope", L"Content");
 
         // Add a property changed handler to our own property changed event.
         // This propagates changes from the settings model to anybody listening to our
@@ -68,6 +71,15 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
             else if (viewModelProperty == L"InitialCols" || viewModelProperty == L"InitialRows")
             {
                 _NotifyChanges(L"LaunchSizeCurrentValue");
+            }
+            else if (viewModelProperty == L"ProxyUrl")
+            {
+                _proxyReadNotice = {};
+                _NotifyChanges(L"ProxyCurrentValue", L"ProxyValidationMessage", L"HasProxyValidationMessage");
+            }
+            else if (viewModelProperty == L"ProxyNoProxy")
+            {
+                _NotifyChanges(L"ProxyCurrentValue");
             }
         });
     }
@@ -307,6 +319,647 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> LaunchViewModel::LaunchModeList()
     {
         return _LaunchModeList;
+    }
+
+    namespace
+    {
+        struct EditorSystemProxySnapshot
+        {
+            bool Enabled{ false };
+            std::wstring RawProxyServer;
+            std::wstring RawProxyOverride;
+            std::wstring NormalizedUrl;
+            std::wstring NormalizedNoProxy;
+        };
+
+        std::wstring_view trimProxyWhitespace(std::wstring_view text) noexcept
+        {
+            while (!text.empty() && (text.front() == L' ' || text.front() == L'\t' || text.front() == L'\r' || text.front() == L'\n'))
+            {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && (text.back() == L' ' || text.back() == L'\t' || text.back() == L'\r' || text.back() == L'\n'))
+            {
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+
+        std::wstring toLowerProxyAscii(const std::wstring_view text)
+        {
+            std::wstring lowered{ text };
+            for (auto& ch : lowered)
+            {
+                if (ch >= L'A' && ch <= L'Z')
+                {
+                    ch = static_cast<wchar_t>(ch - L'A' + L'a');
+                }
+            }
+            return lowered;
+        }
+
+        bool equalsIgnoreCaseProxyAscii(const std::wstring_view left, const std::wstring_view right) noexcept
+        {
+            if (left.size() != right.size())
+            {
+                return false;
+            }
+            for (size_t i = 0; i < left.size(); ++i)
+            {
+                auto a = left[i];
+                auto b = right[i];
+                if (a >= L'A' && a <= L'Z')
+                {
+                    a = static_cast<wchar_t>(a - L'A' + L'a');
+                }
+                if (b >= L'A' && b <= L'Z')
+                {
+                    b = static_cast<wchar_t>(b - L'A' + L'a');
+                }
+                if (a != b)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool tryParseProxyPort(const std::wstring_view portText) noexcept
+        {
+            if (portText.empty() || portText.size() > 5)
+            {
+                return false;
+            }
+            uint32_t value = 0;
+            for (const auto ch : portText)
+            {
+                if (ch < L'0' || ch > L'9')
+                {
+                    return false;
+                }
+                value = value * 10 + static_cast<uint32_t>(ch - L'0');
+            }
+            return value >= 1 && value <= 65535;
+        }
+
+        std::wstring sanitizeEditorProxyUrl(const std::wstring_view rawUrl)
+        {
+            const auto trimmed = trimProxyWhitespace(rawUrl);
+            if (trimmed.empty() || trimmed.size() > 256)
+            {
+                return {};
+            }
+            for (const auto ch : trimmed)
+            {
+                if (ch <= 0x1F || ch == 0x7F)
+                {
+                    return {};
+                }
+            }
+            if (trimmed.find_first_of(L" \t\r\n@\"'`%$;&|<>(){}!\\?#") != std::wstring_view::npos)
+            {
+                return {};
+            }
+
+            const auto schemePos = trimmed.find(L"://");
+            if (schemePos == std::wstring_view::npos)
+            {
+                return {};
+            }
+            const auto scheme = toLowerProxyAscii(trimmed.substr(0, schemePos));
+            if (scheme != L"http" && scheme != L"https" && scheme != L"socks5" && scheme != L"socks5h" && scheme != L"socks4")
+            {
+                return {};
+            }
+
+            auto authority = trimmed.substr(schemePos + 3);
+            if (!authority.empty() && authority.back() == L'/')
+            {
+                authority.remove_suffix(1);
+            }
+            if (authority.empty() || authority.find(L'/') != std::wstring_view::npos)
+            {
+                return {};
+            }
+
+            std::wstring_view portView;
+            if (authority.front() == L'[')
+            {
+                const auto closeBracket = authority.find(L']');
+                if (closeBracket == std::wstring_view::npos || closeBracket <= 1)
+                {
+                    return {};
+                }
+                const auto hostView = authority.substr(1, closeBracket - 1);
+                for (const auto ch : hostView)
+                {
+                    const auto ok = (ch >= L'0' && ch <= L'9') ||
+                                    (ch >= L'a' && ch <= L'f') ||
+                                    (ch >= L'A' && ch <= L'F') ||
+                                    ch == L':' || ch == L'.';
+                    if (!ok)
+                    {
+                        return {};
+                    }
+                }
+                const auto tail = authority.substr(closeBracket + 1);
+                if (!tail.empty())
+                {
+                    if (tail.front() != L':' || tail.size() <= 1)
+                    {
+                        return {};
+                    }
+                    portView = tail.substr(1);
+                }
+            }
+            else
+            {
+                if (authority.find_first_of(L"[]") != std::wstring_view::npos)
+                {
+                    return {};
+                }
+                std::wstring_view hostView = authority;
+                if (const auto colon = authority.find(L':'); colon != std::wstring_view::npos)
+                {
+                    if (authority.find(L':', colon + 1) != std::wstring_view::npos)
+                    {
+                        return {};
+                    }
+                    hostView = authority.substr(0, colon);
+                    portView = authority.substr(colon + 1);
+                    if (portView.empty())
+                    {
+                        return {};
+                    }
+                }
+                if (hostView.empty() ||
+                    hostView.front() == L'.' || hostView.back() == L'.' ||
+                    hostView.front() == L'-' || hostView.back() == L'-' ||
+                    hostView.find(L"..") != std::wstring_view::npos)
+                {
+                    return {};
+                }
+                for (const auto ch : hostView)
+                {
+                    const auto ok = (ch >= L'0' && ch <= L'9') ||
+                                    (ch >= L'a' && ch <= L'z') ||
+                                    (ch >= L'A' && ch <= L'Z') ||
+                                    ch == L'.' || ch == L'-';
+                    if (!ok)
+                    {
+                        return {};
+                    }
+                }
+            }
+
+            if (!portView.empty() && !tryParseProxyPort(portView))
+            {
+                return {};
+            }
+
+            std::wstring normalized;
+            normalized.reserve(scheme.size() + 3 + authority.size());
+            normalized.append(scheme);
+            normalized.append(L"://");
+            normalized.append(authority);
+            return normalized;
+        }
+
+        std::wstring normalizeEditorWinInetProxyServer(const std::wstring_view rawProxyServer)
+        {
+            const auto trimmed = trimProxyWhitespace(rawProxyServer);
+            if (trimmed.empty())
+            {
+                return {};
+            }
+            if (trimmed.find(L'=') != std::wstring_view::npos)
+            {
+                std::wstring httpsCandidate;
+                std::wstring httpCandidate;
+                std::wstring socksCandidate;
+
+                size_t start = 0;
+                while (start <= trimmed.size())
+                {
+                    const auto end = trimmed.find(L';', start);
+                    const auto segment = trimProxyWhitespace(
+                        end == std::wstring_view::npos ? trimmed.substr(start) : trimmed.substr(start, end - start));
+                    if (const auto eq = segment.find(L'='); eq != std::wstring_view::npos)
+                    {
+                        const auto key = toLowerProxyAscii(trimProxyWhitespace(segment.substr(0, eq)));
+                        const auto value = trimProxyWhitespace(segment.substr(eq + 1));
+                        if (!value.empty())
+                        {
+                            if (key == L"https" && httpsCandidate.empty())
+                            {
+                                httpsCandidate = std::wstring{ value };
+                            }
+                            else if (key == L"http" && httpCandidate.empty())
+                            {
+                                httpCandidate = std::wstring{ value };
+                            }
+                            else if (key == L"socks" && socksCandidate.empty())
+                            {
+                                socksCandidate = std::wstring{ value };
+                            }
+                        }
+                    }
+                    if (end == std::wstring_view::npos)
+                    {
+                        break;
+                    }
+                    start = end + 1;
+                }
+
+                std::wstring selected;
+                std::wstring_view defaultScheme{ L"http://" };
+                if (!httpsCandidate.empty())
+                {
+                    selected = std::move(httpsCandidate);
+                }
+                else if (!httpCandidate.empty())
+                {
+                    selected = std::move(httpCandidate);
+                }
+                else if (!socksCandidate.empty())
+                {
+                    selected = std::move(socksCandidate);
+                    defaultScheme = L"socks5://";
+                }
+                else
+                {
+                    return {};
+                }
+
+                if (selected.find(L"://") == std::wstring::npos)
+                {
+                    selected.insert(0, defaultScheme);
+                }
+                return sanitizeEditorProxyUrl(selected);
+            }
+
+            std::wstring candidate{ trimmed };
+            if (candidate.find(L"://") == std::wstring::npos)
+            {
+                candidate.insert(0, L"http://");
+            }
+            return sanitizeEditorProxyUrl(candidate);
+        }
+
+        std::wstring normalizeEditorNoProxyList(const std::wstring_view rawOverride)
+        {
+            static constexpr std::array<std::wstring_view, 3> mandatory{ L"localhost", L"127.0.0.1", L"::1" };
+            std::vector<std::wstring> tokens;
+            std::unordered_set<std::wstring> seen;
+
+            size_t start = 0;
+            while (start <= rawOverride.size())
+            {
+                const auto end = rawOverride.find_first_of(L",;", start);
+                const auto view = trimProxyWhitespace(
+                    end == std::wstring_view::npos ? rawOverride.substr(start) : rawOverride.substr(start, end - start));
+                if (!view.empty())
+                {
+                    std::wstring token = equalsIgnoreCaseProxyAscii(view, L"<local>") ? std::wstring{ L"localhost" } : std::wstring{ view };
+                    const auto valid = token.size() <= 128 && std::all_of(token.begin(), token.end(), [](const wchar_t ch) noexcept {
+                        return (ch >= L'0' && ch <= L'9') ||
+                               (ch >= L'a' && ch <= L'z') ||
+                               (ch >= L'A' && ch <= L'Z') ||
+                               ch == L'.' || ch == L'_' || ch == L':' ||
+                               ch == L'/' || ch == L'*' || ch == L'-';
+                    });
+                    if (valid && seen.insert(toLowerProxyAscii(token)).second)
+                    {
+                        tokens.emplace_back(std::move(token));
+                    }
+                }
+                if (end == std::wstring_view::npos)
+                {
+                    break;
+                }
+                start = end + 1;
+            }
+
+            for (const auto m : mandatory)
+            {
+                if (seen.insert(std::wstring{ m }).second)
+                {
+                    tokens.emplace_back(m);
+                }
+            }
+
+            std::wstring joined;
+            for (const auto& t : tokens)
+            {
+                if (!joined.empty())
+                {
+                    joined.push_back(L',');
+                }
+                joined.append(t);
+            }
+            return joined;
+        }
+
+        std::wstring readEditorRegString(const wchar_t* subKey, const wchar_t* valueName)
+        {
+            DWORD byteLen = 0;
+            if (RegGetValueW(HKEY_CURRENT_USER, subKey, valueName, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, nullptr, &byteLen) != ERROR_SUCCESS ||
+                byteLen < sizeof(wchar_t))
+            {
+                return {};
+            }
+            std::wstring buf(byteLen / sizeof(wchar_t), L'\0');
+            if (RegGetValueW(HKEY_CURRENT_USER, subKey, valueName, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, buf.data(), &byteLen) != ERROR_SUCCESS)
+            {
+                return {};
+            }
+            const auto chars = byteLen / sizeof(wchar_t);
+            if (chars < buf.size())
+            {
+                buf.resize(chars);
+            }
+            while (!buf.empty() && buf.back() == L'\0')
+            {
+                buf.pop_back();
+            }
+            return buf;
+        }
+
+        EditorSystemProxySnapshot readEditorWindowsSystemProxy()
+        {
+            static constexpr wchar_t subKey[] = LR"(Software\Microsoft\Windows\CurrentVersion\Internet Settings)";
+            EditorSystemProxySnapshot snapshot;
+            DWORD enabled = 0;
+            DWORD enabledSize = sizeof(enabled);
+            if (RegGetValueW(HKEY_CURRENT_USER, subKey, L"ProxyEnable", RRF_RT_REG_DWORD, nullptr, &enabled, &enabledSize) == ERROR_SUCCESS)
+            {
+                snapshot.Enabled = (enabled != 0);
+            }
+            snapshot.RawProxyServer = readEditorRegString(subKey, L"ProxyServer");
+            snapshot.RawProxyOverride = readEditorRegString(subKey, L"ProxyOverride");
+            snapshot.NormalizedUrl = normalizeEditorWinInetProxyServer(snapshot.RawProxyServer);
+            snapshot.NormalizedNoProxy = normalizeEditorNoProxyList(snapshot.RawProxyOverride);
+            return snapshot;
+        }
+    }
+
+    winrt::Windows::Foundation::IInspectable LaunchViewModel::CurrentProxyMode()
+    {
+        return winrt::box_value<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry>(_ProxyModeMap.Lookup(_Settings.GlobalSettings().ProxyMode()));
+    }
+
+    void LaunchViewModel::CurrentProxyMode(const winrt::Windows::Foundation::IInspectable& enumEntry)
+    {
+        if (const auto ee = enumEntry.try_as<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry>())
+        {
+            const auto setting = winrt::unbox_value<ProxyMode>(ee.EnumValue());
+            _Settings.GlobalSettings().ProxyMode(setting);
+            _proxyReadNotice = {};
+            _notifyProxyUiChanged();
+        }
+    }
+
+    winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> LaunchViewModel::ProxyModeList()
+    {
+        return _ProxyModeList;
+    }
+
+    winrt::Windows::Foundation::IInspectable LaunchViewModel::CurrentProxyScope()
+    {
+        return winrt::box_value<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry>(_ProxyScopeMap.Lookup(_Settings.GlobalSettings().ProxyScope()));
+    }
+
+    void LaunchViewModel::CurrentProxyScope(const winrt::Windows::Foundation::IInspectable& enumEntry)
+    {
+        if (const auto ee = enumEntry.try_as<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry>())
+        {
+            const auto setting = winrt::unbox_value<ProxyScope>(ee.EnumValue());
+            _Settings.GlobalSettings().ProxyScope(setting);
+            _notifyProxyUiChanged();
+        }
+    }
+
+    winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> LaunchViewModel::ProxyScopeList()
+    {
+        return _ProxyScopeList;
+    }
+
+    bool LaunchViewModel::_isProxyAgentEnabled(const std::wstring_view provider) const
+    {
+        const auto agents = _Settings.GlobalSettings().ProxyAgents();
+        if (!agents)
+        {
+            return true;
+        }
+        for (const auto& entry : agents)
+        {
+            if (equalsIgnoreCaseProxyAscii(trimProxyWhitespace(entry), provider))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void LaunchViewModel::_setProxyAgentEnabled(const std::wstring_view provider, const bool enabled)
+    {
+        auto agy = _isProxyAgentEnabled(L"agy");
+        auto codex = _isProxyAgentEnabled(L"codex");
+        auto claude = _isProxyAgentEnabled(L"claude");
+
+        if (provider == L"agy")
+        {
+            agy = enabled;
+        }
+        else if (provider == L"codex")
+        {
+            codex = enabled;
+        }
+        else if (provider == L"claude")
+        {
+            claude = enabled;
+        }
+
+        if (agy && codex && claude)
+        {
+            _Settings.GlobalSettings().ClearProxyAgents();
+        }
+        else
+        {
+            std::vector<winrt::hstring> selected;
+            if (agy)
+            {
+                selected.emplace_back(L"agy");
+            }
+            if (codex)
+            {
+                selected.emplace_back(L"codex");
+            }
+            if (claude)
+            {
+                selected.emplace_back(L"claude");
+            }
+            _Settings.GlobalSettings().ProxyAgents(winrt::single_threaded_vector<winrt::hstring>(std::move(selected)));
+        }
+        _NotifyChanges(L"ProxyAgentAgy", L"ProxyAgentCodex", L"ProxyAgentClaude", L"ProxyCurrentValue");
+    }
+
+    void LaunchViewModel::_notifyProxyUiChanged()
+    {
+        _NotifyChanges(
+            L"CurrentProxyMode",
+            L"CurrentProxyScope",
+            L"ProxyCurrentValue",
+            L"IsProxyEnabled",
+            L"IsManualProxy",
+            L"IsSystemProxy",
+            L"IsAgentScope",
+            L"SystemProxyStatusText",
+            L"ProxyValidationMessage",
+            L"HasProxyValidationMessage");
+    }
+
+    bool LaunchViewModel::ProxyAgentAgy() const
+    {
+        return _isProxyAgentEnabled(L"agy");
+    }
+
+    void LaunchViewModel::ProxyAgentAgy(const bool enabled)
+    {
+        _setProxyAgentEnabled(L"agy", enabled);
+    }
+
+    bool LaunchViewModel::ProxyAgentCodex() const
+    {
+        return _isProxyAgentEnabled(L"codex");
+    }
+
+    void LaunchViewModel::ProxyAgentCodex(const bool enabled)
+    {
+        _setProxyAgentEnabled(L"codex", enabled);
+    }
+
+    bool LaunchViewModel::ProxyAgentClaude() const
+    {
+        return _isProxyAgentEnabled(L"claude");
+    }
+
+    void LaunchViewModel::ProxyAgentClaude(const bool enabled)
+    {
+        _setProxyAgentEnabled(L"claude", enabled);
+    }
+
+    winrt::hstring LaunchViewModel::ProxyCurrentValue()
+    {
+        const auto mode = _Settings.GlobalSettings().ProxyMode();
+        const auto modeName = CurrentProxyMode().as<EnumEntry>()->EnumName();
+        if (mode == ProxyMode::Off)
+        {
+            return modeName;
+        }
+
+        const auto scopeName = CurrentProxyScope().as<EnumEntry>()->EnumName();
+        if (mode == ProxyMode::Manual)
+        {
+            if (const auto cleanUrl = sanitizeEditorProxyUrl(_Settings.GlobalSettings().ProxyUrl()); !cleanUrl.empty())
+            {
+                return winrt::hstring{ fmt::format(FMT_COMPILE(L"{} · {}"), cleanUrl, scopeName) };
+            }
+            return winrt::hstring{ fmt::format(FMT_COMPILE(L"{} · {}"), modeName, scopeName) };
+        }
+
+        const auto sys = readEditorWindowsSystemProxy();
+        if (sys.Enabled && !sys.NormalizedUrl.empty())
+        {
+            return winrt::hstring{ fmt::format(FMT_COMPILE(L"{} ({}) · {}"), modeName, sys.NormalizedUrl, scopeName) };
+        }
+        return winrt::hstring{ fmt::format(FMT_COMPILE(L"{} · {}"), modeName, scopeName) };
+    }
+
+    bool LaunchViewModel::IsProxyEnabled() const
+    {
+        return _Settings.GlobalSettings().ProxyMode() != ProxyMode::Off;
+    }
+
+    bool LaunchViewModel::IsManualProxy() const
+    {
+        return _Settings.GlobalSettings().ProxyMode() == ProxyMode::Manual;
+    }
+
+    bool LaunchViewModel::IsSystemProxy() const
+    {
+        return _Settings.GlobalSettings().ProxyMode() == ProxyMode::System;
+    }
+
+    bool LaunchViewModel::IsAgentScope() const
+    {
+        return IsProxyEnabled() && _Settings.GlobalSettings().ProxyScope() == ProxyScope::Agents;
+    }
+
+    winrt::hstring LaunchViewModel::SystemProxyStatusText() const
+    {
+        const auto sys = readEditorWindowsSystemProxy();
+        if (sys.Enabled && !sys.NormalizedUrl.empty())
+        {
+            return winrt::hstring{ RS_fmt(L"Globals_ProxySystemActive", sys.NormalizedUrl) };
+        }
+        if (!sys.NormalizedUrl.empty())
+        {
+            return winrt::hstring{ RS_fmt(L"Globals_ProxySystemDisabledWithSaved", sys.NormalizedUrl) };
+        }
+        return RS_(L"Globals_ProxySystemNotConfigured");
+    }
+
+    winrt::hstring LaunchViewModel::ProxyValidationMessage() const
+    {
+        if (!IsManualProxy())
+        {
+            return {};
+        }
+
+        const auto rawUrl = _Settings.GlobalSettings().ProxyUrl();
+        const auto trimmed = trimProxyWhitespace(rawUrl);
+        if (trimmed.empty())
+        {
+            return !_proxyReadNotice.empty() ? _proxyReadNotice : RS_(L"Globals_ProxyUrlEmptyHint");
+        }
+        if (trimmed.find(L'@') != std::wstring_view::npos)
+        {
+            return RS_(L"Globals_ProxyUrlCredentialsUnsupported");
+        }
+        if (sanitizeEditorProxyUrl(trimmed).empty())
+        {
+            return RS_(L"Globals_ProxyUrlInvalid");
+        }
+        return {};
+    }
+
+    bool LaunchViewModel::HasProxyValidationMessage() const
+    {
+        return !ProxyValidationMessage().empty();
+    }
+
+    void LaunchViewModel::ReadSystemProxy()
+    {
+        const auto sys = readEditorWindowsSystemProxy();
+        if (sys.NormalizedUrl.empty())
+        {
+            _proxyReadNotice = RS_(L"Globals_ProxyReadSystemNotFound");
+            _NotifyChanges(L"ProxyValidationMessage", L"HasProxyValidationMessage");
+            return;
+        }
+
+        _proxyReadNotice = {};
+        ProxyUrl(winrt::hstring{ sys.NormalizedUrl });
+        if (!sys.RawProxyOverride.empty())
+        {
+            ProxyNoProxy(winrt::hstring{ sys.NormalizedNoProxy });
+        }
+        else if (trimProxyWhitespace(_Settings.GlobalSettings().ProxyNoProxy()).empty())
+        {
+            ProxyNoProxy(L"localhost,127.0.0.1,::1");
+        }
+        _notifyProxyUiChanged();
     }
 
     winrt::Windows::Foundation::IInspectable LaunchViewModel::CurrentDefaultProfile()

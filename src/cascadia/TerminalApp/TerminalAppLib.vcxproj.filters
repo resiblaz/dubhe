@@ -84,6 +84,9 @@
     <ClCompile Include="WorkspaceAgentResume.cpp">
       <Filter>workspace</Filter>
     </ClCompile>
+    <ClCompile Include="WorkspaceProxyConfig.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
     <ClCompile Include="WorkspaceUsageInspector.cpp">
       <Filter>workspace</Filter>
     </ClCompile>
@@ -167,6 +170,9 @@
       <Filter>workspace</Filter>
     </ClInclude>
     <ClInclude Include="WorkspaceUsageInspector.h">
+      <Filter>workspace</Filter>
+    </ClInclude>
+    <ClInclude Include="WorkspaceProxyConfig.h">
       <Filter>workspace</Filter>
     </ClInclude>
     <ClInclude Include="WorkspaceAgentResume.h">

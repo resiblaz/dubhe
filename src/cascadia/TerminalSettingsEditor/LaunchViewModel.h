@@ -46,11 +46,38 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         void CurrentLaunchMode(const winrt::Windows::Foundation::IInspectable& enumEntry);
         winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> LaunchModeList();
 
+        winrt::Windows::Foundation::IInspectable CurrentProxyMode();
+        void CurrentProxyMode(const winrt::Windows::Foundation::IInspectable& enumEntry);
+        winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> ProxyModeList();
+
+        winrt::Windows::Foundation::IInspectable CurrentProxyScope();
+        void CurrentProxyScope(const winrt::Windows::Foundation::IInspectable& enumEntry);
+        winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> ProxyScopeList();
+
+        bool ProxyAgentAgy() const;
+        void ProxyAgentAgy(bool enabled);
+        bool ProxyAgentCodex() const;
+        void ProxyAgentCodex(bool enabled);
+        bool ProxyAgentClaude() const;
+        void ProxyAgentClaude(bool enabled);
+
+        winrt::hstring ProxyCurrentValue();
+        bool IsProxyEnabled() const;
+        bool IsManualProxy() const;
+        bool IsSystemProxy() const;
+        bool IsAgentScope() const;
+        winrt::hstring SystemProxyStatusText() const;
+        winrt::hstring ProxyValidationMessage() const;
+        bool HasProxyValidationMessage() const;
+        void ReadSystemProxy();
+
         GETSET_BINDABLE_ENUM_SETTING(DefaultInputScope, winrt::Microsoft::Terminal::Control::DefaultInputScope, _Settings.WindowSettingsDefaults().DefaultInputScope);
         GETSET_BINDABLE_ENUM_SETTING(FirstWindowPreference, Model::FirstWindowPreference, _Settings.GlobalSettings().FirstWindowPreference);
         GETSET_BINDABLE_ENUM_SETTING(WindowingBehavior, Model::WindowingMode, _Settings.GlobalSettings().WindowingBehavior);
 
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_Settings.GlobalSettings(), AutoResumeAgentSessions);
+        PERMANENT_OBSERVABLE_PROJECTED_SETTING(_Settings.GlobalSettings(), ProxyUrl);
+        PERMANENT_OBSERVABLE_PROJECTED_SETTING(_Settings.GlobalSettings(), ProxyNoProxy);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_Settings.WindowSettingsDefaults(), CenterOnLaunch);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_Settings.WindowSettingsDefaults(), InitialRows);
         PERMANENT_OBSERVABLE_PROJECTED_SETTING(_Settings.WindowSettingsDefaults(), InitialCols);
@@ -70,6 +97,16 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
         winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> _LaunchModeList;
         winrt::Windows::Foundation::Collections::IMap<Model::LaunchMode, winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> _LaunchModeMap;
+
+        winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> _ProxyModeList;
+        winrt::Windows::Foundation::Collections::IMap<Model::ProxyMode, winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> _ProxyModeMap;
+        winrt::Windows::Foundation::Collections::IObservableVector<winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> _ProxyScopeList;
+        winrt::Windows::Foundation::Collections::IMap<Model::ProxyScope, winrt::Microsoft::Terminal::Settings::Editor::EnumEntry> _ProxyScopeMap;
+        winrt::hstring _proxyReadNotice;
+
+        bool _isProxyAgentEnabled(std::wstring_view provider) const;
+        void _setProxyAgentEnabled(std::wstring_view provider, bool enabled);
+        void _notifyProxyUiChanged();
 
         winrt::Windows::ApplicationModel::StartupTask _startOnUserLoginTask{ nullptr };
     };

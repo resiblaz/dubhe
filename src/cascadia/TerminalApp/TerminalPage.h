@@ -19,6 +19,7 @@
 #include "Toast.h"
 #include "WorkspaceItemViewModel.h"
 #include "WorkspaceSidebar.h"
+#include "WorkspaceProxyConfig.h"
 #include "WorkspaceUsageInspector.h"
 
 #include "WindowsPackageManagerFactory.h"
@@ -775,7 +776,8 @@ namespace winrt::TerminalApp::implementation
             const winrt::Windows::Foundation::Collections::IMapView<winrt::hstring, winrt::hstring>& profileEnvironment,
             const winrt::guid& workspaceId,
             std::wstring_view pipeName,
-            uint64_t windowId);
+            uint64_t windowId,
+            const WorkspaceProxyConfig::ResolvedProxyEnvironment& proxyEnvironment = {});
 
         void _RefreshUIForSettingsReload();
 

@@ -465,6 +465,110 @@
     <value>还原上次窗口布局时，自动恢复关闭前仍在运行的 Claude Code、Codex 和 Antigravity 会话。</value>
     <comment>Help text for the "Resume AI agents on startup" setting.</comment>
   </data>
+  <data name="Globals_Proxy.Header" xml:space="preserve">
+    <value>网络代理</value>
+    <comment>Header for the network proxy settings expander.</comment>
+  </data>
+  <data name="Globals_Proxy.HelpText" xml:space="preserve">
+    <value>为 AI Coding Agent 或所有终端会话配置统一的 HTTP/SOCKS 代理。</value>
+    <comment>Help text for the network proxy settings expander.</comment>
+  </data>
+  <data name="Globals_ProxyModeSetting.Text" xml:space="preserve">
+    <value>代理模式</value>
+    <comment>Label for the proxy mode dropdown.</comment>
+  </data>
+  <data name="Globals_ProxyModeOff.Content" xml:space="preserve">
+    <value>关闭</value>
+    <comment>Option to disable Dubhe's built-in proxy injection.</comment>
+  </data>
+  <data name="Globals_ProxyModeManual.Content" xml:space="preserve">
+    <value>手动配置</value>
+    <comment>Option to use a manually configured proxy URL.</comment>
+  </data>
+  <data name="Globals_ProxyModeSystem.Content" xml:space="preserve">
+    <value>跟随 Windows 系统代理</value>
+    <comment>Option to follow the active Windows system proxy settings.</comment>
+  </data>
+  <data name="Globals_ProxyScopeSetting.Text" xml:space="preserve">
+    <value>生效范围</value>
+    <comment>Label for the proxy scope dropdown.</comment>
+  </data>
+  <data name="Globals_ProxyScopeAgents.Content" xml:space="preserve">
+    <value>仅 AI Agent</value>
+    <comment>Option to apply the proxy only to AI coding agents and AGY quota/login.</comment>
+  </data>
+  <data name="Globals_ProxyScopeAll.Content" xml:space="preserve">
+    <value>所有终端</value>
+    <comment>Option to apply the proxy to all terminal sessions and AI coding agents.</comment>
+  </data>
+  <data name="Globals_ProxyAgentsSetting.Text" xml:space="preserve">
+    <value>生效 Agent</value>
+    <comment>Label for choosing which AI coding agents receive the proxy.</comment>
+  </data>
+  <data name="Globals_ProxyAgentAgy.Content" xml:space="preserve">
+    <value>AGY</value>
+    <comment>Checkbox label for Antigravity (AGY) proxy selection.</comment>
+  </data>
+  <data name="Globals_ProxyAgentCodex.Content" xml:space="preserve">
+    <value>Codex</value>
+    <comment>Checkbox label for Codex proxy selection.</comment>
+  </data>
+  <data name="Globals_ProxyAgentClaude.Content" xml:space="preserve">
+    <value>Claude Code</value>
+    <comment>Checkbox label for Claude Code proxy selection.</comment>
+  </data>
+  <data name="Globals_ProxyUrlSetting.Text" xml:space="preserve">
+    <value>代理地址</value>
+    <comment>Label for the manual proxy URL input box.</comment>
+  </data>
+  <data name="Globals_ProxyUrlBox.PlaceholderText" xml:space="preserve">
+    <value>http://127.0.0.1:7897</value>
+    <comment>Placeholder example for the proxy URL input box.</comment>
+  </data>
+  <data name="Globals_ProxyReadSystemButton.Content" xml:space="preserve">
+    <value>读取系统代理</value>
+    <comment>Button label to read the Windows system proxy address into the manual proxy URL field.</comment>
+  </data>
+  <data name="Globals_ProxyNoProxySetting.Text" xml:space="preserve">
+    <value>跳过代理 (NO_PROXY)</value>
+    <comment>Label for the NO_PROXY bypass list input box.</comment>
+  </data>
+  <data name="Globals_ProxyNoProxyBox.PlaceholderText" xml:space="preserve">
+    <value>localhost,127.0.0.1,::1</value>
+    <comment>Placeholder example for the NO_PROXY bypass list.</comment>
+  </data>
+  <data name="Globals_ProxyNoProxyHint.Text" xml:space="preserve">
+    <value>本地回环地址（localhost、127.0.0.1、::1）会自动跳过代理；Profile 自定义环境变量优先级高于此处设置。</value>
+    <comment>Hint explaining loopback bypass protection and profile override precedence.</comment>
+  </data>
+  <data name="Globals_ProxySystemActive" xml:space="preserve">
+    <value>当前 Windows 系统代理：{}</value>
+    <comment>{} is replaced by the active Windows system proxy URL.</comment>
+  </data>
+  <data name="Globals_ProxySystemDisabledWithSaved" xml:space="preserve">
+    <value>Windows 系统代理当前未启用（已保存地址：{}）。如需使用，请切换为「手动配置」并点击「读取系统代理」。</value>
+    <comment>{} is replaced by the saved Windows system proxy URL.</comment>
+  </data>
+  <data name="Globals_ProxySystemNotConfigured" xml:space="preserve">
+    <value>当前未配置 Windows 系统代理。</value>
+    <comment>Status text when Windows system proxy has no address configured.</comment>
+  </data>
+  <data name="Globals_ProxyReadSystemNotFound" xml:space="preserve">
+    <value>未在 Windows 系统代理设置中检测到可用地址。</value>
+    <comment>Message shown when clicking Read system proxy finds no address.</comment>
+  </data>
+  <data name="Globals_ProxyUrlEmptyHint" xml:space="preserve">
+    <value>请输入代理地址（例如 http://127.0.0.1:7897），或点击「读取系统代理」。</value>
+    <comment>Hint shown when manual proxy mode is enabled with an empty URL.</comment>
+  </data>
+  <data name="Globals_ProxyUrlCredentialsUnsupported" xml:space="preserve">
+    <value>不支持在代理地址中嵌入用户名和密码（user:pass@）。</value>
+    <comment>Validation message when the proxy URL contains an @ character.</comment>
+  </data>
+  <data name="Globals_ProxyUrlInvalid" xml:space="preserve">
+    <value>请输入有效的 http://、https://、socks5://、socks5h:// 或 socks4:// 主机[:端口] 地址。</value>
+    <comment>Validation message when the manual proxy URL is malformed.</comment>
+  </data>
   <data name="Globals_LaunchParameters.Header" xml:space="preserve">
     <value>启动参数</value>
     <comment>Header for a set of settings that determine how terminal launches. These settings include the launch mode, launch position and whether the terminal should center itself on launch.</comment>

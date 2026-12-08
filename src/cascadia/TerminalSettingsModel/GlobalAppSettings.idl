@@ -63,12 +63,30 @@ namespace Microsoft.Terminal.Settings.Model
         Always = 2,
     };
 
+    enum ProxyMode
+    {
+        Off = 0,
+        Manual = 1,
+        System = 2,
+    };
+
+    enum ProxyScope
+    {
+        Agents = 0,
+        All = 1,
+    };
+
     [default_interface] runtimeclass GlobalAppSettings {
         // ---- Global-only settings (not per-window) ----
         INHERITABLE_SETTING(String, Language);
         INHERITABLE_SETTING(Boolean, InputServiceWarning);
         INHERITABLE_SETTING(FirstWindowPreference, FirstWindowPreference);
         INHERITABLE_SETTING(Boolean, AutoResumeAgentSessions);
+        INHERITABLE_SETTING(ProxyMode, ProxyMode);
+        INHERITABLE_SETTING(ProxyScope, ProxyScope);
+        INHERITABLE_SETTING(String, ProxyUrl);
+        INHERITABLE_SETTING(String, ProxyNoProxy);
+        INHERITABLE_SETTING(IVector<String>, ProxyAgents);
         INHERITABLE_SETTING(Boolean, DebugFeaturesEnabled);
         INHERITABLE_SETTING(WindowingMode, WindowingBehavior);
         INHERITABLE_SETTING(Boolean, AlwaysShowNotificationIcon);

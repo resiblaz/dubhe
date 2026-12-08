@@ -286,6 +286,23 @@ JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::TabLayout)
     };
 };
 
+JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::ProxyMode)
+{
+    JSON_MAPPINGS(3) = {
+        pair_type{ "off", ValueType::Off },
+        pair_type{ "manual", ValueType::Manual },
+        pair_type{ "system", ValueType::System },
+    };
+};
+
+JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::ProxyScope)
+{
+    JSON_MAPPINGS(2) = {
+        pair_type{ "agents", ValueType::Agents },
+        pair_type{ "all", ValueType::All },
+    };
+};
+
 JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::FirstWindowPreference)
 {
     JSON_MAPPINGS(4) = {

@@ -106,6 +106,14 @@ winrt::com_ptr<GlobalAppSettings> GlobalAppSettings::Copy() const
             globals->_DisabledProfileSources->Append(src);
         }
     }
+    if (_ProxyAgents && *_ProxyAgents)
+    {
+        globals->_ProxyAgents = winrt::single_threaded_vector<hstring>();
+        for (const auto& agent : *_ProxyAgents)
+        {
+            globals->_ProxyAgents->Append(agent);
+        }
+    }
     if (_SafeUriSchemes)
     {
         globals->_SafeUriSchemes = winrt::single_threaded_vector<hstring>();

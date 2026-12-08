@@ -164,6 +164,7 @@ namespace winrt::TerminalApp::implementation
             _terminalSettingsCache = std::make_shared<TerminalSettingsCache>(settings, settings.WindowSettings(_WindowProperties.WindowName()));
         }
         _settings = settings;
+        WorkspaceProxyConfig::UpdateActiveSettings(_settings.GlobalSettings());
 
         // Make sure to call SetCommands before _RefreshUIForSettingsReload.
         // SetCommands will make sure the KeyChordText of Commands is updated, which needs

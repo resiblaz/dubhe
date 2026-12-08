@@ -1184,8 +1184,25 @@ namespace winrt::TerminalApp::implementation
             co_return;
         }
 
+        const auto defaultProfile = page->_settings.FindProfile(page->_currentWindowSettings().DefaultProfile());
+        const auto defaultShellCommandline = defaultProfile ? defaultProfile.Commandline() : winrt::hstring{};
+        const auto proxyEnv = WorkspaceProxyConfig::ToEnvironmentMap(
+            WorkspaceProxyConfig::ResolveForAgent(
+                WorkspaceProxyConfig::CaptureFromGlobalSettings(page->_settings.GlobalSettings()),
+                WorkspaceAgentResume::CodexProvider));
+        const auto resumeCommandline = WorkspaceAgentResume::BuildInteractiveCodexResumeCommandline(
+            info,
+            defaultShellCommandline,
+            commandProcessorPath,
+            codexCliPath,
+            proxyEnv);
+        if (resumeCommandline.empty())
+        {
+            co_return;
+        }
+
         NewTerminalArgs args{};
-        args.Commandline(WorkspaceAgentResume::BuildCommandline(info, commandProcessorPath, codexCliPath));
+        args.Commandline(resumeCommandline);
         args.Elevate(false);
         if (Utils::IsValidDirectory(workingDirectory.c_str()))
         {

@@ -73,7 +73,8 @@ namespace winrt::TerminalApp::implementation
         const Windows::Foundation::Collections::IMapView<hstring, hstring>& profileEnvironment,
         const winrt::guid& workspaceId,
         const std::wstring_view pipeName,
-        const uint64_t windowId)
+        const uint64_t windowId,
+        const WorkspaceProxyConfig::ResolvedProxyEnvironment& proxyEnvironment)
     {
         THROW_HR_IF(E_INVALIDARG, workspaceId == winrt::guid{});
 
@@ -118,6 +119,27 @@ namespace winrt::TerminalApp::implementation
                     {
                         environment.insert_or_assign(key, value);
                     }
+                }
+            }
+        }
+
+        if (proxyEnvironment.HasProxy())
+        {
+            const auto hasKeyIgnoreCase = [&](const std::wstring_view candidate) noexcept {
+                for (const auto& [existingKey, existingValue] : environment)
+                {
+                    if (CompareStringOrdinal(existingKey.data(), gsl::narrow<int>(existingKey.size()), candidate.data(), gsl::narrow<int>(candidate.size()), TRUE) == CSTR_EQUAL)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            for (const auto& [key, value] : WorkspaceProxyConfig::ToEnvironmentMap(proxyEnvironment))
+            {
+                if (!hasKeyIgnoreCase(key))
+                {
+                    environment.insert_or_assign(hstring{ key }, hstring{ value });
                 }
             }
         }
@@ -179,10 +201,13 @@ namespace winrt::TerminalApp::implementation
         {
             auto settingsInternal{ winrt::get_self<Settings::TerminalSettings>(settings) };
             const auto pipeName = _workspaceFeatures->Automation().PipeName();
+            const auto proxyEnvironment = WorkspaceProxyConfig::ResolveForAllTerminals(
+                WorkspaceProxyConfig::CaptureFromGlobalSettings(_settings.GlobalSettings()));
             const auto environment = _BuildWorkspaceEnvironment(settingsInternal->EnvironmentVariables(),
                                                                 workspaceId,
                                                                 pipeName,
-                                                                _WindowProperties.WindowId());
+                                                                _WindowProperties.WindowId(),
+                                                                proxyEnvironment);
 
             // Update the path to be relative to whatever our CWD is.
             //

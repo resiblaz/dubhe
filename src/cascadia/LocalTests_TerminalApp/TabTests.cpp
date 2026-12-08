@@ -174,6 +174,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceListeningPortsProjectMetadata);
         TEST_METHOD(WorkspaceAgentResumeRejectsUntrustedInput);
         TEST_METHOD(WorkspaceAgentAutoResumeBuildsSafeShellCommandsAndFiltersLiveProcesses);
+        TEST_METHOD(WorkspaceProxyEnvironmentHonorsProfileOverridePrecedence);
         TEST_METHOD(WorkspaceSnapshotOmitsRuntimeProcessState);
         TEST_METHOD(WorkspaceSnapshotOpenIsNonConsuming);
         TEST_METHOD(WorkspaceSnapshotReopensInOwnWorkspace);
@@ -2712,6 +2713,42 @@ namespace TerminalAppLocalTests
         VERIFY_ARE_EQUAL(paneAgy, collected[2].PaneSessionId);
         VERIFY_ARE_EQUAL(L"agy", collected[2].Provider);
     }
+
+    void TabTests::WorkspaceProxyEnvironmentHonorsProfileOverridePrecedence()
+    {
+        using winrt::TerminalApp::implementation::TerminalPage;
+        namespace Proxy = winrt::TerminalApp::implementation::WorkspaceProxyConfig;
+
+        const winrt::guid workspaceId{ 0x55555555, 0x6666, 0x7777, { 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff } };
+        const Proxy::ResolvedProxyEnvironment resolvedProxy{
+            .ProxyUrl = L"http://127.0.0.1:7897",
+            .NoProxy = L"localhost,127.0.0.1,::1",
+        };
+
+        // Without profile overrides, all 4 proxy keys are injected.
+        const auto defaultEnv = TerminalPage::_BuildWorkspaceEnvironment(nullptr, workspaceId, L"\\\\.\\pipe\\test", 7, resolvedProxy);
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", defaultEnv.Lookup(L"HTTP_PROXY"));
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", defaultEnv.Lookup(L"HTTPS_PROXY"));
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", defaultEnv.Lookup(L"ALL_PROXY"));
+        VERIFY_ARE_EQUAL(L"localhost,127.0.0.1,::1", defaultEnv.Lookup(L"NO_PROXY"));
+
+        // Profile explicit environment entries take precedence (case-insensitive).
+        auto profileEnv = winrt::single_threaded_map<winrt::hstring, winrt::hstring>();
+        profileEnv.Insert(L"http_proxy", L"http://corp.proxy:8080");
+        profileEnv.Insert(L"NO_PROXY", L"localhost,127.0.0.1,::1,.corp.local");
+        const auto overriddenEnv = TerminalPage::_BuildWorkspaceEnvironment(profileEnv.GetView(), workspaceId, L"\\\\.\\pipe\\test", 7, resolvedProxy);
+        VERIFY_ARE_EQUAL(L"http://corp.proxy:8080", overriddenEnv.Lookup(L"http_proxy"));
+        VERIFY_IS_FALSE(overriddenEnv.HasKey(L"HTTP_PROXY"));
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", overriddenEnv.Lookup(L"HTTPS_PROXY"));
+        VERIFY_ARE_EQUAL(L"http://127.0.0.1:7897", overriddenEnv.Lookup(L"ALL_PROXY"));
+        VERIFY_ARE_EQUAL(L"localhost,127.0.0.1,::1,.corp.local", overriddenEnv.Lookup(L"NO_PROXY"));
+
+        // Empty proxy environment injects nothing.
+        const auto directEnv = TerminalPage::_BuildWorkspaceEnvironment(nullptr, workspaceId, L"\\\\.\\pipe\\test", 7);
+        VERIFY_IS_FALSE(directEnv.HasKey(L"HTTP_PROXY"));
+        VERIFY_IS_FALSE(directEnv.HasKey(L"NO_PROXY"));
+    }
+
     void TabTests::WorkspaceSnapshotOmitsRuntimeProcessState()
     {
         const auto page = _commonSetup();
