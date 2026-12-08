@@ -8,7 +8,7 @@
   <PropertyGroup>
     <TerminalTAEF>true</TerminalTAEF>
   </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release' and '$(DubheFastDev)'!='true'">
     <ClCompile>
       <!-- Test binaries do not ship. Skipping /GL on test translation units and using incremental LTCG
            avoids full whole-program re-optimization on every local edit while linking cleanly against

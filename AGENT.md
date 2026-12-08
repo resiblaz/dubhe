@@ -2,25 +2,50 @@
 
 ## Required Incremental Development Workflow
 
-These rules apply to AI agents and automated development workflows. The default loop is an incremental Release build; preserving the build cache is required unless a cold build is explicitly justified.
+These rules apply to AI agents and automated development workflows. Always preserve existing build caches (`bin/`, `obj/`, generated source directories, and `obj/x64/vcpkg`) unless a cold build is explicitly justified.
 
-### Default edit, validate, and publish loop
+Use a **two-tier incremental workflow**:
+
+1. **Fast inner loop (`FastDev`, isolated `Release-FastDev` cache)** during active C++/XAML/JS development and unit-test iteration (`tools\deploy\test-fast.ps1`).
+2. **Official Release gate (`Release` with `/GL` + LTCG + MSIX)** once changes stabilize, before shipping or repackaging (`tools\deploy\test-workspace-release.ps1`, followed by `tools\deploy\build-portable-release.ps1 -SkipBuild`).
+
+### Tier 1: Fast local inner loop (`FastDev`)
+
+Use `tools\deploy\test-fast.ps1` for rapid edit-compile-test cycles. It passes `/p:DubheFastDev=true`, which redirects outputs to an isolated `bin\x64\Release-FastDev` and `obj\x64\Release-FastDev` tree (reusing `obj\x64\vcpkg` and leaving the official `Release` cache untouched), disables `/GL`, LTCG, `/guard:cf`, and full PDB merging (pass `-WithSymbols` when attaching a debugger), enables `/INCREMENTAL` linking, restricts PRI wildcard resources to `en-US;zh-CN;zh-TW`, skips redundant feature-flag regeneration when `TilFeatureStaging.h` exists, resolves `msbuild.exe` directly via `vswhere`, and runs headless TAEF suites in parallel.
+
+```powershell
+# Auto-detect touched scopes from git status (or HEAD) and build/run only affected tests in FastDev.
+pwsh -NoLogo -NoProfile -File .\tools\deploy\test-fast.ps1
+
+# Ultra-fast TerminalApp .cpp edit -> compile -> incremental link -> filtered unit test (~15s when warm).
+pwsh -NoLogo -NoProfile -File .\tools\deploy\test-fast.ps1 -Scope app -Quick -Filter "*Workspace*"
+
+# Run specific scopes (app, local, ui, settings, control, core, bridge, all) without rebuilding.
+pwsh -NoLogo -NoProfile -File .\tools\deploy\test-fast.ps1 -Scope app,local -NoBuild
+
+# Run the full headless gate in FastDev (add -IncludeUiTests to include UWP TestHostApp tests).
+pwsh -NoLogo -NoProfile -File .\tools\deploy\test-workspace-release.ps1 -FastDev
+```
+
+Build concurrency defaults to a balanced ~50% of logical CPU threads (clamped `4..8`, e.g. `8` jobs on a 16-thread CPU at `Normal` priority) to keep interactive desktop apps responsive. Pass `-LowImpact` to drop to `4` jobs at `BelowNormal` priority, or `-MaxCpuCount N` to override manually.
+
+### Tier 2: Official Release gate and publish loop
 
 Run commands from the repository root with PowerShell 7:
 
 ```powershell
-# Build the package and native tests in one MSBuild graph, then run the full gate.
-pwsh -NoLogo -NoProfile -File .\tools\deploy\test-workspace-release.ps1
+# Build the optimized Release MSIX package and native tests in one MSBuild graph, then run the full gate.
+pwsh -NoLogo -NoProfile -File .\tools\deploy\test-workspace-release.ps1 -IncludeUiTests
 
 # Repackage the outputs, update the portable deployment, and restart the app.
 pwsh -NoLogo -NoProfile -File .\tools\deploy\build-portable-release.ps1 -SkipBuild
 ```
 
-The first command intentionally builds `CascadiaPackage`, `TerminalApp.LocalTests`, `TestHostApp`, `SettingsModel.UnitTests`, `Control.UnitTests`, and the TerminalCore unit tests in one solution-level MSBuild invocation with one global-property set. Keep `bin/`, `obj/`, generated source directories, and the vcpkg install tree between runs so that later invocations remain incremental.
+The Release gate builds `CascadiaPackage`, `TerminalApp.LocalTests`, `TestHostApp` (when `-IncludeUiTests` is passed), `SettingsModel.UnitTests`, `Control.UnitTests`, `UnitTests`, and `TerminalApp.UnitTests` in one solution-level MSBuild invocation with one global-property set, then runs all 5 headless TAEF suites in parallel (pass `-SerialTests` to run them sequentially).
 
-On the current reference machine, a clean full gate takes about 29 minutes, while an unchanged incremental full gate takes about 2 minutes. Treat a hot run that recompiles hundreds of C++ files or repeats MIDL/metadata generation as a build-graph regression. Inspect the invoked targets and global properties instead of hiding the problem with a clean build.
+On the reference HDD machine, a clean full Release gate takes about 29 minutes, an unchanged incremental Release gate takes about 2 minutes, and a warm `FastDev -Quick` single-file C++ edit + test loop takes about 15 seconds. Treat a hot run that recompiles hundreds of C++ files or repeats MIDL/metadata generation as a build-graph regression. Inspect the invoked targets and global properties instead of hiding the problem with a clean build.
 
-For a focused loop, use the gate's skip switches rather than invoking projects directly:
+For a focused official-Release loop, use the gate's skip switches rather than invoking projects directly:
 
 ```powershell
 # Native test build and execution, reusing an existing package output.
@@ -32,7 +57,7 @@ pwsh -NoLogo -NoProfile -File .\tools\deploy\test-workspace-release.ps1 `
     -SkipTestBuild -SkipNativeTests -SkipHookTests
 ```
 
-Do not build these projects directly as separate MSBuild commands:
+Do not build these projects directly as separate MSBuild commands against the official `Release` `bin/obj` tree:
 
 - `src\cascadia\LocalTests_TerminalApp\TerminalApp.LocalTests.vcxproj`
 - `src\cascadia\LocalTests_TerminalApp\TestHostApp\TestHostApp.vcxproj`
@@ -40,7 +65,14 @@ Do not build these projects directly as separate MSBuild commands:
 - `src\cascadia\UnitTests_Control\Control.UnitTests.vcxproj`
 - `src\cascadia\UnitTests_TerminalCore\UnitTests.vcxproj`
 
-Do not build the package and tests with different global-property sets against the same `bin/obj` tree. Alternating those modes invalidates the shared TerminalApp, Settings, Control, MIDL, and metadata outputs.
+Do not build the package and tests with different global-property sets against the same `bin/obj` tree. Alternating those modes invalidates the shared TerminalApp, Settings, Control, MIDL, and metadata outputs. (`test-fast.ps1 -Quick` is safe because it targets only the isolated `Release-FastDev` tree with the exact same `FastDev` global properties.)
+
+Optional Windows Defender build exclusions (reduces real-time scanning overhead on `obj/` and `bin/`; requires an elevated PowerShell window):
+
+```powershell
+# Preview or apply/remove Defender exclusions for repository build outputs and compiler processes.
+pwsh -NoLogo -NoProfile -File .\tools\deploy\configure-defender-exclusions.ps1 -WhatIf
+```
 
 ### Cold builds and cleanup
 

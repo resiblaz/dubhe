@@ -18,6 +18,8 @@ param(
 
     [switch]$NormalPriority,
 
+    [switch]$LowImpact,
+
     [switch]$ForceRestore
 )
 
@@ -42,16 +44,25 @@ $oldClMpCount = $env:CL_MPCount
 
 function Resolve-BuildCpuCount
 {
-    param([int]$Requested)
+    param(
+        [int]$Requested,
+        [switch]$UseLowImpact
+    )
 
     if ($Requested -gt 0)
     {
         return $Requested
     }
 
-    # Keep CPU headroom by default (e.g. 4 of 16 logical threads) so interactive apps and games stay smooth.
-    $defaultCount = [int][Math]::Floor([Environment]::ProcessorCount / 4)
-    return [Math]::Clamp($defaultCount, 2, 6)
+    if ($UseLowImpact)
+    {
+        $lowCount = [int][Math]::Floor([Environment]::ProcessorCount / 4)
+        return [Math]::Clamp($lowCount, 2, 4)
+    }
+
+    # Balanced default (~50% logical threads, e.g. 8 of 16) leaves plenty of CPU headroom for other work.
+    $defaultCount = [int][Math]::Floor([Environment]::ProcessorCount / 2)
+    return [Math]::Clamp($defaultCount, 4, 8)
 }
 
 function Test-NuGetRestoreUpToDate
@@ -194,8 +205,9 @@ try
             $buildTargets.Add('Terminal\Tests\TerminalApp_UnitTests')
         }
 
-        $resolvedMaxCpuCount = Resolve-BuildCpuCount -Requested $MaxCpuCount
-        $priorityLabel = if ($NormalPriority) { 'Normal' } else { 'BelowNormal' }
+        $useBelowNormal = [bool]$LowImpact -and -not [bool]$NormalPriority
+        $resolvedMaxCpuCount = Resolve-BuildCpuCount -Requested $MaxCpuCount -UseLowImpact:$LowImpact
+        $priorityLabel = if ($useBelowNormal) { 'BelowNormal' } else { 'Normal' }
         $buildDescription = if ($IncludeWorkspaceTests) { 'package and Workspace native tests' } else { 'package' }
         Write-Host "Building the optimized local Release $buildDescription (jobs=$resolvedMaxCpuCount, priority=$priorityLabel)..." -ForegroundColor Cyan
         $env:CL_MPCount = "$resolvedMaxCpuCount"
@@ -215,7 +227,7 @@ try
             '/nologo'
             '/verbosity:minimal'
         )
-        Invoke-BuildCommand -Executable $msbuild -Arguments $buildArguments -UseBelowNormalPriority:(-not $NormalPriority)
+        Invoke-BuildCommand -Executable $msbuild -Arguments $buildArguments -UseBelowNormalPriority:$useBelowNormal
     }
 
     if (-not (Test-Path -LiteralPath $appRecipe -PathType Leaf))

@@ -6,12 +6,18 @@
     <!-- We're controlling the output paths manually; do not let the rest of VS override them. -->
     <GenerateProjectSpecificOutputFolder>false</GenerateProjectSpecificOutputFolder>
 
-    <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
+    <!-- Optional fast local dev loop (/p:DubheFastDev=true): keeps Release CRT/vcpkg ABI while
+         isolating obj/bin into Release-FastDev so the official Release LTCG cache stays untouched. -->
+    <DubheFastDevActive Condition="'$(DubheFastDev)'=='true' and '$(Configuration)'=='Release'">true</DubheFastDevActive>
+    <DubheOutputConfigDir>$(Configuration)</DubheOutputConfigDir>
+    <DubheOutputConfigDir Condition="'$(DubheFastDevActive)'=='true'">Release-FastDev</DubheOutputConfigDir>
+
+    <OutDir>$(SolutionDir)bin\$(Platform)\$(DubheOutputConfigDir)\</OutDir>
     <!-- C++/WinRT projects get their own project-specific output directories. -->
-    <OutDir Condition="'$(OpenConsoleCppWinRTProject)'=='true'">$(SolutionDir)bin\$(Platform)\$(Configuration)\$(ProjectName)\</OutDir>
+    <OutDir Condition="'$(OpenConsoleCppWinRTProject)'=='true'">$(SolutionDir)bin\$(Platform)\$(DubheOutputConfigDir)\$(ProjectName)\</OutDir>
     <OutputPath>$(OutDir)</OutputPath>
 
-    <IntDir>$(SolutionDir)obj\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir>$(SolutionDir)obj\$(Platform)\$(DubheOutputConfigDir)\$(ProjectName)\</IntDir>
     <IntermediateOutputPath>$(IntDir)</IntermediateOutputPath>
 
     <!-- Both pairs of OutDir/OutputPath and IntDir/IntermediateOutputPath must be set;
@@ -20,7 +26,7 @@
 
   <PropertyGroup>
     <!-- This one is always set so that non-redirected projects can depend on it. -->
-    <OpenConsoleCommonOutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OpenConsoleCommonOutDir>
+    <OpenConsoleCommonOutDir>$(SolutionDir)bin\$(Platform)\$(DubheOutputConfigDir)\</OpenConsoleCommonOutDir>
   </PropertyGroup>
 
   <ItemGroup Label="ProjectConfigurations">
@@ -200,12 +206,12 @@
   </ItemDefinitionGroup>
 
   <!-- For Release ONLY -->
-  <PropertyGroup Condition="'$(Configuration)'=='Release' Or '$(Configuration)'=='AuditMode' Or '$(Configuration)'=='Fuzzing'" Label="Configuration">
+  <PropertyGroup Condition="('$(Configuration)'=='Release' Or '$(Configuration)'=='AuditMode' Or '$(Configuration)'=='Fuzzing') and '$(DubheFastDevActive)'!='true'" Label="Configuration">
     <UseDebugLibraries>false</UseDebugLibraries>
     <WholeProgramOptimization>true</WholeProgramOptimization>
   </PropertyGroup>
 
-  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release' Or '$(Configuration)'=='AuditMode' Or '$(Configuration)'=='Fuzzing'">
+  <ItemDefinitionGroup Condition="('$(Configuration)'=='Release' Or '$(Configuration)'=='AuditMode' Or '$(Configuration)'=='Fuzzing') and '$(DubheFastDevActive)'!='true'">
     <ClCompile>
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
@@ -218,6 +224,34 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <AdditionalOptions>/debugtype:cv,fixup %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- For Release + DubheFastDev=true: disable /GL, /LTCG, /guard:cf, and full PDB merging
+       so PCH/OBJ size shrinks dramatically and incremental compile+link runs in seconds. -->
+  <PropertyGroup Condition="'$(DubheFastDevActive)'=='true'" Label="Configuration">
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <LinkIncremental>true</LinkIncremental>
+    <LinkControlFlowGuard>false</LinkControlFlowGuard>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup Condition="'$(DubheFastDevActive)'=='true'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <FunctionLevelLinking>false</FunctionLevelLinking>
+      <IntrinsicFunctions>false</IntrinsicFunctions>
+      <ControlFlowGuard>false</ControlFlowGuard>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+      <OptimizeReferences>false</OptimizeReferences>
+      <SetChecksum>false</SetChecksum>
+      <GenerateDebugInformation Condition="'$(DubheFastDevSymbols)'=='true'">DebugFull</GenerateDebugInformation>
+      <GenerateDebugInformation Condition="'$(DubheFastDevSymbols)'!='true'">false</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
 

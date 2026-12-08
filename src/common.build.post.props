@@ -53,6 +53,27 @@
     </Link>
   </ItemDefinitionGroup>
 
+  <!-- Re-assert FastDev compiler/linker overrides after Microsoft.Cpp.props so default Release
+       ItemDefinitionGroups cannot re-enable /O2, /OPT:REF, /OPT:ICF, or full PDB merging. -->
+  <ItemDefinitionGroup Condition="'$(DubheFastDevActive)'=='true'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <InlineFunctionExpansion>OnlyExplicitInline</InlineFunctionExpansion>
+      <FunctionLevelLinking>false</FunctionLevelLinking>
+      <IntrinsicFunctions>false</IntrinsicFunctions>
+      <ControlFlowGuard>false</ControlFlowGuard>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+      <OptimizeReferences>false</OptimizeReferences>
+      <SetChecksum>false</SetChecksum>
+      <GenerateDebugInformation Condition="'$(DubheFastDevSymbols)'=='true'">DebugFull</GenerateDebugInformation>
+      <GenerateDebugInformation Condition="'$(DubheFastDevSymbols)'!='true'">false</GenerateDebugInformation>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+    </Link>
+  </ItemDefinitionGroup>
+
   <!-- DLLs Only -->
   <ItemDefinitionGroup Condition="'$(ConfigurationType)' == 'DynamicLibrary'">
     <ClCompile>
@@ -117,7 +138,8 @@
     </BuildDependsOn>
   </PropertyGroup>
 
-  <Target Name="OCCallFeatureFlagGenerator">
+  <Target Name="OCCallFeatureFlagGenerator"
+          Condition="'$(DubheFastDevActive)'!='true' or !Exists('$(SolutionDir)\bin\$(Configuration)\inc\TilFeatureStaging.h')">
     <MSBuild Projects="$(SolutionDir)\build\rules\GenerateFeatureFlags.proj" />
   </Target>
 

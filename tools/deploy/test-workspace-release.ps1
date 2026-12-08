@@ -21,10 +21,16 @@ param(
 
     [switch]$IncludeUiTests,
 
+    [switch]$FastDev,
+
     [ValidateRange(0, 64)]
     [int]$MaxCpuCount = 0,
 
     [switch]$NormalPriority,
+
+    [switch]$LowImpact,
+
+    [switch]$SerialTests,
 
     [switch]$ForceRestore
 )
@@ -34,16 +40,23 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $configuration = 'Release'
+$outputConfigDir = if ($FastDev) { 'Release-FastDev' } else { $configuration }
+if ($FastDev)
+{
+    # FastDev is a fast no-LTCG dev/test build that skips full MSIX packaging and CLI smoke.
+    $SkipPackageBuild = $true
+    $SkipCliSmoke = $true
+}
 $openConsoleModule = Join-Path $repoRoot 'tools\OpenConsole.psm1'
 $packageBuild = Join-Path $repoRoot 'tools\Deploy-LocalRelease.ps1'
 $hookTests = Join-Path $repoRoot '.codex\hooks\test-workspace-history.ps1'
 $bridgeTests = Join-Path $repoRoot 'tools\remote-bridge\test\bridge.test.mjs'
-$localTestsDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\LocalTests_TerminalApp"
-$testHostDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\TestHostApp"
-$settingsTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_SettingsModel"
-$controlTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_Control"
-$coreTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_TerminalCore"
-$appUnitTestDirectory = Join-Path $repoRoot "bin\$Platform\$configuration\UnitTests_TerminalApp"
+$localTestsDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\LocalTests_TerminalApp"
+$testHostDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\TestHostApp"
+$settingsTestDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\UnitTests_SettingsModel"
+$controlTestDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\UnitTests_Control"
+$coreTestDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\UnitTests_TerminalCore"
+$appUnitTestDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\UnitTests_TerminalApp"
 $wt = Join-Path $repoRoot "src\cascadia\CascadiaPackage\bin\$Platform\$configuration\dubhe-cli.exe"
 $workspaceTestTargets = [System.Collections.Generic.List[string]]@(
     'Terminal\Tests\TerminalApp_LocalTests',
@@ -59,15 +72,25 @@ $oldClMpCount = $env:CL_MPCount
 
 function Resolve-BuildCpuCount
 {
-    param([int]$Requested)
+    param(
+        [int]$Requested,
+        [switch]$UseLowImpact
+    )
 
     if ($Requested -gt 0)
     {
         return $Requested
     }
 
-    $defaultCount = [int][Math]::Floor([Environment]::ProcessorCount / 4)
-    return [Math]::Clamp($defaultCount, 2, 6)
+    if ($UseLowImpact)
+    {
+        $lowCount = [int][Math]::Floor([Environment]::ProcessorCount / 4)
+        return [Math]::Clamp($lowCount, 2, 4)
+    }
+
+    # Balanced default (~50% logical threads, e.g. 8 of 16) leaves plenty of CPU headroom for other work.
+    $defaultCount = [int][Math]::Floor([Environment]::ProcessorCount / 2)
+    return [Math]::Clamp($defaultCount, 4, 8)
 }
 
 function Invoke-CheckedCommand
@@ -220,6 +243,116 @@ function Invoke-TaefSelection
     Invoke-CheckedCommand -Executable $Taef -Arguments @($TestDll, "/select:$query")
 }
 
+function Invoke-TaefSelectionsParallel
+{
+    param(
+        [Parameter(Mandatory)]
+        [string]$Taef,
+
+        [Parameter(Mandatory)]
+        [hashtable[]]$Suites
+    )
+
+    if ($Suites.Count -eq 0)
+    {
+        return
+    }
+
+    $tempLogRoot = Join-Path ([System.IO.Path]::GetTempPath()) "dubhe-taef-parallel-$PID-$([DateTime]::UtcNow.Ticks)"
+    New-Item -ItemType Directory -Path $tempLogRoot -Force | Out-Null
+    $running = [System.Collections.Generic.List[hashtable]]::new()
+    $swAll = [System.Diagnostics.Stopwatch]::StartNew()
+
+    try
+    {
+        Write-Host "Running $($Suites.Count) headless TAEF suites in parallel..." -ForegroundColor Cyan
+        $index = 0
+        foreach ($suite in $Suites)
+        {
+            $index++
+            $patternList = @($suite.Patterns)
+            foreach ($pattern in $patternList)
+            {
+                if ($pattern -match "[\s']")
+                {
+                    throw "TAEF pattern contains unsupported whitespace or quotes: $pattern"
+                }
+            }
+
+            $argString = if ($patternList.Count -eq 1 -and $patternList[0] -eq '*')
+            {
+                "`"$($suite.TestDll)`" /name:*"
+            }
+            else
+            {
+                $query = ($patternList | ForEach-Object { "@Name='$_'" }) -join 'or'
+                "`"$($suite.TestDll)`" /select:$query"
+            }
+
+            $stdoutPath = Join-Path $tempLogRoot "suite-$index.out.log"
+            $stderrPath = Join-Path $tempLogRoot "suite-$index.err.log"
+            $proc = Start-Process -FilePath $Taef `
+                -ArgumentList $argString `
+                -WorkingDirectory $suite.WorkingDirectory `
+                -RedirectStandardOutput $stdoutPath `
+                -RedirectStandardError $stderrPath `
+                -NoNewWindow `
+                -PassThru
+
+            $running.Add(@{
+                Suite = $suite
+                Process = $proc
+                StdoutPath = $stdoutPath
+                StderrPath = $stderrPath
+                StartedAt = [DateTime]::UtcNow
+            })
+        }
+
+        $failedSuites = [System.Collections.Generic.List[string]]::new()
+        foreach ($entry in $running)
+        {
+            $entry.Process.WaitForExit()
+            $exitCode = $entry.Process.ExitCode
+            $label = $entry.Suite.Label
+            $stdout = if (Test-Path -LiteralPath $entry.StdoutPath) { Get-Content -LiteralPath $entry.StdoutPath -Raw } else { '' }
+            $stderr = if (Test-Path -LiteralPath $entry.StderrPath) { Get-Content -LiteralPath $entry.StderrPath -Raw } else { '' }
+            $summaryLine = ($stdout -split "`r?`n" | Where-Object { $_ -match '^Summary:' } | Select-Object -Last 1)
+
+            if ($exitCode -eq 0)
+            {
+                $summaryText = if ($summaryLine) { $summaryLine.Trim() } else { 'Passed' }
+                Write-Host "  [PASS] $label -> $summaryText" -ForegroundColor Green
+            }
+            else
+            {
+                Write-Host "  [FAIL] $label (exit=$exitCode)" -ForegroundColor Red
+                if ($stdout) { Write-Host $stdout }
+                if ($stderr) { Write-Host $stderr -ForegroundColor Red }
+                $failedSuites.Add("$label (exit=$exitCode)")
+            }
+        }
+
+        $swAll.Stop()
+        Write-Host ("Parallel headless TAEF finished in {0:F1}s." -f $swAll.Elapsed.TotalSeconds) -ForegroundColor DarkCyan
+
+        if ($failedSuites.Count -gt 0)
+        {
+            throw "Parallel TAEF suites failed: $($failedSuites -join '; ')"
+        }
+    }
+    finally
+    {
+        foreach ($entry in $running)
+        {
+            if ($entry.Process -and -not $entry.Process.HasExited)
+            {
+                try { $entry.Process.Kill($true) } catch {}
+            }
+        }
+        Remove-Item -LiteralPath $tempLogRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Push-Location $repoRoot
 try
 {
@@ -281,6 +414,8 @@ try
         (Join-Path $repoRoot 'tools\deploy\prepare-github-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\publish-github-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\test-github-release.ps1'),
+        (Join-Path $repoRoot 'tools\deploy\test-fast.ps1'),
+        (Join-Path $repoRoot 'tools\deploy\configure-defender-exclusions.ps1'),
         (Join-Path $repoRoot 'tools\remote-bridge\Start-WinmuxBridge.ps1'),
         $PSCommandPath)
     foreach ($legacyHookScript in @(
@@ -356,6 +491,10 @@ try
         {
             $buildArguments.Add('-NormalPriority')
         }
+        if ($LowImpact)
+        {
+            $buildArguments.Add('-LowImpact')
+        }
         if ($ForceRestore)
         {
             $buildArguments.Add('-ForceRestore')
@@ -385,12 +524,14 @@ try
 
     if ($SkipPackageBuild -and -not $SkipTestBuild)
     {
-        $resolvedMaxCpuCount = Resolve-BuildCpuCount -Requested $MaxCpuCount
-        $priorityLabel = if ($NormalPriority) { 'Normal' } else { 'BelowNormal' }
-        Write-Host "Building Workspace/History native tests (jobs=$resolvedMaxCpuCount, priority=$priorityLabel)..." -ForegroundColor Cyan
+        $useBelowNormal = [bool]$LowImpact -and -not [bool]$NormalPriority
+        $resolvedMaxCpuCount = Resolve-BuildCpuCount -Requested $MaxCpuCount -UseLowImpact:$LowImpact
+        $priorityLabel = if ($useBelowNormal) { 'BelowNormal' } else { 'Normal' }
+        $modeLabel = if ($FastDev) { 'FastDev (no-LTCG, incremental)' } else { 'Release' }
+        Write-Host "Building Workspace/History native tests [$modeLabel] (jobs=$resolvedMaxCpuCount, priority=$priorityLabel)..." -ForegroundColor Cyan
         $env:CL_MPCount = "$resolvedMaxCpuCount"
         $msbuild = (Get-Command msbuild.exe -ErrorAction Stop).Source
-        $buildArguments = @(
+        $buildArguments = [System.Collections.Generic.List[string]]@(
             (Join-Path $repoRoot 'OpenConsole.slnx'),
             "/t:$($workspaceTestTargets -join ';')",
             "/p:Configuration=$configuration",
@@ -404,7 +545,11 @@ try
             "/m:$resolvedMaxCpuCount",
             '/nologo',
             '/verbosity:minimal')
-        Invoke-BuildCommand -Executable $msbuild -Arguments $buildArguments -UseBelowNormalPriority:(-not $NormalPriority)
+        if ($FastDev)
+        {
+            $buildArguments.Add('/p:DubheFastDev=true')
+        }
+        Invoke-BuildCommand -Executable $msbuild -Arguments $buildArguments.ToArray() -UseBelowNormalPriority:$useBelowNormal
     }
 
     if (-not $SkipNativeTests)
@@ -434,17 +579,69 @@ try
             throw 'Native test outputs are missing. Run without -SkipTestBuild.'
         }
 
-        Push-Location $localTestsDirectory
-        try
+        $headlessSuites = @(
+            @{
+                WorkingDirectory = $localTestsDirectory
+                TestDll = $headlessLocalTests
+                Label = 'TerminalApp.LocalTests (headless)'
+                Patterns = @('*WorkspaceGitMetadataTests*', '*AgyAccountSwitchTests*')
+            },
+            @{
+                WorkingDirectory = $settingsTestDirectory
+                TestDll = $settingsTests
+                Label = 'SettingsModel.Unit.Tests'
+                Patterns = @(
+                    '*ApplicationStateTests*',
+                    '*WorkspaceSnapshotStoreTests*',
+                    '*WorkspaceSnapshotExchangeTests*',
+                    '*WorkspaceCommandlineTests*',
+                    '*WorkspaceActionsCanBeCustomized*',
+                    '*DefaultWorkspaceSurfaceBindings*',
+                    '*PortableInitialSettings*',
+                    '*VimModeSettings*',
+                    '*VimModeEntryBindings*',
+                    '*AgentHistoryRetentionSettings*',
+                    '*AutoResumeAgentSessionsSetting*',
+                    '*ProxySettingsDeserialization*')
+            },
+            @{
+                WorkingDirectory = $controlTestDirectory
+                TestDll = $controlTests
+                Label = 'Control.Unit.Tests (Winmux Vim)'
+                Patterns = @('*VimModeTests*')
+            },
+            @{
+                WorkingDirectory = $coreTestDirectory
+                TestDll = $coreTests
+                Label = 'Terminal.Core.Unit.Tests'
+                Patterns = @('*SelectionTest*', '*TerminalApiTest*')
+            },
+            @{
+                WorkingDirectory = $appUnitTestDirectory
+                TestDll = $appUnitTests
+                Label = 'Terminal.App.Unit.Tests (Winmux)'
+                Patterns = @('*DesktopNotificationTests*', '*Workspace*')
+            }
+        )
+
+        if ($SerialTests)
         {
-            # WorkspaceGitMetadataTests runs in TE.ProcessHost.exe (no RunAs=UAP window or TestHostApp needed).
-            Invoke-TaefSelection -Taef $taef -TestDll $headlessLocalTests -Label 'TerminalApp.LocalTests (headless)' -Patterns @(
-                '*WorkspaceGitMetadataTests*',
-                '*AgyAccountSwitchTests*')
+            foreach ($suite in $headlessSuites)
+            {
+                Push-Location $suite.WorkingDirectory
+                try
+                {
+                    Invoke-TaefSelection -Taef $taef -TestDll $suite.TestDll -Label $suite.Label -Patterns $suite.Patterns
+                }
+                finally
+                {
+                    Pop-Location
+                }
+            }
         }
-        finally
+        else
         {
-            Pop-Location
+            Invoke-TaefSelectionsParallel -Taef $taef -Suites $headlessSuites
         }
 
         if ($IncludeUiTests)
@@ -479,65 +676,6 @@ try
         else
         {
             Write-Host 'Skipping UWP TestHostApp UI tests in default headless mode (pass -IncludeUiTests to run them).' -ForegroundColor Yellow
-        }
-
-        Push-Location $settingsTestDirectory
-        try
-        {
-            Invoke-TaefSelection -Taef $taef -TestDll $settingsTests -Label 'SettingsModel.Unit.Tests' -Patterns @(
-                '*ApplicationStateTests*',
-                '*WorkspaceSnapshotStoreTests*',
-                '*WorkspaceSnapshotExchangeTests*',
-                '*WorkspaceCommandlineTests*',
-                '*WorkspaceActionsCanBeCustomized*',
-                '*DefaultWorkspaceSurfaceBindings*',
-                '*PortableInitialSettings*',
-                '*VimModeSettings*',
-                '*VimModeEntryBindings*',
-                '*AgentHistoryRetentionSettings*',
-                '*AutoResumeAgentSessionsSetting*',
-                '*ProxySettingsDeserialization*')
-        }
-        finally
-        {
-            Pop-Location
-        }
-    }
-
-    if (-not $SkipNativeTests)
-    {
-        Push-Location $controlTestDirectory
-        try
-        {
-            Invoke-TaefSelection -Taef $taef -TestDll $controlTests -Label 'Control.Unit.Tests (Winmux Vim)' -Patterns @(
-                '*VimModeTests*')
-        }
-        finally
-        {
-            Pop-Location
-        }
-        Push-Location $coreTestDirectory
-        try
-        {
-            Invoke-TaefSelection -Taef $taef -TestDll $coreTests -Label 'Terminal.Core.Unit.Tests' -Patterns @(
-                '*SelectionTest*',
-                '*TerminalApiTest*')
-        }
-        finally
-        {
-            Pop-Location
-        }
-        Push-Location $appUnitTestDirectory
-        try
-        {
-            # Run Winmux-owned unit suites (skip upstream FzfTests/JsonUtilsTests).
-            Invoke-TaefSelection -Taef $taef -TestDll $appUnitTests -Label 'Terminal.App.Unit.Tests (Winmux)' -Patterns @(
-                '*DesktopNotificationTests*',
-                '*Workspace*')
-        }
-        finally
-        {
-            Pop-Location
         }
     }
 

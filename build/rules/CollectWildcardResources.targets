@@ -25,7 +25,11 @@
     <OCResourceDirectory Include="Resources" />
   -->
   <Target Name="OpenConsoleCollectWildcardPRIFiles">
-    <CreateItem Include="@(OCResourceDirectory->'%(Identity)\**\*.resw')">
+    <CreateItem Condition="'$(DubheFastDev)'!='true'" Include="@(OCResourceDirectory->'%(Identity)\**\*.resw')">
+      <Output TaskParameter="Include" ItemName="_OCFoundPRIFiles" />
+    </CreateItem>
+    <!-- In FastDev mode, keep only en-US / zh-CN / zh-TW + root resw to skip 90+ extra MakePri locales. -->
+    <CreateItem Condition="'$(DubheFastDev)'=='true'" Include="@(OCResourceDirectory->'%(Identity)\*.resw');@(OCResourceDirectory->'%(Identity)\en-US\*.resw');@(OCResourceDirectory->'%(Identity)\zh-CN\*.resw');@(OCResourceDirectory->'%(Identity)\zh-TW\*.resw')">
       <Output TaskParameter="Include" ItemName="_OCFoundPRIFiles" />
     </CreateItem>
     <ItemGroup>
