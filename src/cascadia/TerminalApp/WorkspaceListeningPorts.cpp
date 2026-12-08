@@ -678,17 +678,29 @@ namespace winrt::TerminalApp::implementation
                 candidate.Depth = match.Depth;
                 candidate.CommandLine = process.CommandLine.empty() ? process.ExecutableName : process.CommandLine;
 
-                if (const auto agent = _detectAgentLabel(process.ExecutableName, process.CommandLine); !agent.empty())
+                // Do not infer a live agent from a local root shell's static launch command line
+                // (e.g. `pwsh -NoExit -Command "... agy ..."` or `cmd /k ...`), because the shell
+                // keeps that command line forever even after the agent exits. Live agents inside
+                // local shells are always detected from their own child process (Depth > 0).
+                const bool isLocalRootInteractiveShell = (match.Depth == 0) && _isInteractiveShell(lowerBase) && !_isWslShell(lowerBase);
+                if (!isLocalRootInteractiveShell)
                 {
-                    candidate.Tier = 3;
-                    candidate.Name = std::wstring{ agent };
-                    activity.HasActiveChild = true;
-                }
-                else if (match.Depth > 0 || !_isInteractiveShell(lowerBase))
-                {
-                    candidate.Tier = _isWrapperProcess(lowerBase) ? 1 : 2;
-                    candidate.NonCmdWrapper = (lowerBase != L"cmd");
-                    candidate.Name = _cleanDisplayName(process.ExecutableName);
+                    if (const auto agent = _detectAgentLabel(process.ExecutableName, process.CommandLine); !agent.empty())
+                    {
+                        candidate.Tier = 3;
+                        candidate.Name = std::wstring{ agent };
+                        activity.HasActiveChild = true;
+                    }
+                    else if (match.Depth > 0 || !_isInteractiveShell(lowerBase))
+                    {
+                        candidate.Tier = _isWrapperProcess(lowerBase) ? 1 : 2;
+                        candidate.NonCmdWrapper = (lowerBase != L"cmd");
+                        candidate.Name = _cleanDisplayName(process.ExecutableName);
+                    }
+                    else
+                    {
+                        continue;
+                    }
                 }
                 else
                 {
@@ -734,6 +746,11 @@ namespace winrt::TerminalApp::implementation
                 }
                 const auto match = lookup.FindRoot(process.ProcessId);
                 if (match.RootPid == 0)
+                {
+                    continue;
+                }
+                const auto lowerBase = _lowerBaseName(process.ExecutableName);
+                if (match.Depth == 0 && _isInteractiveShell(lowerBase) && !_isWslShell(lowerBase))
                 {
                     continue;
                 }
@@ -826,7 +843,8 @@ namespace winrt::TerminalApp::implementation
             {
                 continue;
             }
-            if (lookup.FindRoot(process.ProcessId).RootPid != 0)
+            if (const auto match = lookup.FindRoot(process.ProcessId);
+                match.RootPid != 0 && !(match.Depth == 0 && _isInteractiveShell(lowerBase) && !_isWslShell(lowerBase)))
             {
                 process.CommandLine = _queryProcessCommandLineCached(process.ProcessId);
             }
@@ -871,7 +889,8 @@ namespace winrt::TerminalApp::implementation
             {
                 continue;
             }
-            if (lookup.FindRoot(process.ProcessId).RootPid != 0)
+            if (const auto match = lookup.FindRoot(process.ProcessId);
+                match.RootPid != 0 && !(match.Depth == 0 && _isInteractiveShell(lowerBase) && !_isWslShell(lowerBase)))
             {
                 process.CommandLine = _queryProcessCommandLineCached(process.ProcessId);
             }

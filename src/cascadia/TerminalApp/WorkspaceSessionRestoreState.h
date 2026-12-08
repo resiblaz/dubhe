@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "WorkspaceAgentResume.h"
+
 #include <winrt/Microsoft.Terminal.Settings.Model.h>
 
 #include <deque>
@@ -29,6 +31,8 @@ namespace winrt::TerminalApp::implementation
         std::unordered_map<winrt::guid, winrt::guid> ActiveSurfaceIds;
         std::unordered_map<winrt::guid, winrt::hstring> WorkspaceNames;
         std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> AgentResumeEntries;
+        bool TrackedAgentSessionsLoaded{};
+        std::unordered_map<winrt::guid, WorkspaceAgentResume::TrackedAgentSession> TrackedAgentSessions;
         uint32_t RestoreIndex{};
         uint32_t StateVersion{};
         bool Restoring{};
@@ -38,6 +42,12 @@ namespace winrt::TerminalApp::implementation
         std::deque<PendingWorkspaceContent> PendingContent;
         bool DrainingPending{};
 
+        void ClearTrackedAgentSessions() noexcept
+        {
+            TrackedAgentSessionsLoaded = false;
+            TrackedAgentSessions.clear();
+        }
+
         void Reset() noexcept
         {
             StartupWorkspaceIds.clear();
@@ -46,6 +56,7 @@ namespace winrt::TerminalApp::implementation
             ActiveSurfaceIds.clear();
             WorkspaceNames.clear();
             AgentResumeEntries.clear();
+            ClearTrackedAgentSessions();
             RestoreIndex = 0;
             StateVersion = 0;
             Restoring = false;

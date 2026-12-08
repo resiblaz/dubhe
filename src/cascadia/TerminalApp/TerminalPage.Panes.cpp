@@ -406,6 +406,7 @@ namespace winrt::TerminalApp::implementation
                 _SessionRestore().PinnedWorkspaceIds.clear();
                 _SessionRestore().StateVersion = 0;
                 _SessionRestore().AgentResumeEntries.clear();
+                _SessionRestore().ClearTrackedAgentSessions();
                 _SessionRestore().SnapshotSources.clear();
                 try
                 {

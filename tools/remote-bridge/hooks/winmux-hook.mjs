@@ -41,8 +41,80 @@ const useTls = process.env.WINMUX_BRIDGE_TLS !== '0' && fs.existsSync(certPath);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLAUDE_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+const SAFE_PROXY_URL_RE = /^(?:https?|socks5h?|socks4):\/\/[^\s"'`%$;&|<>(){}\r\n!@]{1,240}$/i;
+const SAFE_HTTP_URL_RE = /^https?:\/\/[^\s"'`%$;&|<>(){}\r\n!@]{1,240}$/i;
+const SAFE_NO_PROXY_RE = /^[A-Za-z0-9._:,/*-]{1,512}$/;
+const SAFE_LOCAL_DIR_RE = /^[A-Za-z]:[\\/][^"'`%$;&|<>(){}\r\n!\x00-\x1f\x7f]{1,500}$/;
+const SAFE_MODEL_RE = /^[A-Za-z0-9._:/-]{1,128}$/;
+const SAFE_BOOL_RE = /^(?:0|1|true|false)$/i;
 const MAX_TRACKED_SESSIONS = 512;
 const MAX_TRACKED_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function readEnvInsensitive(env, key) {
+  if (!env || typeof env !== 'object') return '';
+  const direct = env[key];
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  const lower = env[key.toLowerCase()];
+  if (typeof lower === 'string' && lower.trim()) return lower.trim();
+  return '';
+}
+
+function sanitizeSafeEnvValue(key, raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  switch (key) {
+    case 'HTTP_PROXY':
+    case 'HTTPS_PROXY':
+    case 'ALL_PROXY':
+      return SAFE_PROXY_URL_RE.test(val) ? val : '';
+    case 'NO_PROXY':
+      return SAFE_NO_PROXY_RE.test(val) ? val : '';
+    case 'ANTHROPIC_BASE_URL':
+      return SAFE_HTTP_URL_RE.test(val) ? val : '';
+    case 'CLAUDE_CONFIG_DIR':
+    case 'CODEX_HOME':
+    case 'GEMINI_CLI_HOME':
+      return SAFE_LOCAL_DIR_RE.test(val) ? val : '';
+    case 'ANTHROPIC_MODEL':
+    case 'ANTHROPIC_SMALL_FAST_MODEL':
+      return SAFE_MODEL_RE.test(val) ? val : '';
+    case 'CLAUDE_CODE_USE_BEDROCK':
+    case 'CLAUDE_CODE_USE_VERTEX':
+      return SAFE_BOOL_RE.test(val) ? val.toLowerCase() : '';
+    default:
+      return '';
+  }
+}
+
+// Capture only strictly allowlisted, non-secret environment variables needed to
+// faithfully restore agent sessions (proxy routing and agent config roots).
+// Secrets such as API keys and auth tokens are intentionally never captured.
+function captureSafeAgentEnvironment(provider, env = process.env) {
+  const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'];
+  if (provider === 'claude') {
+    keys.push(
+      'CLAUDE_CONFIG_DIR',
+      'ANTHROPIC_BASE_URL',
+      'ANTHROPIC_MODEL',
+      'ANTHROPIC_SMALL_FAST_MODEL',
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX'
+    );
+  } else if (provider === 'codex') {
+    keys.push('CODEX_HOME');
+  } else if (provider === 'agy') {
+    keys.push('GEMINI_CLI_HOME');
+  }
+
+  const captured = {};
+  for (const key of keys) {
+    const clean = sanitizeSafeEnvValue(key, readEnvInsensitive(env, key));
+    if (clean) {
+      captured[key] = clean;
+    }
+  }
+  return captured;
+}
 
 function normalizeGuid(raw) {
   const trimmed = String(raw || '').trim().replace(/^\{|\}$/g, '');
@@ -132,7 +204,8 @@ function recordTrackedAgentSession({ wtSessionId, workspaceId, surfaceId, provid
     if (!normalizedSessionId) return false;
     const prev = store.sessionsByPane[normalizedPaneId];
     const sameSession = prev && prev.provider === provider && prev.sessionId === normalizedSessionId;
-    store.sessionsByPane[normalizedPaneId] = {
+    const capturedEnv = captureSafeAgentEnvironment(provider, process.env);
+    const record = {
       version: 1,
       wtSessionId: normalizedPaneId,
       workspaceId: normalizeGuid(workspaceId) || (sameSession ? prev.workspaceId : '') || String(workspaceId || ''),
@@ -144,6 +217,10 @@ function recordTrackedAgentSession({ wtSessionId, workspaceId, surfaceId, provid
       active: true,
       updatedAt: now,
     };
+    if (Object.keys(capturedEnv).length > 0) {
+      record.env = capturedEnv;
+    }
+    store.sessionsByPane[normalizedPaneId] = record;
   }
 
   // Prune stale entries and cap size to prevent unbounded growth.

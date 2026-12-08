@@ -2539,20 +2539,53 @@ namespace TerminalAppLocalTests
         VERIFY_IS_FALSE(WorkspaceAgentResume::IsSupported(claudeInfo));
 
         VERIFY_ARE_EQUAL(
-            LR"(pwsh.exe -NoLogo -NoExit -Command "& 'C:\Users\dev\.local\bin\claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000")",
+            LR"(pwsh.exe -NoLogo -NoExit -Command "if (Get-Command claude -ErrorAction SilentlyContinue) { & claude --resume 550e8400-e29b-41d4-a716-446655440000 } else { & 'C:\Users\dev\.local\bin\claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000 }")",
             WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"pwsh.exe -NoLogo", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
         VERIFY_ARE_EQUAL(
-            LR"(powershell.exe -NoExit -Command "& 'C:\Users\dev\AppData\Roaming\npm\codex.cmd' resume 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87")",
+            LR"(powershell.exe -NoExit -Command "if (Get-Command codex -ErrorAction SilentlyContinue) { & codex resume 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87 } else { & 'C:\Users\dev\AppData\Roaming\npm\codex.cmd' resume 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }")",
             WorkspaceAgentResume::BuildAutoResumeCommandline(codexInfo, L"powershell.exe", L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd"));
         VERIFY_ARE_EQUAL(
             LR"(C:\Windows\System32\cmd.exe /k ""C:\Users\dev\AppData\Local\agy\bin\agy.exe" --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87")",
             WorkspaceAgentResume::BuildAutoResumeCommandline(agyInfo, L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe"));
         VERIFY_ARE_EQUAL(
-            LR"("C:\Program Files\PowerShell\7\pwsh.exe" -NoExit -Command "& 'C:\Users\dev\.local\bin\claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000")",
+            LR"("C:\Program Files\PowerShell\7\pwsh.exe" -NoExit -Command "if (Get-Command claude -ErrorAction SilentlyContinue) { & claude --resume 550e8400-e29b-41d4-a716-446655440000 } else { & 'C:\Users\dev\.local\bin\claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000 }")",
             WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"C:\\Program Files\\PowerShell\\7\\pwsh.exe", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
         VERIFY_ARE_EQUAL(
-            LR"("C:\Program Files\Git\bin\bash.exe" -i -c "'C:/Users/dev/.local/bin/claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000; exec bash -i")",
+            LR"("C:\Program Files\Git\bin\bash.exe" -i -c "if type claude >/dev/null 2>&1; then claude --resume 550e8400-e29b-41d4-a716-446655440000; else 'C:/Users/dev/.local/bin/claude.exe' --resume 550e8400-e29b-41d4-a716-446655440000; fi; exec bash -i")",
             WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"C:\\Program Files\\Git\\bin\\bash.exe", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
+
+        // Safe launch environment replay scopes proxy and agent-config env vars across pwsh, cmd, and bash
+        // while rejecting secrets, credential-bearing proxy URLs, shell metacharacters, and cross-provider keys.
+        const WorkspaceAgentResume::CapturedEnvironment agyRawEnv{
+            { L"HTTP_PROXY", L"http://127.0.0.1:7897" },
+            { L"HTTPS_PROXY", L"http://user:pass@127.0.0.1:7897" },
+            { L"NO_PROXY", L"localhost,127.0.0.1,::1" },
+            { L"GEMINI_CLI_HOME", L"C:\\Users\\dev\\.gemini" },
+            { L"CLAUDE_CONFIG_DIR", L"C:\\Users\\dev\\.claude" },
+            { L"GEMINI_API_KEY", L"secret-token" },
+        };
+        const auto agySanitizedEnv = WorkspaceAgentResume::SanitizeCapturedEnvironment(L"agy", agyRawEnv);
+        VERIFY_ARE_EQUAL(3u, agySanitizedEnv.size());
+        VERIFY_ARE_EQUAL(std::wstring{ L"http://127.0.0.1:7897" }, agySanitizedEnv.at(L"HTTP_PROXY"));
+        VERIFY_ARE_EQUAL(std::wstring{ L"localhost,127.0.0.1,::1" }, agySanitizedEnv.at(L"NO_PROXY"));
+        VERIFY_ARE_EQUAL(std::wstring{ L"C:\\Users\\dev\\.gemini" }, agySanitizedEnv.at(L"GEMINI_CLI_HOME"));
+        VERIFY_IS_FALSE(agySanitizedEnv.contains(L"HTTPS_PROXY"));
+        VERIFY_IS_FALSE(agySanitizedEnv.contains(L"CLAUDE_CONFIG_DIR"));
+        VERIFY_IS_FALSE(agySanitizedEnv.contains(L"GEMINI_API_KEY"));
+
+        const WorkspaceAgentResume::CapturedEnvironment agySingleProxy{
+            { L"HTTP_PROXY", L"http://127.0.0.1:7897" },
+            { L"GEMINI_CLI_HOME", L"C:\\Users\\dev\\.gemini" },
+        };
+        VERIFY_ARE_EQUAL(
+            LR"(pwsh.exe -NoExit -Command "$__d=@{};try{$__d['GEMINI_CLI_HOME']=[Environment]::GetEnvironmentVariable('GEMINI_CLI_HOME','Process');[Environment]::SetEnvironmentVariable('GEMINI_CLI_HOME','C:\Users\dev\.gemini','Process');if(-not [Environment]::GetEnvironmentVariable('HTTP_PROXY','Process')){$__d['HTTP_PROXY']=[Environment]::GetEnvironmentVariable('HTTP_PROXY','Process');[Environment]::SetEnvironmentVariable('HTTP_PROXY','http://127.0.0.1:7897','Process')};if (Get-Command agy -ErrorAction SilentlyContinue) { & agy --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 } else { & 'C:\Users\dev\AppData\Local\agy\bin\agy.exe' --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }}finally{foreach($__k in @($__d.Keys)){if($null -eq $__d[$__k]){Remove-Item ('Env:'+$__k) -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($__k,$__d[$__k],'Process')}};Remove-Variable __d,__k -ErrorAction SilentlyContinue}")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(agyInfo, L"pwsh.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe", agySingleProxy));
+        VERIFY_ARE_EQUAL(
+            LR"(C:\Windows\System32\cmd.exe /k ""C:\Windows\System32\cmd.exe" /d /v:off /s /c "set "GEMINI_CLI_HOME=C:\Users\dev\.gemini" & if not defined HTTP_PROXY set "HTTP_PROXY=http://127.0.0.1:7897" & "C:\Users\dev\AppData\Local\agy\bin\agy.exe" --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87"")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(agyInfo, L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe", agySingleProxy));
+        VERIFY_ARE_EQUAL(
+            LR"("C:\Program Files\Git\bin\bash.exe" -i -c "(export GEMINI_CLI_HOME='C:\Users\dev\.gemini'; [ -z ${HTTP_PROXY:+1} ] && export HTTP_PROXY='http://127.0.0.1:7897'; if type agy >/dev/null 2>&1; then agy --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87; else 'C:/Users/dev/AppData/Local/agy/bin/agy.exe' --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87; fi); exec bash -i")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(agyInfo, L"C:\\Program Files\\Git\\bin\\bash.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe", agySingleProxy));
 
         VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(claudeInfo, L"pwsh.exe -Command echo hi", L"C:\\Tools\\claude.exe").empty());
         VERIFY_IS_TRUE(WorkspaceAgentResume::BuildAutoResumeCommandline(codexInfo, L"cmd.exe /c dir", L"C:\\Tools\\codex.cmd").empty());
@@ -2609,6 +2642,12 @@ namespace TerminalAppLocalTests
                         "provider": "agy",
                         "sessionId": "09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87",
                         "cwd": "C:\\repo\\agy",
+                        "env": {
+                            "HTTP_PROXY": "http://127.0.0.1:7897",
+                            "HTTPS_PROXY": "http://127.0.0.1:7897",
+                            "ALL_PROXY": "http://bad;inject",
+                            "GEMINI_API_KEY": "must-be-dropped"
+                        },
                         "active": true,
                         "updatedAt": 100
                     },
@@ -2632,6 +2671,13 @@ namespace TerminalAppLocalTests
 
         const auto tracked = WorkspaceAgentResume::LoadTrackedAgentSessions(sessionsFile);
         VERIFY_ARE_EQUAL(5u, tracked.size());
+        const auto agyTrackedEnv = WorkspaceAgentResume::FindTrackedEnvironment(agyInfo, tracked);
+        VERIFY_ARE_EQUAL(2u, agyTrackedEnv.size());
+        VERIFY_ARE_EQUAL(std::wstring{ L"http://127.0.0.1:7897" }, agyTrackedEnv.at(L"HTTP_PROXY"));
+        VERIFY_ARE_EQUAL(std::wstring{ L"http://127.0.0.1:7897" }, agyTrackedEnv.at(L"HTTPS_PROXY"));
+        auto mismatchedSessionAgy = agyInfo;
+        mismatchedSessionAgy.SessionId = L"11111111-9d2b-4ecc-bc65-2e3c0fd09f87";
+        VERIFY_IS_TRUE(WorkspaceAgentResume::FindTrackedEnvironment(mismatchedSessionAgy, tracked).empty());
 
         const std::vector<uint32_t> roots{ 100, 200, 300, 400, 500 };
         const std::vector<WorkspaceListeningPorts::ProcessRecord> processes{

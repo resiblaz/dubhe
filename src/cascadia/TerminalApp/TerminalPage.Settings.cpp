@@ -265,6 +265,7 @@ namespace winrt::TerminalApp::implementation
         _SessionRestore().ActiveSurfaceIds.clear();
         _SessionRestore().WorkspaceNames.clear();
         _SessionRestore().AgentResumeEntries.clear();
+        _SessionRestore().ClearTrackedAgentSessions();
         _SessionRestore().SnapshotSources.clear();
         _SessionRestore().RestoreIndex = 0;
         _SessionRestore().StateVersion = 0;

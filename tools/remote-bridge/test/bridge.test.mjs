@@ -1374,11 +1374,22 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     assert.equal(store.sessionsByPane[paneCodex].provider, 'codex');
     assert.equal(store.sessionsByPane[paneCodex].active, true);
 
-    // 4. Antigravity SessionStart & Stop output required JSON and record conversationId.
+    // 4. Antigravity SessionStart & Stop output required JSON, record conversationId,
+    //    and capture strictly allowlisted non-secret env vars while stripping secrets/unsafe values.
     const agyStart = runHook(
       ['agy-hook', 'SessionStart'],
       { conversationId: '09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87', cwd: 'F:\\repo-agy', transcriptPath: 'C:\\tmp\\agy.jsonl' },
-      { WT_WORKSPACE_ID: wsId, WT_SESSION: paneAgy }
+      {
+        WT_WORKSPACE_ID: wsId,
+        WT_SESSION: paneAgy,
+        HTTP_PROXY: 'http://127.0.0.1:7897',
+        HTTPS_PROXY: 'http://127.0.0.1:7897',
+        ALL_PROXY: 'socks5://user:secret@127.0.0.1:7897',
+        NO_PROXY: 'localhost,127.0.0.1,::1',
+        GEMINI_CLI_HOME: 'C:\\Users\\dev\\.gemini',
+        CLAUDE_CONFIG_DIR: 'C:\\Users\\dev\\.claude-other',
+        GEMINI_API_KEY: 'super-secret-key',
+      }
     );
     assert.equal(agyStart.status, 0);
     assert.deepEqual(JSON.parse(agyStart.stdout.trim()), {});
@@ -1386,7 +1397,17 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     const agyStop = runHook(
       ['agy-hook', 'Stop'],
       { conversationId: '09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87', cwd: 'F:\\repo-agy' },
-      { WT_WORKSPACE_ID: wsId, WT_SESSION: paneAgy }
+      {
+        WT_WORKSPACE_ID: wsId,
+        WT_SESSION: paneAgy,
+        HTTP_PROXY: 'http://127.0.0.1:7897',
+        HTTPS_PROXY: 'http://127.0.0.1:7897',
+        ALL_PROXY: 'socks5://user:secret@127.0.0.1:7897',
+        NO_PROXY: 'localhost,127.0.0.1,::1',
+        GEMINI_CLI_HOME: 'C:\\Users\\dev\\.gemini',
+        CLAUDE_CONFIG_DIR: 'C:\\Users\\dev\\.claude-other',
+        GEMINI_API_KEY: 'super-secret-key',
+      }
     );
     assert.equal(agyStop.status, 0);
     assert.deepEqual(JSON.parse(agyStop.stdout.trim()), { decision: 'allow' });
@@ -1394,6 +1415,12 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     assert.equal(store.sessionsByPane[paneAgy].provider, 'agy');
     assert.equal(store.sessionsByPane[paneAgy].sessionId, '09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87');
     assert.equal(store.sessionsByPane[paneAgy].active, true);
+    assert.deepEqual(store.sessionsByPane[paneAgy].env, {
+      HTTP_PROXY: 'http://127.0.0.1:7897',
+      HTTPS_PROXY: 'http://127.0.0.1:7897',
+      NO_PROXY: 'localhost,127.0.0.1,::1',
+      GEMINI_CLI_HOME: 'C:\\Users\\dev\\.gemini',
+    });
 
     // 5. Uninstall removes all Winmux session hooks while preserving every user hook.
     const afterUninstall = installer.uninstall();

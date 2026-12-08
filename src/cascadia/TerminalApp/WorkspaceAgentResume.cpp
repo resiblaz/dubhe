@@ -28,6 +28,19 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             return lowered;
         }
 
+        std::wstring toUpperAscii(const std::wstring_view text)
+        {
+            std::wstring upper{ text };
+            for (auto& ch : upper)
+            {
+                if (ch >= L'a' && ch <= L'z')
+                {
+                    ch = static_cast<wchar_t>(ch - L'a' + L'A');
+                }
+            }
+            return upper;
+        }
+
         std::wstring_view trimWhitespace(std::wstring_view text) noexcept
         {
             while (!text.empty() && (text.front() == L' ' || text.front() == L'\t' || text.front() == L'\r' || text.front() == L'\n'))
@@ -49,6 +62,160 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                    (path[2] == L'\\' || path[2] == L'/') &&
                    !path.starts_with(L"\\\\") &&
                    !path.starts_with(L"//");
+        }
+
+        bool hasUnsafeShellCharsOrControl(const std::wstring_view text) noexcept
+        {
+            for (const auto ch : text)
+            {
+                if (ch <= 0x1F || ch == 0x7F)
+                {
+                    return true;
+                }
+            }
+            return text.find_first_of(L"\"'`%$;&|<>(){}\r\n!") != std::wstring_view::npos;
+        }
+
+        bool isProxyEnvKey(const std::wstring_view upperKey) noexcept
+        {
+            return upperKey == L"HTTP_PROXY" ||
+                   upperKey == L"HTTPS_PROXY" ||
+                   upperKey == L"ALL_PROXY" ||
+                   upperKey == L"NO_PROXY";
+        }
+
+        bool isAllowedEnvKeyForProvider(const std::wstring_view provider, const std::wstring_view upperKey) noexcept
+        {
+            if (isProxyEnvKey(upperKey))
+            {
+                return true;
+            }
+            if (provider == ClaudeProvider)
+            {
+                return upperKey == L"CLAUDE_CONFIG_DIR" ||
+                       upperKey == L"ANTHROPIC_BASE_URL" ||
+                       upperKey == L"ANTHROPIC_MODEL" ||
+                       upperKey == L"ANTHROPIC_SMALL_FAST_MODEL" ||
+                       upperKey == L"CLAUDE_CODE_USE_BEDROCK" ||
+                       upperKey == L"CLAUDE_CODE_USE_VERTEX";
+            }
+            if (provider == CodexProvider)
+            {
+                return upperKey == L"CODEX_HOME";
+            }
+            if (provider == AgyProvider)
+            {
+                return upperKey == L"GEMINI_CLI_HOME";
+            }
+            return false;
+        }
+
+        std::wstring sanitizeCapturedEnvValue(const std::wstring_view upperKey, const std::wstring_view rawValue)
+        {
+            const auto value = trimWhitespace(rawValue);
+            if (value.empty() || hasUnsafeShellCharsOrControl(value))
+            {
+                return {};
+            }
+
+            if (upperKey == L"HTTP_PROXY" || upperKey == L"HTTPS_PROXY" || upperKey == L"ALL_PROXY" || upperKey == L"ANTHROPIC_BASE_URL")
+            {
+                if (value.size() > 256 ||
+                    value.find_first_of(L" \t@") != std::wstring_view::npos)
+                {
+                    return {};
+                }
+                const auto lowered = toLowerAscii(value);
+                size_t schemeEnd = std::wstring::npos;
+                if (lowered.starts_with(L"http://"))
+                {
+                    schemeEnd = 7;
+                }
+                else if (lowered.starts_with(L"https://"))
+                {
+                    schemeEnd = 8;
+                }
+                else if (upperKey != L"ANTHROPIC_BASE_URL" && lowered.starts_with(L"socks5://"))
+                {
+                    schemeEnd = 9;
+                }
+                else if (upperKey != L"ANTHROPIC_BASE_URL" && lowered.starts_with(L"socks5h://"))
+                {
+                    schemeEnd = 10;
+                }
+                else if (upperKey != L"ANTHROPIC_BASE_URL" && lowered.starts_with(L"socks4://"))
+                {
+                    schemeEnd = 9;
+                }
+                if (schemeEnd == std::wstring::npos || schemeEnd >= value.size())
+                {
+                    return {};
+                }
+                return std::wstring{ value };
+            }
+
+            if (upperKey == L"NO_PROXY")
+            {
+                if (value.size() > 512)
+                {
+                    return {};
+                }
+                for (const auto ch : value)
+                {
+                    const auto ok = (ch >= L'0' && ch <= L'9') ||
+                                    (ch >= L'a' && ch <= L'z') ||
+                                    (ch >= L'A' && ch <= L'Z') ||
+                                    ch == L'.' || ch == L'_' || ch == L':' ||
+                                    ch == L',' || ch == L'/' || ch == L'*' || ch == L'-';
+                    if (!ok)
+                    {
+                        return {};
+                    }
+                }
+                return std::wstring{ value };
+            }
+
+            if (upperKey == L"CLAUDE_CONFIG_DIR" || upperKey == L"CODEX_HOME" || upperKey == L"GEMINI_CLI_HOME")
+            {
+                if (value.size() > 512 || !isLocalDriveAbsolutePath(value))
+                {
+                    return {};
+                }
+                return std::wstring{ value };
+            }
+
+            if (upperKey == L"ANTHROPIC_MODEL" || upperKey == L"ANTHROPIC_SMALL_FAST_MODEL")
+            {
+                if (value.size() > 128)
+                {
+                    return {};
+                }
+                for (const auto ch : value)
+                {
+                    const auto ok = (ch >= L'0' && ch <= L'9') ||
+                                    (ch >= L'a' && ch <= L'z') ||
+                                    (ch >= L'A' && ch <= L'Z') ||
+                                    ch == L'.' || ch == L'_' || ch == L':' ||
+                                    ch == L'/' || ch == L'-';
+                    if (!ok)
+                    {
+                        return {};
+                    }
+                }
+                return std::wstring{ value };
+            }
+
+            if (upperKey == L"CLAUDE_CODE_USE_BEDROCK" || upperKey == L"CLAUDE_CODE_USE_VERTEX")
+            {
+                const auto lowered = toLowerAscii(value);
+                if (lowered == L"0" || lowered == L"1" || lowered == L"true" || lowered == L"false")
+                {
+                    return lowered;
+                }
+                return {};
+            }
+
+            return {};
         }
 
         std::optional<winrt::guid> tryParsePlainGuid(std::wstring_view text) noexcept
@@ -432,9 +599,61 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         return BuildCodexCommandline(info.SessionId, commandProcessorPath, resolvedCliPath);
     }
 
+    CapturedEnvironment SanitizeCapturedEnvironment(const std::wstring_view provider,
+                                                    const CapturedEnvironment& rawEnvironment)
+    {
+        CapturedEnvironment sanitized;
+        const auto normalizedProvider = toLowerAscii(provider);
+        if (!IsSupportedAutoResumeProvider(normalizedProvider) || rawEnvironment.empty())
+        {
+            return sanitized;
+        }
+
+        for (const auto& [rawKey, rawValue] : rawEnvironment)
+        {
+            const auto upperKey = toUpperAscii(trimWhitespace(rawKey));
+            if (!isAllowedEnvKeyForProvider(normalizedProvider, upperKey))
+            {
+                continue;
+            }
+            if (auto cleanValue = sanitizeCapturedEnvValue(upperKey, rawValue); !cleanValue.empty())
+            {
+                // Prefer canonical uppercase keys when both cases are present.
+                if (rawKey == upperKey || !sanitized.contains(upperKey))
+                {
+                    sanitized.insert_or_assign(upperKey, std::move(cleanValue));
+                }
+            }
+        }
+        return sanitized;
+    }
+
+    CapturedEnvironment FindTrackedEnvironment(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
+                                               const std::unordered_map<winrt::guid, TrackedAgentSession>& trackedSessions)
+    {
+        if (!IsSupportedAutoResume(info))
+        {
+            return {};
+        }
+        const auto it = trackedSessions.find(info.PaneSessionId);
+        if (it == trackedSessions.end())
+        {
+            return {};
+        }
+        const auto& tracked = it->second;
+        const auto normalizedInfoId = NormalizeSessionId(info.Provider, info.SessionId);
+        if (toLowerAscii(tracked.Provider) != toLowerAscii(info.Provider) ||
+            NormalizeSessionId(tracked.Provider, tracked.SessionId) != normalizedInfoId)
+        {
+            return {};
+        }
+        return SanitizeCapturedEnvironment(info.Provider, tracked.Environment);
+    }
+
     winrt::hstring BuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                               const std::wstring_view originalShellCommandline,
-                                              const std::wstring_view resolvedCliPath)
+                                              const std::wstring_view resolvedCliPath,
+                                              const CapturedEnvironment& capturedEnvironment)
     {
         if (!IsSupportedAutoResume(info) || !IsSafeAutoResumeCliPath(resolvedCliPath))
         {
@@ -459,17 +678,21 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             return {};
         }
 
+        std::wstring_view commandName;
         std::wstring resumeArgs;
         if (info.Provider == ClaudeProvider)
         {
+            commandName = ClaudeProvider;
             resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
         }
         else if (info.Provider == CodexProvider)
         {
+            commandName = CodexProvider;
             resumeArgs = fmt::format(FMT_COMPILE(L"resume {}"), normalizedId);
         }
         else if (info.Provider == AgyProvider)
         {
+            commandName = AgyProvider;
             resumeArgs = fmt::format(FMT_COMPILE(L"--conversation {}"), normalizedId);
         }
         else
@@ -477,6 +700,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             return {};
         }
 
+        const auto safeEnv = SanitizeCapturedEnvironment(info.Provider, capturedEnvironment);
         const auto shellPrefix = formatShellPrefix(*parsedShell);
         const auto shellBase = lowerBaseExeName(parsedShell->Executable);
         if (shellBase == L"pwsh" || shellBase == L"powershell")
@@ -490,7 +714,53 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                     return {};
                 }
             }
-            return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -NoExit -Command "& '{}' {}")"), shellPrefix, resolvedCliPath, resumeArgs) };
+            // Prefer the shell's own command resolution (functions/aliases in $PROFILE,
+            // then PATH) so user wrappers (e.g. proxy or launcher functions) run on
+            // auto-resume, falling back to the verified absolute CLI path only if needed.
+            const auto invokeCmd = fmt::format(
+                FMT_COMPILE(L"if (Get-Command {} -ErrorAction SilentlyContinue) {{ & {} {} }} else {{ & '{}' {} }}"),
+                commandName,
+                commandName,
+                resumeArgs,
+                resolvedCliPath,
+                resumeArgs);
+            if (safeEnv.empty())
+            {
+                return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -NoExit -Command "{}")"), shellPrefix, invokeCmd) };
+            }
+
+            std::wstring envSetup;
+            for (const auto& [key, value] : safeEnv)
+            {
+                if (!envSetup.empty())
+                {
+                    envSetup.push_back(L';');
+                }
+                if (isProxyEnvKey(key))
+                {
+                    envSetup.append(fmt::format(
+                        FMT_COMPILE(L"if(-not [Environment]::GetEnvironmentVariable('{}','Process')){{$__d['{}']=[Environment]::GetEnvironmentVariable('{}','Process');[Environment]::SetEnvironmentVariable('{}','{}','Process')}}"),
+                        key,
+                        key,
+                        key,
+                        key,
+                        value));
+                }
+                else
+                {
+                    envSetup.append(fmt::format(
+                        FMT_COMPILE(L"$__d['{}']=[Environment]::GetEnvironmentVariable('{}','Process');[Environment]::SetEnvironmentVariable('{}','{}','Process')"),
+                        key,
+                        key,
+                        key,
+                        value));
+                }
+            }
+            return winrt::hstring{ fmt::format(
+                FMT_COMPILE(LR"({} -NoExit -Command "$__d=@{{}};try{{{};{}}}finally{{foreach($__k in @($__d.Keys)){{if($null -eq $__d[$__k]){{Remove-Item ('Env:'+$__k) -ErrorAction SilentlyContinue}}else{{[Environment]::SetEnvironmentVariable($__k,$__d[$__k],'Process')}}}};Remove-Variable __d,__k -ErrorAction SilentlyContinue}}")"),
+                shellPrefix,
+                envSetup,
+                invokeCmd) };
         }
 
         if (shellBase == L"cmd")
@@ -503,7 +773,37 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                     return {};
                 }
             }
-            return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} /k ""{}" {}")"), shellPrefix, resolvedCliPath, resumeArgs) };
+            if (safeEnv.empty())
+            {
+                return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} /k ""{}" {}")"), shellPrefix, resolvedCliPath, resumeArgs) };
+            }
+
+            std::wstring envSetup;
+            for (const auto& [key, value] : safeEnv)
+            {
+                if (!envSetup.empty())
+                {
+                    envSetup.append(L" & ");
+                }
+                if (isProxyEnvKey(key))
+                {
+                    envSetup.append(fmt::format(FMT_COMPILE(LR"(if not defined {} set "{}={}")"), key, key, value));
+                }
+                else
+                {
+                    envSetup.append(fmt::format(FMT_COMPILE(LR"(set "{}={}")"), key, value));
+                }
+            }
+            const auto innerCmd = parsedShell->Executable.find_first_of(L"\"&|<>;\r\n") == std::wstring::npos ?
+                                      parsedShell->Executable :
+                                      std::wstring{ L"cmd.exe" };
+            return winrt::hstring{ fmt::format(
+                FMT_COMPILE(LR"({} /k ""{}" /d /v:off /s /c "{} & "{}" {}"")"),
+                shellPrefix,
+                innerCmd,
+                envSetup,
+                resolvedCliPath,
+                resumeArgs) };
         }
 
         if (shellBase == L"bash" || shellBase == L"git-bash")
@@ -524,7 +824,35 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                     ch = L'/';
                 }
             }
-            return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "'{}' {}; exec bash -i")"), shellPrefix, slashedCli, resumeArgs) };
+            const auto invokeCmd = fmt::format(
+                FMT_COMPILE(L"if type {} >/dev/null 2>&1; then {} {}; else '{}' {}; fi"),
+                commandName,
+                commandName,
+                resumeArgs,
+                slashedCli,
+                resumeArgs);
+            if (safeEnv.empty())
+            {
+                return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "{}; exec bash -i")"), shellPrefix, invokeCmd) };
+            }
+
+            std::wstring envSetup;
+            for (const auto& [key, value] : safeEnv)
+            {
+                if (!envSetup.empty())
+                {
+                    envSetup.append(L"; ");
+                }
+                if (isProxyEnvKey(key))
+                {
+                    envSetup.append(fmt::format(FMT_COMPILE(L"[ -z ${{{}:+1}} ] && export {}='{}'"), key, key, value));
+                }
+                else
+                {
+                    envSetup.append(fmt::format(FMT_COMPILE(L"export {}='{}'"), key, value));
+                }
+            }
+            return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "({}; {}); exec bash -i")"), shellPrefix, envSetup, invokeCmd) };
         }
 
         return {};
@@ -695,7 +1023,8 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     }
 
     winrt::hstring TryBuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
-                                                 const std::wstring_view originalShellCommandline) noexcept
+                                                 const std::wstring_view originalShellCommandline,
+                                                 const CapturedEnvironment& capturedEnvironment) noexcept
     {
         try
         {
@@ -708,7 +1037,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             {
                 return {};
             }
-            return BuildAutoResumeCommandline(info, originalShellCommandline, cliPath);
+            return BuildAutoResumeCommandline(info, originalShellCommandline, cliPath, capturedEnvironment);
         }
         catch (...)
         {
@@ -792,6 +1121,20 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 session.SessionId = std::wstring{ normalizedSessionId };
                 session.WorkingDirectory = std::wstring{ obj.GetNamedString(L"cwd", L"") };
                 session.TranscriptPath = std::wstring{ obj.GetNamedString(L"transcriptPath", L"") };
+                if (obj.HasKey(L"env") &&
+                    obj.GetNamedValue(L"env").ValueType() == winrt::Windows::Data::Json::JsonValueType::Object)
+                {
+                    CapturedEnvironment rawEnv;
+                    const auto envObj = obj.GetNamedObject(L"env");
+                    for (const auto& envPair : envObj)
+                    {
+                        if (envPair.Value().ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+                        {
+                            rawEnv.insert_or_assign(std::wstring{ envPair.Key() }, std::wstring{ envPair.Value().GetString() });
+                        }
+                    }
+                    session.Environment = SanitizeCapturedEnvironment(provider, rawEnv);
+                }
                 session.Active = obj.GetNamedBoolean(L"active", false);
                 session.UpdatedAtMs = static_cast<int64_t>(obj.GetNamedNumber(L"updatedAt", 0.0));
                 result.insert_or_assign(*paneGuid, std::move(session));

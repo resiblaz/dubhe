@@ -149,7 +149,7 @@ namespace TerminalAppUnitTests
     {
         using Ports = winrt::TerminalApp::implementation::WorkspaceListeningPorts;
 
-        const std::vector<uint32_t> roots{ 100, 200, 300, 400 };
+        const std::vector<uint32_t> roots{ 100, 200, 300, 400, 500, 600 };
         const std::vector<Ports::ProcessRecord> processes{
             // 100: Claude Code hosted via npm cmd/node, currently spawning rg.exe tool call -> stays "claude"
             { 100, 1, L"pwsh.exe" },
@@ -168,10 +168,17 @@ namespace TerminalAppUnitTests
             // 400: False-positive guard: generic Node server living inside a folder named "claude" -> must stay "node"
             { 400, 1, L"pwsh.exe" },
             { 401, 400, L"node.exe", L"node.exe \"C:\\work\\claude\\web-app\\server.js\"" },
+
+            // 500: Idle root pwsh launched by auto-resume after agy exited -> must NOT report ghost "agy"
+            { 500, 1, L"pwsh.exe", LR"(pwsh.exe -NoExit -Command "if (Get-Command agy -ErrorAction SilentlyContinue) { & agy --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 } else { & 'C:\Users\dev\AppData\Local\agy\bin\agy.exe' --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }")" },
+
+            // 600: Root pwsh launched by auto-resume while agy child is still running -> must report "agy"
+            { 600, 1, L"pwsh.exe", LR"(pwsh.exe -NoExit -Command "if (Get-Command agy -ErrorAction SilentlyContinue) { & agy --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }")" },
+            { 601, 600, L"agy.exe", L"\"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe\" --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87" },
         };
 
         const auto mapped = Ports::MapProcessActivityToRoots(roots, processes);
-        VERIFY_ARE_EQUAL(static_cast<size_t>(4), mapped.size());
+        VERIFY_ARE_EQUAL(static_cast<size_t>(6), mapped.size());
 
         VERIFY_IS_TRUE(mapped.at(100).HasActiveChild);
         VERIFY_ARE_EQUAL(std::wstring{ L"claude" }, mapped.at(100).ActiveProcessName);
@@ -184,6 +191,17 @@ namespace TerminalAppUnitTests
 
         VERIFY_IS_TRUE(mapped.at(400).HasActiveChild);
         VERIFY_ARE_EQUAL(std::wstring{ L"node" }, mapped.at(400).ActiveProcessName);
+
+        VERIFY_IS_FALSE(mapped.at(500).HasActiveChild);
+        VERIFY_IS_TRUE(mapped.at(500).ActiveProcessName.empty());
+
+        VERIFY_IS_TRUE(mapped.at(600).HasActiveChild);
+        VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, mapped.at(600).ActiveProcessName);
+
+        const auto runningAgents = Ports::MapRunningAgentsToRoots(roots, processes);
+        VERIFY_IS_FALSE(runningAgents.contains(500));
+        VERIFY_IS_TRUE(runningAgents.contains(600));
+        VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, runningAgents.at(600).front());
     }
 
     void WorkspaceListeningPortsTests::QueriesLiveTcpListener()

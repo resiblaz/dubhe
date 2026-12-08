@@ -195,7 +195,13 @@ namespace winrt::TerminalApp::implementation
             {
                 const auto entry = *matchIt;
                 entries.erase(matchIt);
-                if (const auto resumedCommandline = WorkspaceAgentResume::TryBuildAutoResumeCommandline(entry, controlSettings.DefaultSettings()->Commandline());
+                if (!_SessionRestore().TrackedAgentSessionsLoaded)
+                {
+                    _SessionRestore().TrackedAgentSessions = WorkspaceAgentResume::LoadTrackedAgentSessions();
+                    _SessionRestore().TrackedAgentSessionsLoaded = true;
+                }
+                const auto capturedEnv = WorkspaceAgentResume::FindTrackedEnvironment(entry, _SessionRestore().TrackedAgentSessions);
+                if (const auto resumedCommandline = WorkspaceAgentResume::TryBuildAutoResumeCommandline(entry, controlSettings.DefaultSettings()->Commandline(), capturedEnv);
                     !resumedCommandline.empty())
                 {
                     startupCommandlineOverride = resumedCommandline;

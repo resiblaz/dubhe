@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -19,12 +20,15 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     inline constexpr std::wstring_view ClaudeProvider{ L"claude" };
     inline constexpr std::wstring_view AgyProvider{ L"agy" };
 
+    using CapturedEnvironment = std::map<std::wstring, std::wstring>;
+
     struct TrackedAgentSession
     {
         std::wstring Provider;
         std::wstring SessionId;
         std::wstring WorkingDirectory;
         std::wstring TranscriptPath;
+        CapturedEnvironment Environment;
         bool Active{ false };
         int64_t UpdatedAtMs{ 0 };
     };
@@ -54,6 +58,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     bool IsSafeResolvedCliPath(std::wstring_view path) noexcept;
     bool IsSafeAutoResumeCliPath(std::wstring_view path) noexcept;
 
+    CapturedEnvironment SanitizeCapturedEnvironment(std::wstring_view provider,
+                                                    const CapturedEnvironment& rawEnvironment);
+    CapturedEnvironment FindTrackedEnvironment(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
+                                               const std::unordered_map<winrt::guid, TrackedAgentSession>& trackedSessions);
+
     winrt::hstring BuildCodexCommandline(std::wstring_view sessionId,
                                          std::wstring_view commandProcessorPath,
                                          std::wstring_view resolvedCliPath);
@@ -62,7 +71,8 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                                     std::wstring_view resolvedCliPath);
     winrt::hstring BuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                               std::wstring_view originalShellCommandline,
-                                              std::wstring_view resolvedCliPath);
+                                              std::wstring_view resolvedCliPath,
+                                              const CapturedEnvironment& capturedEnvironment = {});
 
     winrt::hstring ResolveSystemCommandProcessorPath() noexcept;
     winrt::hstring ResolveAgentCliPath(std::wstring_view provider, bool requireAutoResumeSafe = true) noexcept;
@@ -71,7 +81,8 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     bool PassesAutoResumePreflight(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                    std::wstring_view resolvedCliPath) noexcept;
     winrt::hstring TryBuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
-                                                 std::wstring_view originalShellCommandline) noexcept;
+                                                 std::wstring_view originalShellCommandline,
+                                                 const CapturedEnvironment& capturedEnvironment = {}) noexcept;
 
     std::filesystem::path DefaultAgentSessionsPath() noexcept;
     std::unordered_map<winrt::guid, TrackedAgentSession> LoadTrackedAgentSessions(const std::filesystem::path& filePath) noexcept;
