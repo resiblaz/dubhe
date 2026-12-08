@@ -1168,4 +1168,106 @@
   <data name="AgyAccounts_SidebarEmptyTooltip" xml:space="preserve">
     <value>切換或管理 AGY 帳號</value>
   </data>
+  <data name="WorkspaceSidebarUsageFooterLabel.Text" xml:space="preserve">
+    <value>用量</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageFooterDefault" xml:space="preserve">
+    <value>用量</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageFooterWithTokens" xml:space="preserve">
+    <value>用量 {0}</value>
+  </data>
+  <data name="UsageOverlay_Title" xml:space="preserve">
+    <value>用量</value>
+  </data>
+  <data name="UsageOverlay_FilterAll" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="UsageOverlay_TokensLast24h" xml:space="preserve">
+    <value>TOKENS · 近 24 小時</value>
+  </data>
+  <data name="UsageOverlay_TokensLast7d" xml:space="preserve">
+    <value>TOKENS · 近 7 天</value>
+  </data>
+  <data name="UsageOverlay_TokensLast30d" xml:space="preserve">
+    <value>TOKENS · 近 30 天</value>
+  </data>
+  <data name="UsageOverlay_BreakdownLegend" xml:space="preserve">
+    <value>新輸入 {0} · 快取 {1} · 輸出 {2} · 思考 {3}</value>
+  </data>
+  <data name="UsageOverlay_ScopeWithCache" xml:space="preserve">
+    <value>{0} · 快取命中 {1}%</value>
+  </data>
+  <data name="UsageOverlay_PeakHour" xml:space="preserve">
+    <value>峰值時段 · {0} · {1} tokens</value>
+  </data>
+  <data name="UsageOverlay_PeakDay" xml:space="preserve">
+    <value>峰值日期 · {0} · {1} tokens</value>
+  </data>
+  <data name="UsageOverlay_ByModel" xml:space="preserve">
+    <value>按模型分佈</value>
+  </data>
+  <data name="UsageOverlay_ModelCount" xml:space="preserve">
+    <value>{0} 個模型</value>
+  </data>
+  <data name="UsageOverlay_NoModels" xml:space="preserve">
+    <value>該時段暫無模型 Token 紀錄</value>
+  </data>
+  <data name="UsageOverlay_BadgeEstimate" xml:space="preserve">
+    <value>本機估算</value>
+  </data>
+  <data name="UsageOverlay_BadgeLiveQuota" xml:space="preserve">
+    <value>即時配額</value>
+  </data>
+  <data name="UsageOverlay_BadgeLocal" xml:space="preserve">
+    <value>本機日誌</value>
+  </data>
+  <data name="UsageOverlay_BadgeThirdPartyApi" xml:space="preserve">
+    <value>API · {0}</value>
+  </data>
+  <data name="UsageOverlay_BadgeLowQuota" xml:space="preserve">
+    <value>配額緊張</value>
+  </data>
+  <data name="UsageOverlay_CacheHit" xml:space="preserve">
+    <value>快取命中率</value>
+  </data>
+  <data name="UsageOverlay_EstWeeklyCost" xml:space="preserve">
+    <value>估算週費用</value>
+  </data>
+  <data name="UsageOverlay_WeeklyQuota" xml:space="preserve">
+    <value>週配額</value>
+  </data>
+  <data name="UsageOverlay_Window5h" xml:space="preserve">
+    <value>5h 視窗</value>
+  </data>
+  <data name="UsageOverlay_AgyRemaining5h" xml:space="preserve">
+    <value>5h 剩餘</value>
+  </data>
+  <data name="UsageOverlay_AgyRemainingWeekly" xml:space="preserve">
+    <value>週剩餘</value>
+  </data>
+  <data name="UsageOverlay_AgySwitchAccount" xml:space="preserve">
+    <value>切換帳號</value>
+  </data>
+  <data name="UsageOverlay_Activity7d" xml:space="preserve">
+    <value>7日活躍</value>
+  </data>
+  <data name="UsageOverlay_ActivityFormat" xml:space="preserve">
+    <value>{0} 輪 · {1} 工作階段</value>
+  </data>
+  <data name="UsageOverlay_Tokens24h7d" xml:space="preserve">
+    <value>24h / 7d</value>
+  </data>
+  <data name="UsageOverlay_FooterSource" xml:space="preserve">
+    <value>本機離線統計 · ~/.claude · ~/.codex · ~/.gemini</value>
+  </data>
+  <data name="UsageOverlay_FooterIndexStats" xml:space="preserve">
+    <value>本機 SQLite/JSONL 增量索引 · 快取命中 {0}% ({1}ms)</value>
+  </data>
+  <data name="UsageOverlay_FooterTotal" xml:space="preserve">
+    <value>估算週總費用 ~{0} · 綜合快取命中 {1}%</value>
+  </data>
+  <data name="UsageOverlay_FooterTotalWindow" xml:space="preserve">
+    <value>估算 {0} ~{1} · 綜合快取命中 {2}%</value>
+  </data>
 </root>

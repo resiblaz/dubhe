@@ -1459,6 +1459,36 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="UsageOverlay_TokensLast7d" xml:space="preserve">
     <value>TOKENS · LAST 7D</value>
   </data>
+  <data name="UsageOverlay_TokensLast30d" xml:space="preserve">
+    <value>TOKENS · LAST 30D</value>
+  </data>
+  <data name="UsageOverlay_BreakdownLegend" xml:space="preserve">
+    <value>In {0} · Cache {1} · Out {2} · Think {3}</value>
+  </data>
+  <data name="UsageOverlay_ScopeWithCache" xml:space="preserve">
+    <value>{0} · Cache {1}%</value>
+  </data>
+  <data name="UsageOverlay_BadgeThirdPartyApi" xml:space="preserve">
+    <value>API · {0}</value>
+  </data>
+  <data name="UsageOverlay_BadgeLowQuota" xml:space="preserve">
+    <value>LOW QUOTA</value>
+  </data>
+  <data name="UsageOverlay_AgyRemaining5h" xml:space="preserve">
+    <value>5h Left</value>
+  </data>
+  <data name="UsageOverlay_AgyRemainingWeekly" xml:space="preserve">
+    <value>Wk Left</value>
+  </data>
+  <data name="UsageOverlay_AgySwitchAccount" xml:space="preserve">
+    <value>Switch</value>
+  </data>
+  <data name="UsageOverlay_FooterIndexStats" xml:space="preserve">
+    <value>Local SQLite/JSONL · cached {0}% ({1}ms)</value>
+  </data>
+  <data name="UsageOverlay_FooterTotalWindow" xml:space="preserve">
+    <value>Est. {0} ~{1} · Cache {2}%</value>
+  </data>
   <data name="UsageOverlay_PeakHour" xml:space="preserve">
     <value>Peak hour · {0} · {1} tokens</value>
   </data>

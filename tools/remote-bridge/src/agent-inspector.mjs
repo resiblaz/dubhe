@@ -2,8 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  agyLinePreFilter,
+  claudeLinePreFilter,
+  claudeSessionKey,
+  codexLinePreFilter,
   estimateTokenCostUsd,
   floorToHourMs,
+  isBetterClaudeEntry,
   listRecentFiles,
   listRecentFilesAsync,
   pad2,
@@ -12,6 +17,8 @@ import {
   parseCodexTokenLines,
   parseTimestampMs,
   readJsonSafe,
+  readLinesFiltered,
+  readLinesFilteredAsync,
   readTailLines,
   readTailLinesAsync,
   roundUsd,
@@ -184,6 +191,7 @@ export class AgentInspector {
           totalTokens: 0,
           inputTokens: 0,
           outputTokens: 0,
+          reasoningTokens: 0,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
           estimatedCostUsd: 0,
@@ -193,6 +201,7 @@ export class AgentInspector {
       entry.totalTokens += ev.total;
       entry.inputTokens += ev.input;
       entry.outputTokens += ev.output;
+      entry.reasoningTokens += ev.reasoning || 0;
       entry.cacheReadTokens += ev.cacheRead;
       entry.cacheWriteTokens += ev.cacheWrite;
       entry.estimatedCostUsd += costUsd;
@@ -239,8 +248,8 @@ export class AgentInspector {
 
     const totalPromptWeek =
       (claude.week.inputTokens + claude.week.cacheReadTokens + claude.week.cacheWriteTokens) +
-      codex.week.inputTokens +
-      (agy.week.inputTokens + agy.week.cacheReadTokens);
+      (codex.week.inputTokens + codex.week.cacheReadTokens + (codex.week.cacheWriteTokens || 0)) +
+      (agy.week.inputTokens + agy.week.cacheReadTokens + (agy.week.cacheWriteTokens || 0));
     const totalCacheReadWeek =
       claude.week.cacheReadTokens + codex.week.cacheReadTokens + agy.week.cacheReadTokens;
 
@@ -270,7 +279,7 @@ export class AgentInspector {
     }
     const parsed = await parser(file);
     this._fileCache.set(file.path, { mtimeMs: file.mtimeMs, size: file.size, parsed });
-    if (this._fileCache.size > 256) {
+    if (this._fileCache.size > 4096) {
       const oldestKey = this._fileCache.keys().next().value;
       if (oldestKey) this._fileCache.delete(oldestKey);
     }
@@ -284,7 +293,7 @@ export class AgentInspector {
     }
     const parsed = parser(file);
     this._fileCache.set(file.path, { mtimeMs: file.mtimeMs, size: file.size, parsed });
-    if (this._fileCache.size > 256) {
+    if (this._fileCache.size > 4096) {
       const oldestKey = this._fileCache.keys().next().value;
       if (oldestKey) this._fileCache.delete(oldestKey);
     }
@@ -402,63 +411,95 @@ export class AgentInspector {
     const cutoff24h = nowMs - 24 * 3600 * 1000;
     const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
 
-    const today = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
-    const last24h = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
-    const week = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const today = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const last24h = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const week = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
     const timelineEvents = [];
     let latestSession = null;
     let cost24h = 0;
     let costWeek = 0;
-    let sessions7d = 0;
+    const weekSessionKeys = new Set();
     let latestUpdatedAt = 0;
 
+    // Cross-file global message.id deduplication (keep highest output+reasoning, tie-break highest total).
+    const deduped = [];
+    const globalMsgIdToIndex = new Map();
     for (const parsed of parsedList) {
-      let sessionTokens = 0;
-      let hasWeekEvent = false;
+      const sessionKey = parsed.sessionKey || '';
       for (const e of parsed.entries) {
-        if (e.ts < cutoff7d) continue;
-        hasWeekEvent = true;
-        if (e.ts > latestUpdatedAt) latestUpdatedAt = e.ts;
         const model = e.model || parsed.sessionModel || modelCfg.currentModel || 'claude';
-        const cost = estimateTokenCostUsd('claude', model, e);
-
-        week.inputTokens += e.input;
-        week.outputTokens += e.output;
-        week.cacheReadTokens += e.cacheRead;
-        week.cacheWriteTokens += e.cacheWrite;
-        week.totalTokens += e.total;
-        week.turns += 1;
-        costWeek += cost;
-
-        if (e.ts >= cutoff24h) {
-          last24h.inputTokens += e.input;
-          last24h.outputTokens += e.output;
-          last24h.cacheReadTokens += e.cacheRead;
-          last24h.cacheWriteTokens += e.cacheWrite;
-          last24h.totalTokens += e.total;
-          last24h.turns += 1;
-          cost24h += cost;
+        const wrapped = { ...e, model, sessionKey, sessionUpdatedAt: parsed.sessionUpdatedAt };
+        if (e.msgId) {
+          const existingIdx = globalMsgIdToIndex.get(e.msgId);
+          if (existingIdx !== undefined) {
+            if (isBetterClaudeEntry(wrapped, deduped[existingIdx])) {
+              deduped[existingIdx] = wrapped;
+            }
+            continue;
+          }
+          globalMsgIdToIndex.set(e.msgId, deduped.length);
         }
-
-        if (e.ts >= todayStart) {
-          today.inputTokens += e.input;
-          today.outputTokens += e.output;
-          today.cacheReadTokens += e.cacheRead;
-          today.cacheWriteTokens += e.cacheWrite;
-          today.totalTokens += e.total;
-          today.turns += 1;
-        }
-        sessionTokens += e.total;
-        timelineEvents.push({ ...e, model });
+        deduped.push(wrapped);
       }
-      if (hasWeekEvent) sessions7d += 1;
+    }
 
-      if (!latestSession && parsed.entries.length > 0) {
+    const sessionTotals = new Map();
+    const sessionTurns = new Map();
+    const sessionLatest = new Map();
+
+    for (const e of deduped) {
+      if (e.ts < cutoff7d) continue;
+      if (e.ts > latestUpdatedAt) latestUpdatedAt = e.ts;
+      const cost = estimateTokenCostUsd('claude', e.model, e);
+
+      week.inputTokens += e.input;
+      week.outputTokens += e.output;
+      week.reasoningTokens += e.reasoning || 0;
+      week.cacheReadTokens += e.cacheRead;
+      week.cacheWriteTokens += e.cacheWrite;
+      week.totalTokens += e.total;
+      week.turns += 1;
+      costWeek += cost;
+
+      if (e.ts >= cutoff24h) {
+        last24h.inputTokens += e.input;
+        last24h.outputTokens += e.output;
+        last24h.reasoningTokens += e.reasoning || 0;
+        last24h.cacheReadTokens += e.cacheRead;
+        last24h.cacheWriteTokens += e.cacheWrite;
+        last24h.totalTokens += e.total;
+        last24h.turns += 1;
+        cost24h += cost;
+      }
+
+      if (e.ts >= todayStart) {
+        today.inputTokens += e.input;
+        today.outputTokens += e.output;
+        today.reasoningTokens += e.reasoning || 0;
+        today.cacheReadTokens += e.cacheRead;
+        today.cacheWriteTokens += e.cacheWrite;
+        today.totalTokens += e.total;
+        today.turns += 1;
+      }
+
+      const sk = e.sessionKey || `anon:${deduped.indexOf(e)}`;
+      weekSessionKeys.add(sk);
+      sessionTotals.set(sk, (sessionTotals.get(sk) || 0) + e.total);
+      sessionTurns.set(sk, (sessionTurns.get(sk) || 0) + 1);
+      const prevMeta = sessionLatest.get(sk);
+      if (!prevMeta || e.ts >= prevMeta.updatedAt) {
+        sessionLatest.set(sk, { model: e.model, updatedAt: e.ts });
+      }
+      timelineEvents.push(e);
+    }
+
+    for (const [sk, meta] of sessionLatest.entries()) {
+      if (!latestSession || meta.updatedAt > latestSession.updatedAt) {
         latestSession = {
-          model: parsed.sessionModel || modelCfg.currentModel,
-          totalTokens: sessionTokens,
-          turns: parsed.entries.length,
-          updatedAt: parsed.sessionUpdatedAt,
+          model: meta.model || modelCfg.currentModel,
+          totalTokens: sessionTotals.get(sk) || 0,
+          turns: sessionTurns.get(sk) || 0,
+          updatedAt: meta.updatedAt,
         };
       }
     }
@@ -479,7 +520,7 @@ export class AgentInspector {
         estimatedCost24hUsd: roundUsd(cost24h),
         estimatedCostWeekUsd: roundUsd(costWeek),
         cacheHitPercent,
-        sessions7d,
+        sessions7d: weekSessionKeys.size,
         turns7d: week.turns,
         updatedAt: latestUpdatedAt || latestSession?.updatedAt || 0,
       },
@@ -490,9 +531,12 @@ export class AgentInspector {
     const modelCfg = this._readClaudeModelConfig();
     const projectsDir = path.join(this.claudeDir, 'projects');
     const sevenDaysMs = 7 * 24 * 3600 * 1000;
-    const files = listRecentFiles(projectsDir, '.jsonl', sevenDaysMs, 80);
+    const files = listRecentFiles(projectsDir, '.jsonl', sevenDaysMs, 2000, null, 8);
     const parsedList = files.map((file) =>
-      this._getCachedFileParse(file, (f) => parseClaudeUsageLines(readTailLines(f.path, 1024 * 1024), f.mtimeMs, modelCfg.currentModel))
+      this._getCachedFileParse(file, (f) => ({
+        ...parseClaudeUsageLines(readLinesFiltered(f.path, claudeLinePreFilter), f.mtimeMs, modelCfg.currentModel),
+        sessionKey: claudeSessionKey(f.path),
+      }))
     );
     return this._aggregateClaudeParsed(parsedList, modelCfg, nowMs);
   }
@@ -501,13 +545,14 @@ export class AgentInspector {
     const modelCfg = this._readClaudeModelConfig();
     const projectsDir = path.join(this.claudeDir, 'projects');
     const sevenDaysMs = 7 * 24 * 3600 * 1000;
-    const files = await listRecentFilesAsync(projectsDir, '.jsonl', sevenDaysMs, 80);
+    const files = await listRecentFilesAsync(projectsDir, '.jsonl', sevenDaysMs, 2000, null, 8);
     const parsedList = [];
     for (const file of files) {
       parsedList.push(
-        await this._getCachedFileParseAsync(file, async (f) =>
-          parseClaudeUsageLines(await readTailLinesAsync(f.path, 1024 * 1024), f.mtimeMs, modelCfg.currentModel)
-        )
+        await this._getCachedFileParseAsync(file, async (f) => ({
+          ...parseClaudeUsageLines(await readLinesFilteredAsync(f.path, claudeLinePreFilter), f.mtimeMs, modelCfg.currentModel),
+          sessionKey: claudeSessionKey(f.path),
+        }))
       );
     }
     return this._aggregateClaudeParsed(parsedList, modelCfg, nowMs);
@@ -518,10 +563,11 @@ export class AgentInspector {
     const cutoff24h = nowMs - 24 * 3600 * 1000;
     const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
 
-    const today = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0, sessions: 0 };
-    const last24h = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0, sessions: 0 };
-    const week = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0, sessions: 0 };
+    const today = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, sessions: 0 };
+    const last24h = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, sessions: 0 };
+    const week = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, sessions: 0 };
     const timelineEvents = [];
+    const seenResponseIds = new Set();
     let latestSession = null;
     let latestRateLimits = null;
     let latestRateLimitsUpdatedAt = 0;
@@ -534,68 +580,82 @@ export class AgentInspector {
       const lastEvent = events.length > 0 ? events[events.length - 1] : null;
       const effectiveModel = sessionModel || modelCfg.currentModel || 'codex';
 
-      if (lastEvent) {
-        if (lastTs > latestUpdatedAt) latestUpdatedAt = lastTs;
-        week.inputTokens += lastEvent.input;
-        week.outputTokens += lastEvent.output;
-        week.cacheReadTokens += lastEvent.cached;
-        week.totalTokens += lastEvent.total;
-        week.sessions += 1;
-
-        // Compute only today's delta for multi-day resumed sessions instead of counting cumulative history.
-        if (lastEvent.ts >= todayStart) {
-          let preToday = null;
-          for (const ev of events) {
-            if (ev.ts < todayStart) preToday = ev;
-          }
-          const baseInput = preToday ? preToday.input : 0;
-          const baseOutput = preToday ? preToday.output : 0;
-          const baseCached = preToday ? preToday.cached : 0;
-          const baseTotal = preToday ? preToday.total : 0;
-          today.inputTokens += Math.max(0, lastEvent.input - baseInput);
-          today.outputTokens += Math.max(0, lastEvent.output - baseOutput);
-          today.cacheReadTokens += Math.max(0, lastEvent.cached - baseCached);
-          today.totalTokens += Math.max(0, lastEvent.total - baseTotal);
-          today.sessions += 1;
-        }
-
-        let had24h = false;
-        for (const d of deltas) {
-          if (d.ts < cutoff7d) continue;
-          const model = d.model || effectiveModel;
-          const cost = estimateTokenCostUsd('codex', model, d);
-          costWeek += cost;
-          if (d.ts >= cutoff24h) {
-            had24h = true;
-            last24h.inputTokens += d.input;
-            last24h.outputTokens += d.output;
-            last24h.cacheReadTokens += d.cacheRead;
-            last24h.totalTokens += d.total;
-            cost24h += cost;
-          }
-          timelineEvents.push({ ...d, model });
-        }
-        if (had24h) last24h.sessions += 1;
-
-        if (!latestSession) {
-          latestSession = {
-            model: effectiveModel,
-            totalTokens: lastEvent.total,
-            inputTokens: lastEvent.input,
-            outputTokens: lastEvent.output,
-            contextWindow,
-            updatedAt: lastTs,
-          };
+      if (sessionRateLimits) {
+        const rlTs = rateLimitsUpdatedAt || lastTs || 0;
+        if (!latestRateLimits || rlTs >= latestRateLimitsUpdatedAt) {
+          latestRateLimits = this._normalizeCodexRateLimits(sessionRateLimits);
+          latestRateLimitsUpdatedAt = rlTs;
         }
       }
 
-      if (!latestRateLimits && sessionRateLimits) {
-        latestRateLimits = this._normalizeCodexRateLimits(sessionRateLimits);
-        latestRateLimitsUpdatedAt = rateLimitsUpdatedAt || lastTs;
+      let hadWeek = false;
+      let had24h = false;
+      let hadToday = false;
+      let sessionMaxTs = 0;
+
+      for (const d of deltas) {
+        if (d.responseId) {
+          if (seenResponseIds.has(d.responseId)) continue;
+          seenResponseIds.add(d.responseId);
+        }
+        if (d.ts < cutoff7d) continue;
+        hadWeek = true;
+        if (d.ts > sessionMaxTs) sessionMaxTs = d.ts;
+        if (d.ts > latestUpdatedAt) latestUpdatedAt = d.ts;
+
+        const model = d.model || effectiveModel;
+        const cost = estimateTokenCostUsd('codex', model, d);
+
+        week.inputTokens += d.input;
+        week.outputTokens += d.output;
+        week.reasoningTokens += d.reasoning || 0;
+        week.cacheReadTokens += d.cacheRead;
+        week.cacheWriteTokens += d.cacheWrite || 0;
+        week.totalTokens += d.total;
+        costWeek += cost;
+
+        if (d.ts >= cutoff24h) {
+          had24h = true;
+          last24h.inputTokens += d.input;
+          last24h.outputTokens += d.output;
+          last24h.reasoningTokens += d.reasoning || 0;
+          last24h.cacheReadTokens += d.cacheRead;
+          last24h.cacheWriteTokens += d.cacheWrite || 0;
+          last24h.totalTokens += d.total;
+          cost24h += cost;
+        }
+
+        if (d.ts >= todayStart) {
+          hadToday = true;
+          today.inputTokens += d.input;
+          today.outputTokens += d.output;
+          today.reasoningTokens += d.reasoning || 0;
+          today.cacheReadTokens += d.cacheRead;
+          today.cacheWriteTokens += d.cacheWrite || 0;
+          today.totalTokens += d.total;
+        }
+
+        timelineEvents.push({ ...d, model });
+      }
+
+      if (hadWeek) week.sessions += 1;
+      if (had24h) last24h.sessions += 1;
+      if (hadToday) today.sessions += 1;
+
+      if (lastEvent && (!latestSession || (sessionMaxTs || lastTs) > latestSession.updatedAt)) {
+        latestSession = {
+          model: effectiveModel,
+          totalTokens: lastEvent.total,
+          inputTokens: lastEvent.input,
+          outputTokens: lastEvent.output,
+          contextWindow,
+          updatedAt: sessionMaxTs || lastTs,
+        };
       }
     }
 
-    const cacheHitPercent = week.inputTokens > 0 ? Math.round((week.cacheReadTokens / week.inputTokens) * 100) : 0;
+    const promptTotal = week.inputTokens + week.cacheWriteTokens + week.cacheReadTokens;
+    const cacheHitPercent = promptTotal > 0 ? Math.round((week.cacheReadTokens / promptTotal) * 100) : 0;
 
     return {
       timelineEvents,
@@ -619,27 +679,44 @@ export class AgentInspector {
     };
   }
 
+  _mergeFileLists(lists) {
+    const byPath = new Map();
+    for (const list of lists) {
+      for (const f of list) {
+        if (!byPath.has(f.path)) byPath.set(f.path, f);
+      }
+    }
+    return Array.from(byPath.values()).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }
+
   _readCodexUsage(nowMs = Date.now()) {
     const modelCfg = this._readCodexModelConfig();
-    const sessionsDir = path.join(this.codexDir, 'sessions');
     const sevenDaysMs = 7 * 24 * 3600 * 1000;
-    const files = listRecentFiles(sessionsDir, '.jsonl', sevenDaysMs, 80);
+    const files = this._mergeFileLists([
+      listRecentFiles(path.join(this.codexDir, 'sessions'), '.jsonl', sevenDaysMs, 2000, null, 8),
+      listRecentFiles(path.join(this.codexDir, 'archived_sessions'), '.jsonl', sevenDaysMs, 2000, null, 8),
+    ]);
     const parsedList = files.map((file) =>
-      this._getCachedFileParse(file, (f) => parseCodexTokenLines(readTailLines(f.path, 1024 * 1024), f.mtimeMs, modelCfg.currentModel))
+      this._getCachedFileParse(file, (f) =>
+        parseCodexTokenLines(readLinesFiltered(f.path, codexLinePreFilter), f.mtimeMs, modelCfg.currentModel)
+      )
     );
     return this._aggregateCodexParsed(parsedList, modelCfg, nowMs);
   }
 
   async _readCodexUsageAsync(nowMs = Date.now()) {
     const modelCfg = this._readCodexModelConfig();
-    const sessionsDir = path.join(this.codexDir, 'sessions');
     const sevenDaysMs = 7 * 24 * 3600 * 1000;
-    const files = await listRecentFilesAsync(sessionsDir, '.jsonl', sevenDaysMs, 80);
+    const [activeFiles, archivedFiles] = await Promise.all([
+      listRecentFilesAsync(path.join(this.codexDir, 'sessions'), '.jsonl', sevenDaysMs, 2000, null, 8),
+      listRecentFilesAsync(path.join(this.codexDir, 'archived_sessions'), '.jsonl', sevenDaysMs, 2000, null, 8),
+    ]);
+    const files = this._mergeFileLists([activeFiles, archivedFiles]);
     const parsedList = [];
     for (const file of files) {
       parsedList.push(
         await this._getCachedFileParseAsync(file, async (f) =>
-          parseCodexTokenLines(await readTailLinesAsync(f.path, 1024 * 1024), f.mtimeMs, modelCfg.currentModel)
+          parseCodexTokenLines(await readLinesFilteredAsync(f.path, codexLinePreFilter), f.mtimeMs, modelCfg.currentModel)
         )
       );
     }
@@ -666,9 +743,9 @@ export class AgentInspector {
     const cutoff24h = nowMs - 24 * 3600 * 1000;
     const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
 
-    const today = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0, turns: 0 };
-    const last24h = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0, turns: 0 };
-    const week = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, totalTokens: 0, turns: 0 };
+    const today = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const last24h = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const week = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
     const timelineEvents = [];
     let latestModel = modelCfg.currentModel;
     let latestSessionTokens = 0;
@@ -689,7 +766,9 @@ export class AgentInspector {
 
         week.inputTokens += e.input;
         week.outputTokens += e.output;
+        week.reasoningTokens += e.reasoning || 0;
         week.cacheReadTokens += e.cacheRead;
+        week.cacheWriteTokens += e.cacheWrite || 0;
         week.totalTokens += e.total;
         week.turns += 1;
         costWeek += cost;
@@ -697,7 +776,9 @@ export class AgentInspector {
         if (e.ts >= cutoff24h) {
           last24h.inputTokens += e.input;
           last24h.outputTokens += e.output;
+          last24h.reasoningTokens += e.reasoning || 0;
           last24h.cacheReadTokens += e.cacheRead;
+          last24h.cacheWriteTokens += e.cacheWrite || 0;
           last24h.totalTokens += e.total;
           last24h.turns += 1;
           cost24h += cost;
@@ -705,7 +786,9 @@ export class AgentInspector {
         if (e.ts >= todayStart) {
           today.inputTokens += e.input;
           today.outputTokens += e.output;
+          today.reasoningTokens += e.reasoning || 0;
           today.cacheReadTokens += e.cacheRead;
+          today.cacheWriteTokens += e.cacheWrite || 0;
           today.totalTokens += e.total;
           today.turns += 1;
         }
@@ -728,7 +811,7 @@ export class AgentInspector {
       week.turns = historyCounts.totalRecentTurns;
     }
 
-    const promptTotal = week.inputTokens + week.cacheReadTokens;
+    const promptTotal = week.inputTokens + week.cacheWriteTokens + week.cacheReadTokens;
     const cacheHitPercent = promptTotal > 0 ? Math.round((week.cacheReadTokens / promptTotal) * 100) : 0;
 
     return {
@@ -808,13 +891,30 @@ export class AgentInspector {
     return { todayTurns, totalRecentTurns, lastActiveAt };
   }
 
+  _selectPreferredAgyTranscripts(files) {
+    // When both transcript_full.jsonl and transcript.jsonl exist in the same conversation dir, prefer transcript_full.jsonl.
+    const byDir = new Map();
+    for (const f of files) {
+      const dir = path.dirname(f.path);
+      const isFull = path.basename(f.path) === 'transcript_full.jsonl';
+      const existing = byDir.get(dir);
+      if (!existing || (isFull && path.basename(existing.path) !== 'transcript_full.jsonl')) {
+        byDir.set(dir, f);
+      }
+    }
+    return Array.from(byDir.values()).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }
+
   _readAgyUsage(nowMs = Date.now()) {
     const modelCfg = this._readAgyModelConfig();
     const brainDir = path.join(this.agyDir, 'brain');
     const sevenDaysMs = 7 * 24 * 3600 * 1000;
-    const files = listRecentFiles(brainDir, '.jsonl', sevenDaysMs, 80, 'transcript.jsonl');
+    const rawFiles = listRecentFiles(brainDir, '.jsonl', sevenDaysMs, 2000, ['transcript_full.jsonl', 'transcript.jsonl'], 8);
+    const files = this._selectPreferredAgyTranscripts(rawFiles);
     const parsedTranscripts = files.map((file) =>
-      this._getCachedFileParse(file, (f) => parseAgyTranscriptLines(readTailLines(f.path, 1536 * 1024), f.mtimeMs, modelCfg.currentModel))
+      this._getCachedFileParse(file, (f) =>
+        parseAgyTranscriptLines(readLinesFiltered(f.path, agyLinePreFilter), f.mtimeMs, modelCfg.currentModel)
+      )
     );
     const historyCounts = this._readAgyHistoryFallback(startOfTodayMs(nowMs));
     return this._aggregateAgyParsed(parsedTranscripts, historyCounts, modelCfg, nowMs);
@@ -824,12 +924,13 @@ export class AgentInspector {
     const modelCfg = this._readAgyModelConfig();
     const brainDir = path.join(this.agyDir, 'brain');
     const sevenDaysMs = 7 * 24 * 3600 * 1000;
-    const files = await listRecentFilesAsync(brainDir, '.jsonl', sevenDaysMs, 80, 'transcript.jsonl');
+    const rawFiles = await listRecentFilesAsync(brainDir, '.jsonl', sevenDaysMs, 2000, ['transcript_full.jsonl', 'transcript.jsonl'], 8);
+    const files = this._selectPreferredAgyTranscripts(rawFiles);
     const parsedTranscripts = [];
     for (const file of files) {
       parsedTranscripts.push(
         await this._getCachedFileParseAsync(file, async (f) =>
-          parseAgyTranscriptLines(await readTailLinesAsync(f.path, 1536 * 1024), f.mtimeMs, modelCfg.currentModel)
+          parseAgyTranscriptLines(await readLinesFilteredAsync(f.path, agyLinePreFilter), f.mtimeMs, modelCfg.currentModel)
         )
       );
     }

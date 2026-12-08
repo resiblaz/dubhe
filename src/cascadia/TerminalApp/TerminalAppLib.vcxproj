@@ -139,6 +139,7 @@
     <ClInclude Include="WorkspaceRemoteBridge.h" />
     <ClInclude Include="WorkspaceAgentResume.h" />
     <ClInclude Include="WorkspaceProxyConfig.h" />
+    <ClInclude Include="WorkspaceLiveQuota.h" />
     <ClInclude Include="WorkspaceUsageInspector.h" />
     <ClInclude Include="AgyAccountsPane.h" />
     <ClInclude Include="AgyAccountStore.h" />
@@ -355,6 +356,7 @@
     <ClCompile Include="WorkspaceRemoteBridge.cpp" />
     <ClCompile Include="WorkspaceAgentResume.cpp" />
     <ClCompile Include="WorkspaceProxyConfig.cpp" />
+    <ClCompile Include="WorkspaceLiveQuota.cpp" />
     <ClCompile Include="WorkspaceUsageInspector.cpp" />
     <ClCompile Include="WorkspaceAutomation.cpp" />
     <ClCompile Include="WorkspaceAutomationController.cpp" />

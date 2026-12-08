@@ -21,6 +21,7 @@
 #include "WorkspaceSidebar.h"
 #include "WorkspaceProxyConfig.h"
 #include "WorkspaceUsageInspector.h"
+#include "AgyAccountsPane.h"
 
 #include "WindowsPackageManagerFactory.h"
 
@@ -363,10 +364,11 @@ namespace winrt::TerminalApp::implementation
         bool _desktopUsageFeatureEnabled{ false };
         bool _usageOverlayLoaded{ false };
         bool _usageOverlayOpen{ false };
-        bool _usageRange7d{ false };
+        std::wstring _usageRange{ L"24h" };
         std::wstring _usageProviderFilter{ L"all" };
         uint64_t _usageRefreshGeneration{ 0 };
         WorkspaceUsageSnapshot _usageSnapshot{};
+        std::optional<::TerminalApp::AgyAccounts::AccountList> _usageAgyAccounts{};
 
         bool _workspaceInputOverlayLoaded{ false };
         bool _workspaceInputOverlayOpen{ false };
@@ -555,7 +557,7 @@ namespace winrt::TerminalApp::implementation
         void _WorkspaceJumpToNextAttentionRequested(const TerminalApp::WorkspaceSidebar& sender, const IInspectable& eventArgs);
         void _ToggleUsageOverlay();
         void _SetUsageOverlayOpen(bool open);
-        safe_void_coroutine _RefreshUsageOverlayAsync(bool updateOverlayUi);
+        safe_void_coroutine _RefreshUsageOverlayAsync(bool updateOverlayUi, bool forceLiveQuota = false);
         void _RenderUsageOverlay();
         void _UsageOverlayBackdrop_PointerPressed(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
         void _UsageOverlayCard_PointerPressed(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::Input::PointerRoutedEventArgs& args);
@@ -564,10 +566,12 @@ namespace winrt::TerminalApp::implementation
         void _UsageClose_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageRange1d_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageRange7d_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageRange30d_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageFilterAll_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageFilterClaude_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageFilterCodex_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageFilterAgy_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageAgySwitchAccount_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _HandleAgentStateUpdate(const TerminalApp::WorkspaceItemViewModel& item,
                                      const winrt::com_ptr<Tab>& tab,
                                      const std::shared_ptr<Pane>& pane,

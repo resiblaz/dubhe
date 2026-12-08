@@ -5,6 +5,7 @@
 #include "../TerminalApp/AgyQuota.h"
 #include "../TerminalApp/AgyAccountSwitch.h"
 #include "../TerminalApp/WorkspaceAgentResume.h"
+#include "../TerminalApp/WorkspaceLiveQuota.h"
 #include "../TerminalApp/WorkspaceProxyConfig.h"
 
 #include <winsock2.h>
@@ -1379,6 +1380,76 @@ namespace TerminalAppLocalTests
                 VERIFY_IS_TRUE(proxiedLogin.find(L"calc") == std::wstring::npos);
                 VERIFY_IS_TRUE(proxiedLogin.find(L"GEMINI_CLI_HOME") == std::wstring::npos);
             }
+        }
+
+        TEST_METHOD(WorkspaceLiveQuotaParsesCodexRpcAndClaudeUsage)
+        {
+            namespace LiveQuota = winrt::TerminalApp::implementation::WorkspaceLiveQuota;
+            const int64_t nowMs = 1'775'000'000'000ll;
+
+            // 1. Codex app-server JSON-RPC parser: prefers "codex" limit entry, normalizes 5h/7d windows, formats plan label
+            const std::string accountResp = R"({
+                "id": 2,
+                "result": {
+                    "account": {
+                        "email": "dev@example.com",
+                        "planType": "pro"
+                    }
+                }
+            })";
+            const std::string limitsResp = R"({
+                "id": 3,
+                "result": {
+                    "rateLimitsByLimitId": {
+                        "spark": {
+                            "primary": { "usedPercent": 99, "windowDurationMins": 300, "resetsAt": 1775010000 }
+                        },
+                        "codex": {
+                            "planType": "pro",
+                            "primary": { "usedPercent": 64, "windowDurationMins": 10080, "resetsAt": 1775500000 },
+                            "secondary": { "usedPercent": 28, "windowDurationMins": 300, "resetsAt": 1775010000 }
+                        }
+                    }
+                }
+            })";
+            const auto codexQuota = LiveQuota::ParseCodexAppServerResponses(accountResp, limitsResp, nowMs);
+            VERIFY_IS_TRUE(codexQuota.has_value());
+            VERIFY_IS_TRUE(codexQuota->Valid);
+            VERIFY_ARE_EQUAL(std::wstring{ L"Pro" }, codexQuota->PlanLabel);
+            VERIFY_ARE_EQUAL(std::wstring{ L"dev@example.com" }, codexQuota->AccountLabel);
+            // Normalized so PrimaryLimit = 5h (<=600 min) and SecondaryLimit = 7d (>600 min)
+            VERIFY_IS_TRUE(codexQuota->PrimaryLimit.Valid);
+            VERIFY_ARE_EQUAL(28.0, codexQuota->PrimaryLimit.UsedPercent);
+            VERIFY_ARE_EQUAL(300u, codexQuota->PrimaryLimit.WindowMinutes);
+            VERIFY_ARE_EQUAL(1'775'010'000'000ll, codexQuota->PrimaryLimit.ResetsAtMs);
+            VERIFY_IS_TRUE(codexQuota->SecondaryLimit.Valid);
+            VERIFY_ARE_EQUAL(64.0, codexQuota->SecondaryLimit.UsedPercent);
+            VERIFY_ARE_EQUAL(10080u, codexQuota->SecondaryLimit.WindowMinutes);
+            VERIFY_ARE_EQUAL(1'775'500'000'000ll, codexQuota->SecondaryLimit.ResetsAtMs);
+
+            // JSON-RPC error returns nullopt
+            const auto errQuota = LiveQuota::ParseCodexAppServerResponses(
+                accountResp,
+                R"({"id":3,"error":{"code":-32000,"message":"unauthenticated"}})",
+                nowMs);
+            VERIFY_IS_FALSE(errQuota.has_value());
+
+            // 2. Claude `/usage` output parser: JSON envelope unwrap + ANSI strip + `% used` & `% left` + ignores Sonnet-only / Extra usage / Estimated cost
+            const std::string claudeJsonOut =
+                R"({"result":"\u001b[1mCurrent session\u001b[0m\n  24% used\n\nCurrent week (all models)\n  35% left\n\nCurrent week (Sonnet only)\n  90% used\n\nExtra usage\n  50% used\n\nEstimated cost: $12.34\nCurrent session\n  99% used\n"})";
+            const auto claudeQuota = LiveQuota::ParseClaudeUsageOutput(claudeJsonOut, nowMs);
+            VERIFY_IS_TRUE(claudeQuota.has_value());
+            VERIFY_IS_TRUE(claudeQuota->Valid);
+            VERIFY_IS_TRUE(claudeQuota->PrimaryLimit.Valid);
+            VERIFY_ARE_EQUAL(24.0, claudeQuota->PrimaryLimit.UsedPercent);
+            VERIFY_ARE_EQUAL(300u, claudeQuota->PrimaryLimit.WindowMinutes);
+            VERIFY_IS_TRUE(claudeQuota->SecondaryLimit.Valid);
+            VERIFY_ARE_EQUAL(65.0, claudeQuota->SecondaryLimit.UsedPercent);
+            VERIFY_ARE_EQUAL(10080u, claudeQuota->SecondaryLimit.WindowMinutes);
+
+            // 3. Third-party endpoint safety guard: MUST NOT query official Claude `/usage`
+            const auto thirdPartySkipped = LiveQuota::RefreshClaudeLiveQuota(true, true);
+            VERIFY_IS_FALSE(thirdPartySkipped.has_value());
         }
     };
 }

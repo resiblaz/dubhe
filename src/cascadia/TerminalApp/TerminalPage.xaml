@@ -479,10 +479,10 @@
             <ScrollViewer Padding="20"
                           HorizontalAlignment="Stretch"
                           VerticalAlignment="Center"
-                          MaxHeight="620"
+                          MaxHeight="660"
                           VerticalScrollBarVisibility="Auto">
                 <Border x:Name="UsageOverlayCard"
-                        MaxWidth="720"
+                        MaxWidth="780"
                         Padding="16"
                         HorizontalAlignment="Center"
                         Background="#0C0E14"
@@ -530,12 +530,12 @@
                                                 Spacing="2">
                                         <Button x:Name="UsageRange1dButton"
                                                 Height="22"
-                                                MinWidth="30"
+                                                MinWidth="32"
                                                 Padding="8,0"
                                                 Background="Transparent"
                                                 BorderThickness="0"
                                                 Click="_UsageRange1d_Click"
-                                                Content="1d"
+                                                Content="24h"
                                                 CornerRadius="5"
                                                 FontFamily="Consolas"
                                                 FontSize="11"
@@ -548,6 +548,18 @@
                                                 BorderThickness="0"
                                                 Click="_UsageRange7d_Click"
                                                 Content="7d"
+                                                CornerRadius="5"
+                                                FontFamily="Consolas"
+                                                FontSize="11"
+                                                FontWeight="SemiBold" />
+                                        <Button x:Name="UsageRange30dButton"
+                                                Height="22"
+                                                MinWidth="32"
+                                                Padding="8,0"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Click="_UsageRange30d_Click"
+                                                Content="30d"
                                                 CornerRadius="5"
                                                 FontFamily="Consolas"
                                                 FontSize="11"
@@ -629,11 +641,11 @@
                         <!-- Row 1: 2-Column Top Bento -->
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.05*" />
-                                <ColumnDefinition Width="0.95*" />
+                                <ColumnDefinition Width="1.08*" />
+                                <ColumnDefinition Width="0.92*" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- Top-Left: Tokens + Bar Chart -->
+                            <!-- Top-Left: Tokens + 4-Part Breakdown + Bar Chart -->
                             <Border Grid.Column="0"
                                     Padding="15,13"
                                     Background="#12151E"
@@ -657,20 +669,56 @@
                                                    FontSize="10.5"
                                                    Foreground="#667085" />
                                     </Grid>
-                                    <TextBlock x:Name="UsageHeroTokensText"
-                                               FontSize="30"
-                                               FontWeight="Bold"
-                                               Foreground="#EEF2F8"
-                                               Text="0" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageHeroTokensText"
+                                                   FontSize="28"
+                                                   FontWeight="Bold"
+                                                   Foreground="#EEF2F8"
+                                                   Text="0" />
+                                        <TextBlock x:Name="UsageHeroCostText"
+                                                   Grid.Column="1"
+                                                   VerticalAlignment="Bottom"
+                                                   Margin="0,0,0,4"
+                                                   FontFamily="Consolas"
+                                                   FontSize="12"
+                                                   Foreground="#98A2B3" />
+                                    </Grid>
                                     <TextBlock x:Name="UsagePeakSubtitleText"
-                                               Margin="0,4,0,0"
+                                               Margin="0,2,0,0"
                                                FontFamily="Consolas"
                                                FontSize="11"
                                                Foreground="#98A2B3"
                                                TextTrimming="CharacterEllipsis" />
+                                    <!-- 4-Part Token Breakdown Bar -->
+                                    <Grid Height="6"
+                                          Margin="0,10,0,4"
+                                          Background="#10FFFFFF"
+                                          ColumnSpacing="1"
+                                          CornerRadius="3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="UsageBreakdownInCol" Width="0*" />
+                                            <ColumnDefinition x:Name="UsageBreakdownCacheCol" Width="0*" />
+                                            <ColumnDefinition x:Name="UsageBreakdownOutCol" Width="0*" />
+                                            <ColumnDefinition x:Name="UsageBreakdownReasonCol" Width="0*" />
+                                            <ColumnDefinition x:Name="UsageBreakdownEmptyCol" Width="100*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Background="#7AA2F7" CornerRadius="2" />
+                                        <Border Grid.Column="1" Background="#3DDC97" CornerRadius="2" />
+                                        <Border Grid.Column="2" Background="#E08256" CornerRadius="2" />
+                                        <Border Grid.Column="3" Background="#C084FC" CornerRadius="2" />
+                                    </Grid>
+                                    <TextBlock x:Name="UsageBreakdownLegendText"
+                                               FontFamily="Consolas"
+                                               FontSize="10"
+                                               Foreground="#98A2B3"
+                                               TextTrimming="CharacterEllipsis" />
                                     <Grid x:Name="UsageBarChartGrid"
-                                          Height="88"
-                                          Margin="0,14,0,6" />
+                                          Height="82"
+                                          Margin="0,12,0,6" />
                                     <Grid x:Name="UsageChartAxisGrid" />
                                 </StackPanel>
                             </Border>
@@ -700,7 +748,7 @@
                                                    Foreground="#667085" />
                                     </Grid>
                                     <StackPanel x:Name="UsageModelsListPanel"
-                                                Spacing="10" />
+                                                Spacing="9" />
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -713,15 +761,16 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- Claude Card (Local Estimate) -->
-                            <Border Grid.Column="0"
+                            <!-- Claude Card (First-Party Live Quota or Third-Party Endpoint / Local Estimate) -->
+                            <Border x:Name="UsageClaudeCardBorder"
+                                    Grid.Column="0"
                                     Padding="14,12"
                                     Background="#12151E"
                                     BorderBrush="#13FFFFFF"
                                     BorderThickness="1"
                                     CornerRadius="12">
-                                <StackPanel Spacing="8">
-                                    <Grid Margin="0,0,0,2">
+                                <StackPanel Spacing="7">
+                                    <Grid Margin="0,0,0,1">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
@@ -734,7 +783,8 @@
                                                        FontWeight="Bold"
                                                        Foreground="#EEF2F8"
                                                        Text="CLAUDE" />
-                                            <Border Padding="5,1"
+                                            <Border x:Name="UsageClaudeBadgeBorder"
+                                                    Padding="5,1"
                                                     VerticalAlignment="Center"
                                                     Background="#29E08256"
                                                     BorderBrush="#4DE08256"
@@ -755,7 +805,78 @@
                                                    Foreground="#667085" />
                                     </Grid>
 
-                                    <Grid ColumnSpacing="8">
+                                    <Grid x:Name="UsageClaude5hRow"
+                                          ColumnSpacing="6"
+                                          Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageClaude5hLabel"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <Grid Grid.Column="1"
+                                              Height="5"
+                                              VerticalAlignment="Center"
+                                              Background="#12FFFFFF"
+                                              CornerRadius="2.5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="UsageClaude5hFillCol" Width="0*" />
+                                                <ColumnDefinition x:Name="UsageClaude5hRestCol" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="UsageClaude5hFillBar"
+                                                    Grid.Column="0"
+                                                    Background="#E08256"
+                                                    CornerRadius="2.5" />
+                                        </Grid>
+                                        <TextBlock x:Name="UsageClaude5hPctText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#EEF2F8" />
+                                    </Grid>
+
+                                    <Grid x:Name="UsageClaude7dRow"
+                                          ColumnSpacing="6"
+                                          Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageClaude7dLabel"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <Grid Grid.Column="1"
+                                              Height="5"
+                                              VerticalAlignment="Center"
+                                              Background="#12FFFFFF"
+                                              CornerRadius="2.5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="UsageClaude7dFillCol" Width="0*" />
+                                                <ColumnDefinition x:Name="UsageClaude7dRestCol" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="UsageClaude7dFillBar"
+                                                    Grid.Column="0"
+                                                    Background="#EAB367"
+                                                    CornerRadius="2.5" />
+                                        </Grid>
+                                        <TextBlock x:Name="UsageClaude7dPctText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#EEF2F8" />
+                                    </Grid>
+
+                                    <Grid x:Name="UsageClaudeCacheRow"
+                                          ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -793,6 +914,13 @@
                                                    Foreground="#EEF2F8" />
                                     </Grid>
 
+                                    <TextBlock x:Name="UsageClaudeEndpointText"
+                                               FontFamily="Consolas"
+                                               FontSize="10"
+                                               Foreground="#667085"
+                                               TextTrimming="CharacterEllipsis"
+                                               Visibility="Collapsed" />
+
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -827,14 +955,15 @@
                             </Border>
 
                             <!-- Codex Card (Live Quota + Local Cost) -->
-                            <Border Grid.Column="1"
+                            <Border x:Name="UsageCodexCardBorder"
+                                    Grid.Column="1"
                                     Padding="14,12"
                                     Background="#12151E"
                                     BorderBrush="#13FFFFFF"
                                     BorderThickness="1"
                                     CornerRadius="12">
-                                <StackPanel Spacing="8">
-                                    <Grid Margin="0,0,0,2">
+                                <StackPanel Spacing="7">
+                                    <Grid Margin="0,0,0,1">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
@@ -847,7 +976,8 @@
                                                        FontWeight="Bold"
                                                        Foreground="#EEF2F8"
                                                        Text="CODEX" />
-                                            <Border Padding="5,1"
+                                            <Border x:Name="UsageCodexBadgeBorder"
+                                                    Padding="5,1"
                                                     VerticalAlignment="Center"
                                                     Background="#243DDC97"
                                                     BorderBrush="#473DDC97"
@@ -889,7 +1019,8 @@
                                                 <ColumnDefinition x:Name="UsageCodexWeeklyFillCol" Width="0*" />
                                                 <ColumnDefinition x:Name="UsageCodexWeeklyRestCol" Width="100*" />
                                             </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0"
+                                            <Border x:Name="UsageCodexWeeklyFillBar"
+                                                    Grid.Column="0"
                                                     CornerRadius="2.5">
                                                 <Border.Background>
                                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -935,7 +1066,8 @@
                                                 <ColumnDefinition x:Name="UsageCodex5hFillCol" Width="0*" />
                                                 <ColumnDefinition x:Name="UsageCodex5hRestCol" Width="100*" />
                                             </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0"
+                                            <Border x:Name="UsageCodex5hFillBar"
+                                                    Grid.Column="0"
                                                     CornerRadius="2.5">
                                                 <Border.Background>
                                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -1007,20 +1139,36 @@
                                                    FontFamily="Consolas"
                                                    FontSize="11"
                                                    FontWeight="SemiBold"
-                                                   Foreground="#EEF2F8" />
+                                                   Foreground="#6EE7B7" />
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageCodexTokensLabel"
+                                                   FontSize="10.5"
+                                                   Foreground="#667085" />
+                                        <TextBlock x:Name="UsageCodexTokensText"
+                                                   Grid.Column="1"
+                                                   FontFamily="Consolas"
+                                                   FontSize="10.5"
+                                                   Foreground="#667085" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Antigravity Card (Local Transcript) -->
-                            <Border Grid.Column="2"
+                            <!-- Antigravity Card (Connected to AgyAccountStore Live Quota + Local SQLite) -->
+                            <Border x:Name="UsageAgyCardBorder"
+                                    Grid.Column="2"
                                     Padding="14,12"
                                     Background="#12151E"
                                     BorderBrush="#13FFFFFF"
                                     BorderThickness="1"
                                     CornerRadius="12">
-                                <StackPanel Spacing="8">
-                                    <Grid Margin="0,0,0,2">
+                                <StackPanel Spacing="7">
+                                    <Grid Margin="0,0,0,1">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
@@ -1033,7 +1181,8 @@
                                                        FontWeight="Bold"
                                                        Foreground="#EEF2F8"
                                                        Text="ANTIGRAVITY" />
-                                            <Border Padding="5,1"
+                                            <Border x:Name="UsageAgyBadgeBorder"
+                                                    Padding="5,1"
                                                     VerticalAlignment="Center"
                                                     Background="#267AA2F7"
                                                     BorderBrush="#4D7AA2F7"
@@ -1054,7 +1203,135 @@
                                                    Foreground="#667085" />
                                     </Grid>
 
-                                    <Grid ColumnSpacing="8">
+                                    <Border x:Name="UsageAgyAccountRow"
+                                            Padding="7,3"
+                                            Background="#0AFFFFFF"
+                                            BorderBrush="#13FFFFFF"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Visibility="Collapsed">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="UsageAgyAccountText"
+                                                       VerticalAlignment="Center"
+                                                       FontFamily="Consolas"
+                                                       FontSize="10"
+                                                       Foreground="#98A2B3"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <Button x:Name="UsageAgySwitchButton"
+                                                    Grid.Column="1"
+                                                    Padding="4,0"
+                                                    MinWidth="0"
+                                                    MinHeight="0"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Click="_UsageAgySwitchAccount_Click"
+                                                    FontSize="10"
+                                                    Foreground="#7AA2F7" />
+                                        </Grid>
+                                    </Border>
+
+                                    <Grid x:Name="UsageAgy5hRow"
+                                          ColumnSpacing="6"
+                                          Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageAgy5hLabel"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <Grid Grid.Column="1"
+                                              Height="5"
+                                              VerticalAlignment="Center"
+                                              Background="#12FFFFFF"
+                                              CornerRadius="2.5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="UsageAgy5hFillCol" Width="0*" />
+                                                <ColumnDefinition x:Name="UsageAgy5hRestCol" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="UsageAgy5hFillBar"
+                                                    Grid.Column="0"
+                                                    CornerRadius="2.5">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Offset="0" Color="#60A5FA" />
+                                                        <GradientStop Offset="1" Color="#93C5FD" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock x:Name="UsageAgy5hPctText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#EEF2F8" />
+                                        <TextBlock x:Name="UsageAgy5hResetText"
+                                                   Grid.Column="3"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="10"
+                                                   Foreground="#667085" />
+                                    </Grid>
+
+                                    <Grid x:Name="UsageAgyWeeklyRow"
+                                          ColumnSpacing="6"
+                                          Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageAgyWeeklyLabel"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <Grid Grid.Column="1"
+                                              Height="5"
+                                              VerticalAlignment="Center"
+                                              Background="#12FFFFFF"
+                                              CornerRadius="2.5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="UsageAgyWeeklyFillCol" Width="0*" />
+                                                <ColumnDefinition x:Name="UsageAgyWeeklyRestCol" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="UsageAgyWeeklyFillBar"
+                                                    Grid.Column="0"
+                                                    CornerRadius="2.5">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Offset="0" Color="#7AA2F7" />
+                                                        <GradientStop Offset="1" Color="#A5B4FC" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock x:Name="UsageAgyWeeklyPctText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#EEF2F8" />
+                                        <TextBlock x:Name="UsageAgyWeeklyResetText"
+                                                   Grid.Column="3"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="10"
+                                                   Foreground="#667085" />
+                                    </Grid>
+
+                                    <Grid x:Name="UsageAgyCacheRow"
+                                          ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -1092,7 +1369,7 @@
                                                    Foreground="#EEF2F8" />
                                     </Grid>
 
-                                    <Grid>
+                                    <Grid x:Name="UsageAgyActivityRow">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />

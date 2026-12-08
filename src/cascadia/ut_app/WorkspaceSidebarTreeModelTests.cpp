@@ -33,6 +33,7 @@ namespace TerminalAppUnitTests
         TEST_METHOD(RollsUpAgentPhasesAndCountsByPriority);
         TEST_METHOD(ProjectsFlatWorkspaceCardsWithAgentAndStatusCounts);
         TEST_METHOD(InspectsLocalClaudeCodexAndAgyUsageBucketsAndCosts);
+        TEST_METHOD(InspectsVibeBarAccuracySqliteProtobufAndIncrementalCache);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -543,5 +544,348 @@ namespace TerminalAppUnitTests
         VERIFY_ARE_EQUAL(std::wstring{ L"1.25B" }, WorkspaceUsageInspector::FormatTokens(1'250'000'000ull));
         VERIFY_ARE_EQUAL(std::wstring{ L"$48.20" }, WorkspaceUsageInspector::FormatUsd(48.2));
         VERIFY_IS_FALSE(WorkspaceUsageInspector::FormatResetCountdown(snap.Codex.SecondaryLimit.ResetsAtMs, nowMs).empty());
+    }
+
+    void WorkspaceSidebarTreeModelTests::InspectsVibeBarAccuracySqliteProtobufAndIncrementalCache()
+    {
+        const auto tempRoot = std::filesystem::temp_directory_path() /
+                              (L"dubhe-usage-vibebar-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        std::filesystem::create_directories(tempRoot);
+        auto cleanup = wil::scope_exit([&]() {
+            std::error_code ec;
+            std::filesystem::remove_all(tempRoot, ec);
+        });
+
+        const auto actualNowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::system_clock::now().time_since_epoch())
+                                     .count();
+        // Use a scan clock 10s ahead of written file mtimes so files are outside the 2s hot-file grace window.
+        const int64_t scanNowMs = actualNowMs + 10'000ll;
+        const auto formatIsoUtc = [](const int64_t ms) {
+            const std::time_t secs = static_cast<std::time_t>(ms / 1000ll);
+            std::tm utcTm{};
+            gmtime_s(&utcTm, &secs);
+            char buf[64]{};
+            sprintf_s(buf, "%04d-%02d-%02dT%02d:%02d:%02dZ", utcTm.tm_year + 1900, utcTm.tm_mon + 1, utcTm.tm_mday, utcTm.tm_hour, utcTm.tm_min, utcTm.tm_sec);
+            return std::string{ buf };
+        };
+        const auto t1Iso = formatIsoUtc(actualNowMs - 120'000ll);
+        const auto t2Iso = formatIsoUtc(actualNowMs - 60'000ll);
+        const auto d15Iso = formatIsoUtc(actualNowMs - 15ll * 86'400'000ll);
+        const auto resetIso = formatIsoUtc(actualNowMs + 3'600'000ll);
+
+        // 1. Claude: third-party DeepSeek settings.json + streaming duplicate message.id (within & cross-file subagents/),
+        //    <synthetic> skip, non-assistant skip, thinking_tokens split, and subagent session collapsing.
+        const auto claudeRoot = tempRoot / L".claude";
+        const auto claudeProj = claudeRoot / L"projects" / L"demo";
+        const auto claudeSub = claudeProj / L"sess-alpha" / L"subagents";
+        std::filesystem::create_directories(claudeSub);
+        {
+            std::ofstream out{ claudeRoot / L"settings.json", std::ios::binary };
+            out << R"({"env":{"ANTHROPIC_BASE_URL":"https://api.deepseek.com/anthropic","ANTHROPIC_MODEL":"deepseek-chat"}})";
+        }
+        {
+            std::ofstream out{ claudeProj / L"sess-alpha.jsonl", std::ios::binary };
+            // Streaming partial (lower output) -> superseded by final chunk with same message.id
+            out << R"({"type":"assistant","timestamp":")" << t1Iso
+                << R"(","message":{"id":"msg_1","model":"deepseek-chat","usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":4000}}})" << "\n";
+            out << R"({"type":"assistant","timestamp":")" << t2Iso
+                << R"(","message":{"id":"msg_1","model":"deepseek-chat","usage":{"input_tokens":1000,"output_tokens":300,"output_tokens_details":{"thinking_tokens":100},"cache_read_input_tokens":4000,"cache_creation_input_tokens":500}}})" << "\n";
+            // Synthetic entry -> skipped
+            out << R"({"type":"assistant","timestamp":")" << t2Iso
+                << R"(","message":{"id":"msg_syn","model":"<synthetic>","usage":{"input_tokens":99999,"output_tokens":99999}}})" << "\n";
+            // Non-assistant entry -> skipped
+            out << R"({"type":"user","timestamp":")" << t2Iso
+                << R"(","message":{"id":"msg_usr","model":"deepseek-chat","usage":{"input_tokens":88888,"output_tokens":88888}}})" << "\n";
+        }
+        {
+            std::ofstream out{ claudeSub / L"agent-1.jsonl", std::ios::binary };
+            // Cross-file duplicate of msg_1 with lower output -> ignored
+            out << R"({"type":"assistant","timestamp":")" << t1Iso
+                << R"(","message":{"id":"msg_1","model":"deepseek-chat","usage":{"input_tokens":1000,"output_tokens":10,"cache_read_input_tokens":4000}}})" << "\n";
+            // Distinct subagent turn -> collapsed into parent sess-alpha session count
+            out << R"({"type":"assistant","timestamp":")" << t2Iso
+                << R"(","message":{"id":"msg_2","model":"deepseek-chat","usage":{"input_tokens":200,"output_tokens":100}}})" << "\n";
+        }
+
+        // 2. Codex: >1.2MB file (zero 1MB tail truncation), last_token_usage, token_usage_record pairing,
+        //    response_id dedup across sessions/ + archived_sessions/, foreign thread_id fork skip,
+        //    duplicate snapshot suppression, LATEST rate_limits by timestamp, and 15-day-old 30d-only record.
+        const auto codexSess = tempRoot / L".codex" / L"sessions" / L"2026";
+        const auto codexArch = tempRoot / L".codex" / L"archived_sessions";
+        std::filesystem::create_directories(codexSess);
+        std::filesystem::create_directories(codexArch);
+        {
+            std::ofstream out{ codexSess / L"large.jsonl", std::ios::binary };
+            out << R"({"timestamp":")" << t1Iso << R"(","type":"session_meta","payload":{"id":"thread-main","model":"gpt-5.4"}})" << "\n";
+            // Turn 1 BEFORE >1.2MB of filler (proves full streaming with zero 1MB tail truncation)
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"token_usage_record","payload":{"response_id":"resp_1","thread_id":"thread-main","usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000}}})" << "\n";
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000},"last_token_usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000}},"rate_limits":{"primary":{"used_percent":12,"window_minutes":300,"resets_at":")"
+                << resetIso << R"("}}}})" << "\n";
+            // Back-to-back duplicate snapshot -> suppressed
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000},"last_token_usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000}}}})" << "\n";
+            // Forked foreign thread_id -> skipped along with its paired token_count
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"token_usage_record","payload":{"response_id":"resp_fork","thread_id":"thread-other","usage":{"input_tokens":40000,"cached_input_tokens":24000,"output_tokens":4000,"total_tokens":44000}}})" << "\n";
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50000,"cached_input_tokens":30000,"output_tokens":5000,"total_tokens":55000},"last_token_usage":{"input_tokens":40000,"cached_input_tokens":24000,"output_tokens":4000,"total_tokens":44000}}}})" << "\n";
+            const std::string fillerLine = std::string(R"({"type":"response_item","payload":{"text":")") + std::string(2048, 'x') + R"("}})" + "\n";
+            for (int i = 0; i < 620; ++i)
+            {
+                out << fillerLine;
+            }
+            // Newer rate_limits at end of file -> MUST win over 12%
+            out << R"({"timestamp":")" << t2Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":67,"window_minutes":300,"resets_at":")"
+                << resetIso << R"("}}}})" << "\n";
+        }
+        {
+            std::ofstream out{ codexArch / L"arch.jsonl", std::ios::binary };
+            out << R"({"timestamp":")" << t1Iso << R"(","type":"session_meta","payload":{"id":"thread-arch","model":"gpt-5.4"}})" << "\n";
+            // Cross-file duplicate of resp_1 -> deduped
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"token_usage_record","payload":{"response_id":"resp_1","thread_id":"thread-arch","usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000}}})" << "\n";
+            out << R"({"timestamp":")" << t1Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10000,"cached_input_tokens":6000,"output_tokens":1000,"reasoning_output_tokens":400,"total_tokens":11000}}}})" << "\n";
+            // New resp_2 in last 24h
+            out << R"({"timestamp":")" << t2Iso
+                << R"(","type":"token_usage_record","payload":{"response_id":"resp_2","thread_id":"thread-arch","usage":{"input_tokens":5000,"cached_input_tokens":2000,"output_tokens":500,"total_tokens":5500}}})" << "\n";
+            out << R"({"timestamp":")" << t2Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":5000,"cached_input_tokens":2000,"output_tokens":500,"total_tokens":5500}}}})" << "\n";
+            // 15-day-old record -> counted in 30d/MonthTokens, NOT in 7d/WeekTokens
+            out << R"({"timestamp":")" << d15Iso
+                << R"(","type":"token_usage_record","payload":{"response_id":"resp_old15","thread_id":"thread-arch","usage":{"input_tokens":2000,"cached_input_tokens":1000,"output_tokens":200,"total_tokens":2200}}})" << "\n";
+            out << R"({"timestamp":")" << d15Iso
+                << R"(","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":2000,"cached_input_tokens":1000,"output_tokens":200,"total_tokens":2200}}}})" << "\n";
+        }
+
+        // 3. Antigravity (AGY): SQLite primary via system winsqlite3.dll (protobuf + proto3 gen_idx=0 + orchestrator alias + fork filter)
+        //    AND transcript fallback (step_index dedup + DONE filter).
+        const auto agyConvDir = tempRoot / L".gemini" / L"antigravity-cli" / L"conversations";
+        const auto agyTrDir = tempRoot / L".gemini" / L"antigravity-cli" / L"brain" / L"conv-tr-2" / L".system_generated" / L"logs";
+        std::filesystem::create_directories(agyConvDir);
+        std::filesystem::create_directories(agyTrDir);
+
+        bool builtSqliteFixture = false;
+        if (HMODULE sqliteMod = LoadLibraryExW(L"winsqlite3.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
+        {
+            auto freeSqlite = wil::scope_exit([&]() noexcept { FreeLibrary(sqliteMod); });
+            using OpenFn = int(WINAPI*)(const char*, void**, int, const char*);
+            using CloseFn = int(WINAPI*)(void*);
+            using ExecFn = int(WINAPI*)(void*, const char*, void*, void*, char**);
+            using PrepFn = int(WINAPI*)(void*, const char*, int, void**, const char**);
+            using BindIntFn = int(WINAPI*)(void*, int, int);
+            using BindBlobFn = int(WINAPI*)(void*, int, const void*, int, void(*)(void*));
+            using StepFn = int(WINAPI*)(void*);
+            using FinalizeFn = int(WINAPI*)(void*);
+
+            const auto openFn = reinterpret_cast<OpenFn>(GetProcAddress(sqliteMod, "sqlite3_open_v2"));
+            const auto closeFn = reinterpret_cast<CloseFn>(GetProcAddress(sqliteMod, "sqlite3_close"));
+            const auto execFn = reinterpret_cast<ExecFn>(GetProcAddress(sqliteMod, "sqlite3_exec"));
+            const auto prepFn = reinterpret_cast<PrepFn>(GetProcAddress(sqliteMod, "sqlite3_prepare_v2"));
+            const auto bindIntFn = reinterpret_cast<BindIntFn>(GetProcAddress(sqliteMod, "sqlite3_bind_int"));
+            const auto bindBlobFn = reinterpret_cast<BindBlobFn>(GetProcAddress(sqliteMod, "sqlite3_bind_blob"));
+            const auto stepFn = reinterpret_cast<StepFn>(GetProcAddress(sqliteMod, "sqlite3_step"));
+            const auto finalizeFn = reinterpret_cast<FinalizeFn>(GetProcAddress(sqliteMod, "sqlite3_finalize"));
+
+            if (openFn && closeFn && execFn && prepFn && bindIntFn && bindBlobFn && stepFn && finalizeFn)
+            {
+                auto appendVarint = [](std::vector<uint8_t>& dst, uint64_t v) {
+                    do
+                    {
+                        uint8_t b = static_cast<uint8_t>(v & 0x7Fu);
+                        v >>= 7;
+                        if (v != 0)
+                        {
+                            b |= 0x80u;
+                        }
+                        dst.push_back(b);
+                    } while (v != 0);
+                };
+                auto appendVarintField = [&](std::vector<uint8_t>& dst, uint32_t fieldNum, uint64_t val) {
+                    appendVarint(dst, (static_cast<uint64_t>(fieldNum) << 3) | 0u);
+                    appendVarint(dst, val);
+                };
+                auto appendBytesField = [&](std::vector<uint8_t>& dst, uint32_t fieldNum, const void* data, size_t len) {
+                    appendVarint(dst, (static_cast<uint64_t>(fieldNum) << 3) | 2u);
+                    appendVarint(dst, len);
+                    const auto* bytes = static_cast<const uint8_t*>(data);
+                    dst.insert(dst.end(), bytes, bytes + len);
+                };
+
+                // gen_metadata idx=0: field 1 -> { field 19: "gemini-pro-orchestrator-neon" } -> "gemini-4-neon"
+                std::vector<uint8_t> genInner;
+                const std::string orchModel = "gemini-pro-orchestrator-neon";
+                appendBytesField(genInner, 19, orchModel.data(), orchModel.size());
+                std::vector<uint8_t> genRoot;
+                appendBytesField(genRoot, 1, genInner.data(), genInner.size());
+
+                // Timestamp proto: { field 1: epochSeconds }
+                std::vector<uint8_t> tsProto;
+                appendVarintField(tsProto, 1, static_cast<uint64_t>((actualNowMs - 60'000ll) / 1000ll));
+
+                // StepUsage proto: tag 1 (1018 model enum, MUST BE IGNORED), tag 2 (2000 in), tag 3 (900 billedOut),
+                // tag 4 (500 cw), tag 5 (6000 cr), tag 9 (300 thinking), tag 10 (600 visibleOut) => total = 9400
+                std::vector<uint8_t> usageProto;
+                appendVarintField(usageProto, 1, 1018ull);
+                appendVarintField(usageProto, 2, 2000ull);
+                appendVarintField(usageProto, 3, 900ull);
+                appendVarintField(usageProto, 4, 500ull);
+                appendVarintField(usageProto, 5, 6000ull);
+                appendVarintField(usageProto, 9, 300ull);
+                appendVarintField(usageProto, 10, 600ull);
+
+                // Own step: gen_ref omits tag 3 (proto3 default gen_idx=0) and sets tag 4 = "conv-sqlite-1"
+                std::vector<uint8_t> ownGenRef;
+                const std::string ownUuid = "conv-sqlite-1";
+                appendBytesField(ownGenRef, 4, ownUuid.data(), ownUuid.size());
+                std::vector<uint8_t> ownMeta;
+                appendBytesField(ownMeta, 1, tsProto.data(), tsProto.size());
+                appendBytesField(ownMeta, 9, usageProto.data(), usageProto.size());
+                appendBytesField(ownMeta, 20, ownGenRef.data(), ownGenRef.size());
+
+                // Forked step: tag 4 = "parent-other-uuid" -> MUST BE SKIPPED!
+                std::vector<uint8_t> forkGenRef;
+                const std::string forkUuid = "parent-other-uuid";
+                appendBytesField(forkGenRef, 4, forkUuid.data(), forkUuid.size());
+                std::vector<uint8_t> forkMeta;
+                appendBytesField(forkMeta, 1, tsProto.data(), tsProto.size());
+                appendBytesField(forkMeta, 9, usageProto.data(), usageProto.size());
+                appendBytesField(forkMeta, 20, forkGenRef.data(), forkGenRef.size());
+
+                const auto dbPathUtf8 = winrt::to_string((agyConvDir / L"conv-sqlite-1.db").wstring());
+                void* db = nullptr;
+                // SQLITE_OPEN_READWRITE (2) | SQLITE_OPEN_CREATE (4)
+                if (openFn(dbPathUtf8.c_str(), &db, 6, nullptr) == 0 && db)
+                {
+                    auto closeDb = wil::scope_exit([&]() noexcept { closeFn(db); });
+                    const char* schemaSql =
+                        "CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);"
+                        "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);";
+                    if (execFn(db, schemaSql, nullptr, nullptr, nullptr) == 0)
+                    {
+                        void* stmt = nullptr;
+                        if (prepFn(db, "INSERT INTO gen_metadata (idx, data) VALUES (?, ?)", -1, &stmt, nullptr) == 0 && stmt)
+                        {
+                            auto fin = wil::scope_exit([&]() noexcept { finalizeFn(stmt); });
+                            bindIntFn(stmt, 1, 0);
+                            bindBlobFn(stmt, 2, genRoot.data(), static_cast<int>(genRoot.size()), nullptr);
+                            stepFn(stmt);
+                        }
+                        auto insertStep = [&](int idx, const std::vector<uint8_t>& blob) {
+                            void* s = nullptr;
+                            if (prepFn(db, "INSERT INTO steps (idx, step_type, status, metadata) VALUES (?, 15, 3, ?)", -1, &s, nullptr) == 0 && s)
+                            {
+                                auto fin = wil::scope_exit([&]() noexcept { finalizeFn(s); });
+                                bindIntFn(s, 1, idx);
+                                bindBlobFn(s, 2, blob.data(), static_cast<int>(blob.size()), nullptr);
+                                stepFn(s);
+                            }
+                        };
+                        insertStep(1, ownMeta);
+                        insertStep(2, forkMeta);
+                        builtSqliteFixture = true;
+                    }
+                }
+            }
+        }
+        VERIFY_IS_TRUE(builtSqliteFixture);
+
+        const auto tr2Path = agyTrDir / L"transcript.jsonl";
+        {
+            std::ofstream out{ tr2Path, std::ios::binary };
+            // Non-DONE skipped; duplicate step_index=1 keeps final record (1000 in + 3000 cr + 250 out + 150 reas = 4400)
+            out << R"({"step_index":1,"type":"PLANNER_RESPONSE","status":"RUNNING","created_at":")" << t1Iso
+                << R"(","model":"gemini-4-hydrogen","input_tokens":5000,"output_tokens":10})" << "\n";
+            out << R"({"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":")" << t1Iso
+                << R"(","model":"gemini-4-hydrogen","input_tokens":1000,"cache_read_tokens":3000,"output_tokens":200})" << "\n";
+            out << R"({"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":")" << t2Iso
+                << R"(","model":"gemini-4-hydrogen","input_tokens":1000,"cache_read_tokens":3000,"output_tokens":400,"thinking_tokens":150})" << "\n";
+        }
+
+        // Pass 1: Cold scan with persistent incremental cache
+        const auto cachePath = tempRoot / L"usage-index-v1.json";
+        const auto snap1 = WorkspaceUsageInspector::Inspect(tempRoot, scanNowMs, cachePath);
+
+        // Claude assertions
+        VERIFY_IS_TRUE(snap1.Claude.IsThirdPartyEndpoint);
+        VERIFY_ARE_EQUAL(std::wstring{ L"DeepSeek" }, snap1.Claude.ApiEndpointLabel);
+        VERIFY_ARE_EQUAL(std::wstring{ L"api.deepseek.com" }, snap1.Claude.ApiBaseUrlHost);
+        VERIFY_ARE_EQUAL(6100ull, snap1.Claude.WeekTokens);
+        VERIFY_ARE_EQUAL(1200ull, snap1.Claude.Breakdown7d.InputTokens);
+        VERIFY_ARE_EQUAL(500ull, snap1.Claude.Breakdown7d.CacheWriteTokens);
+        VERIFY_ARE_EQUAL(4000ull, snap1.Claude.Breakdown7d.CacheReadTokens);
+        VERIFY_ARE_EQUAL(300ull, snap1.Claude.Breakdown7d.OutputTokens);
+        VERIFY_ARE_EQUAL(100ull, snap1.Claude.Breakdown7d.ReasoningTokens);
+        VERIFY_ARE_EQUAL(snap1.Claude.Breakdown7d.TotalTokens,
+                         snap1.Claude.Breakdown7d.UncachedInputTokens() +
+                             snap1.Claude.Breakdown7d.CacheReadTokens +
+                             snap1.Claude.Breakdown7d.OutputTokens +
+                             snap1.Claude.Breakdown7d.ReasoningTokens);
+        VERIFY_ARE_EQUAL(1u, snap1.Claude.Sessions7d);
+        VERIFY_ARE_EQUAL(2u, snap1.Claude.Turns7d);
+
+        // Codex assertions (resp_1 = 11000, resp_2 = 5500 -> 7d = 16500; resp_old15 = 2200 -> 30d = 18700)
+        VERIFY_ARE_EQUAL(16'500ull, snap1.Codex.WeekTokens);
+        VERIFY_ARE_EQUAL(18'700ull, snap1.Codex.MonthTokens);
+        VERIFY_ARE_EQUAL(7'000ull, snap1.Codex.Breakdown7d.InputTokens);
+        VERIFY_ARE_EQUAL(8'000ull, snap1.Codex.Breakdown7d.CacheReadTokens);
+        VERIFY_ARE_EQUAL(1'100ull, snap1.Codex.Breakdown7d.OutputTokens);
+        VERIFY_ARE_EQUAL(400ull, snap1.Codex.Breakdown7d.ReasoningTokens);
+        VERIFY_IS_TRUE(snap1.Codex.PrimaryLimit.Valid);
+        VERIFY_ARE_EQUAL(67.0, snap1.Codex.PrimaryLimit.UsedPercent);
+
+        // AGY assertions: SQLite conv-sqlite-1 (9400, gemini-4-neon) + transcript conv-tr-2 (4400, gemini-4-hydrogen) = 13800
+        VERIFY_ARE_EQUAL(13'800ull, snap1.Agy.WeekTokens);
+        VERIFY_ARE_EQUAL(3'000ull, snap1.Agy.Breakdown7d.InputTokens);
+        VERIFY_ARE_EQUAL(500ull, snap1.Agy.Breakdown7d.CacheWriteTokens);
+        VERIFY_ARE_EQUAL(9'000ull, snap1.Agy.Breakdown7d.CacheReadTokens);
+        VERIFY_ARE_EQUAL(850ull, snap1.Agy.Breakdown7d.OutputTokens);
+        VERIFY_ARE_EQUAL(450ull, snap1.Agy.Breakdown7d.ReasoningTokens);
+        VERIFY_ARE_EQUAL(2u, snap1.Agy.Sessions7d);
+        bool sawMappedNeon = false;
+        for (const auto& m : snap1.Models7d)
+        {
+            if (m.Provider == L"agy" && m.Model == L"gemini-4-neon")
+            {
+                sawMappedNeon = true;
+                VERIFY_ARE_EQUAL(9400ull, m.TotalTokens);
+            }
+        }
+        VERIFY_IS_TRUE(sawMappedNeon);
+
+        // DeepSeek cost check: 1M in ($0.28) + 1M cr ($0.028) + 1M out ($0.42) = $0.728
+        const double dsCost = WorkspaceUsageInspector::EstimateCostUsd(L"claude", L"deepseek-chat", 1'000'000ull, 1'000'000ull, 1'000'000ull, 0ull, 0ull);
+        VERIFY_IS_TRUE(std::abs(dsCost - 0.728) < 1e-6);
+
+        // Incremental cache assertions: Pass 1 cold -> Pass 2 warm (100% cache hit!) -> Pass 3 modify 1 file (only 1 reparsed!)
+        VERIFY_IS_TRUE(std::filesystem::exists(cachePath));
+        VERIFY_IS_TRUE(snap1.ParsedFiles >= 5u);
+        VERIFY_ARE_EQUAL(0u, snap1.CacheHitFiles);
+
+        const auto snap2 = WorkspaceUsageInspector::Inspect(tempRoot, scanNowMs, cachePath);
+        VERIFY_ARE_EQUAL(0u, snap2.ParsedFiles);
+        VERIFY_ARE_EQUAL(snap1.ParsedFiles, snap2.CacheHitFiles);
+        VERIFY_ARE_EQUAL(snap1.TotalWeekTokens, snap2.TotalWeekTokens);
+        VERIFY_ARE_EQUAL(snap1.TotalMonthTokens, snap2.TotalMonthTokens);
+        VERIFY_ARE_EQUAL(snap1.Claude.WeekTokens, snap2.Claude.WeekTokens);
+        VERIFY_ARE_EQUAL(snap1.Codex.WeekTokens, snap2.Codex.WeekTokens);
+        VERIFY_ARE_EQUAL(snap1.Agy.WeekTokens, snap2.Agy.WeekTokens);
+        VERIFY_IS_TRUE(snap2.Codex.PrimaryLimit.Valid);
+        VERIFY_ARE_EQUAL(67.0, snap2.Codex.PrimaryLimit.UsedPercent);
+
+        // Append one new turn (+1200 tokens) to conv-tr-2/transcript.jsonl and re-scan
+        {
+            std::ofstream out{ tr2Path, std::ios::binary | std::ios::app };
+            out << R"({"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":")" << t2Iso
+                << R"(","model":"gemini-4-hydrogen","input_tokens":1000,"output_tokens":200})" << "\n";
+        }
+        const auto snap3 = WorkspaceUsageInspector::Inspect(tempRoot, scanNowMs + 5'000ll, cachePath);
+        VERIFY_ARE_EQUAL(1u, snap3.ParsedFiles);
+        VERIFY_ARE_EQUAL(snap1.ParsedFiles - 1u, snap3.CacheHitFiles);
+        VERIFY_ARE_EQUAL(snap1.Agy.WeekTokens + 1200ull, snap3.Agy.WeekTokens);
     }
 }

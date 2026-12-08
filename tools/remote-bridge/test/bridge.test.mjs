@@ -1771,3 +1771,221 @@ test('shared workspace-automation-contract.json fixture stays aligned with Winmu
     await new Promise((resolve) => mockPipe.close(resolve));
   }
 });
+
+test('agent-inspector enforces VibeBar dedup, >1MB streaming, fork filtering, latest rate limits, and DeepSeek pricing', async () => {
+  const { AgentInspector, estimateTokenCostUsd } = await import('../src/agent-inspector.mjs');
+
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'winmux-usage-vibebar-'));
+  try {
+    const nowMs = Date.now();
+    const t1Iso = new Date(nowMs - 120_000).toISOString();
+    const t2Iso = new Date(nowMs - 60_000).toISOString();
+    const resetIso = new Date(nowMs + 3600_000).toISOString();
+
+    // 1) Claude: streaming duplicate message.id (within + cross-file subagent), <synthetic>, non-assistant, thinking split, DeepSeek pricing
+    const claudeProj = path.join(tempHome, '.claude', 'projects', 'demo');
+    const claudeSub = path.join(claudeProj, 'sess-alpha', 'subagents');
+    fs.mkdirSync(claudeSub, { recursive: true });
+    fs.writeFileSync(
+      path.join(claudeProj, 'sess-alpha.jsonl'),
+      [
+        // Streaming partial (lower output) -> must be superseded by final chunk with same message.id
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: t1Iso,
+          message: { id: 'msg_1', model: 'deepseek-chat', usage: { input_tokens: 1000, output_tokens: 50, cache_read_input_tokens: 4000 } },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: t2Iso,
+          message: {
+            id: 'msg_1',
+            model: 'deepseek-chat',
+            usage: {
+              input_tokens: 1000,
+              output_tokens: 300,
+              output_tokens_details: { thinking_tokens: 100 },
+              cache_read_input_tokens: 4000,
+              cache_creation_input_tokens: 500,
+            },
+          },
+        }),
+        // Synthetic entry -> must be skipped
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: t2Iso,
+          message: { id: 'msg_syn', model: '<synthetic>', usage: { input_tokens: 99999, output_tokens: 99999 } },
+        }),
+        // User entry with usage -> must be skipped
+        JSON.stringify({
+          type: 'user',
+          timestamp: t2Iso,
+          message: { id: 'msg_usr', model: 'deepseek-chat', usage: { input_tokens: 88888, output_tokens: 88888 } },
+        }),
+      ].join('\n') + '\n'
+    );
+    fs.writeFileSync(
+      path.join(claudeSub, 'agent-1.jsonl'),
+      [
+        // Cross-file duplicate of msg_1 with lower output -> ignored
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: t1Iso,
+          message: { id: 'msg_1', model: 'deepseek-chat', usage: { input_tokens: 1000, output_tokens: 10, cache_read_input_tokens: 4000 } },
+        }),
+        // Distinct subagent turn -> collapsed into parent sess-alpha session count!
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: t2Iso,
+          message: { id: 'msg_2', model: 'deepseek-chat', usage: { input_tokens: 200, output_tokens: 100 } },
+        }),
+      ].join('\n') + '\n'
+    );
+
+    // 2) Codex: >1.2MB file (no tail truncation!), last_token_usage, token_usage_record pairing, response_id dedup,
+    //    foreign thread_id fork skip, duplicate snapshot suppression, latest rate_limits, and archived_sessions/
+    const codexSess = path.join(tempHome, '.codex', 'sessions', '2026');
+    const codexArch = path.join(tempHome, '.codex', 'archived_sessions');
+    fs.mkdirSync(codexSess, { recursive: true });
+    fs.mkdirSync(codexArch, { recursive: true });
+
+    const fillerLines = [];
+    const padStr = 'x'.repeat(2048);
+    for (let i = 0; i < 620; i++) {
+      fillerLines.push(JSON.stringify({ type: 'response_item', payload: { text: padStr } }));
+    }
+    fs.writeFileSync(
+      path.join(codexSess, 'large.jsonl'),
+      [
+        JSON.stringify({ timestamp: t1Iso, type: 'session_meta', payload: { id: 'thread-main', model: 'gpt-5.4' } }),
+        // Turn 1 BEFORE 1.2MB of filler (would be lost with old 1MB tail truncation!)
+        JSON.stringify({ timestamp: t1Iso, type: 'token_usage_record', payload: { response_id: 'resp_1', thread_id: 'thread-main' } }),
+        JSON.stringify({
+          timestamp: t1Iso,
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: {
+              total_token_usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 1_000, reasoning_output_tokens: 400, total_tokens: 11_000 },
+              last_token_usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 1_000, reasoning_output_tokens: 400, total_tokens: 11_000 },
+            },
+            rate_limits: { primary: { used_percent: 12, window_minutes: 300, resets_at: resetIso } },
+          },
+        }),
+        // Duplicate back-to-back snapshot -> suppressed
+        JSON.stringify({
+          timestamp: t1Iso,
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: {
+              total_token_usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 1_000, reasoning_output_tokens: 400, total_tokens: 11_000 },
+              last_token_usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 1_000, reasoning_output_tokens: 400, total_tokens: 11_000 },
+            },
+          },
+        }),
+        // Foreign fork thread_id -> skipped
+        JSON.stringify({ timestamp: t1Iso, type: 'token_usage_record', payload: { response_id: 'resp_fork', thread_id: 'thread-other' } }),
+        JSON.stringify({
+          timestamp: t1Iso,
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: {
+              total_token_usage: { input_tokens: 50_000, cached_input_tokens: 30_000, output_tokens: 5_000, total_tokens: 55_000 },
+              last_token_usage: { input_tokens: 40_000, cached_input_tokens: 24_000, output_tokens: 4_000, total_tokens: 44_000 },
+            },
+          },
+        }),
+        ...fillerLines,
+        // Later rate_limits update (must win over 12%!)
+        JSON.stringify({
+          timestamp: t2Iso,
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            rate_limits: { primary: { used_percent: 67, window_minutes: 300, resets_at: resetIso } },
+          },
+        }),
+      ].join('\n') + '\n'
+    );
+    // Archived session with duplicate resp_1 (must be cross-file deduped!) + new resp_2
+    fs.writeFileSync(
+      path.join(codexArch, 'arch.jsonl'),
+      [
+        JSON.stringify({ timestamp: t1Iso, type: 'session_meta', payload: { id: 'thread-arch', model: 'gpt-5.4' } }),
+        JSON.stringify({ timestamp: t1Iso, type: 'token_usage_record', payload: { response_id: 'resp_1', thread_id: 'thread-arch' } }),
+        JSON.stringify({
+          timestamp: t1Iso,
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: { last_token_usage: { input_tokens: 10_000, cached_input_tokens: 6_000, output_tokens: 1_000, reasoning_output_tokens: 400, total_tokens: 11_000 } },
+          },
+        }),
+        JSON.stringify({ timestamp: t2Iso, type: 'token_usage_record', payload: { response_id: 'resp_2', thread_id: 'thread-arch' } }),
+        JSON.stringify({
+          timestamp: t2Iso,
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: { last_token_usage: { input_tokens: 5_000, cached_input_tokens: 2_000, output_tokens: 500, total_tokens: 5_500 } },
+          },
+        }),
+      ].join('\n') + '\n'
+    );
+
+    // 3) AGY: prefer transcript_full.jsonl over transcript.jsonl, dedup step_index, skip non-DONE
+    const agyLogs = path.join(tempHome, '.gemini', 'antigravity-cli', 'brain', 'conv-full', '.system_generated', 'logs');
+    fs.mkdirSync(agyLogs, { recursive: true });
+    fs.writeFileSync(
+      path.join(agyLogs, 'transcript.jsonl'),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: t1Iso, model: 'gemini-4-neon', input_tokens: 999999, output_tokens: 1 }) + '\n'
+    );
+    fs.writeFileSync(
+      path.join(agyLogs, 'transcript_full.jsonl'),
+      [
+        JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'RUNNING', created_at: t1Iso, model: 'gemini-4-neon', input_tokens: 5000, output_tokens: 10 }),
+        JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: t1Iso, model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 3000, output_tokens: 200 }),
+        JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: t2Iso, model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 3000, output_tokens: 400, thinking_tokens: 150 }),
+      ].join('\n') + '\n'
+    );
+
+    const inspector = new AgentInspector({ homeDir: tempHome, usageCacheTtlMs: 0 });
+    const asyncSummary = await inspector.getUsageSummaryAsync({ force: true });
+    const syncSummary = inspector.getUsageSummary({ force: true });
+
+    // Claude assertions: msg_1 (1000 in + 500 cw + 4000 cr + 200 out + 100 reas = 5800) + msg_2 (200 in + 100 out = 300) = 6100; 1 collapsed session
+    assert.equal(asyncSummary.claude.week.totalTokens, 6100);
+    assert.equal(asyncSummary.claude.week.outputTokens, 300);
+    assert.equal(asyncSummary.claude.week.reasoningTokens, 100);
+    assert.equal(asyncSummary.claude.week.turns, 2);
+    assert.equal(asyncSummary.claude.sessions7d, 1);
+
+    // Codex assertions: resp_1 (4000 uncached + 6000 cr + 600 out + 400 reas = 11000) + resp_2 (3000 uncached + 2000 cr + 500 out = 5500) = 16500
+    assert.equal(asyncSummary.codex.week.totalTokens, 16_500);
+    assert.equal(asyncSummary.codex.week.inputTokens, 7_000);
+    assert.equal(asyncSummary.codex.week.cacheReadTokens, 8_000);
+    assert.equal(asyncSummary.codex.week.outputTokens, 1_100);
+    assert.equal(asyncSummary.codex.week.reasoningTokens, 400);
+    assert.equal(asyncSummary.codex.rateLimits.primary.usedPercent, 67);
+    assert.equal(asyncSummary.codex.cacheHitPercent, Math.round((8_000 / 15_000) * 100));
+
+    // AGY assertions: transcript_full preferred, step_index=1 deduped -> 1000 in + 3000 cr + 250 out + 150 reas = 4400
+    assert.equal(asyncSummary.agy.week.totalTokens, 4400);
+    assert.equal(asyncSummary.agy.week.outputTokens, 250);
+    assert.equal(asyncSummary.agy.week.reasoningTokens, 150);
+    assert.equal(asyncSummary.agy.week.turns, 1);
+
+    // Sync & async parity
+    assert.equal(syncSummary.claude.week.totalTokens, asyncSummary.claude.week.totalTokens);
+    assert.equal(syncSummary.codex.week.totalTokens, asyncSummary.codex.week.totalTokens);
+    assert.equal(syncSummary.agy.week.totalTokens, asyncSummary.agy.week.totalTokens);
+
+    // DeepSeek pricing sanity check: 1M in ($0.28) + 1M cr ($0.028) + 1M out ($0.42) = $0.728
+    const dsCost = estimateTokenCostUsd('claude', 'deepseek-chat', { input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 });
+    assert.ok(Math.abs(dsCost - 0.728) < 1e-6, `Expected DeepSeek cost ~0.728, got ${dsCost}`);
+  } finally {
+    fs.rmSync(tempHome, { recursive: true, force: true });
+  }
+});

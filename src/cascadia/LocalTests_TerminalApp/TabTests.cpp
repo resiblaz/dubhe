@@ -1338,7 +1338,7 @@ namespace TerminalAppLocalTests
             SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", hadPrevEnv ? prevEnv.c_str() : nullptr);
         });
 
-        // 1. Disabled by default (and when DUBHE_ENABLE_USAGE=0): buttons hidden, no scan, overlay blocked.
+        // 1. Explicit opt-out via DUBHE_ENABLE_USAGE=0: buttons hidden, no scan, overlay blocked.
         SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", L"0");
         CascadiaSettings settings{ settingsJson, {} };
         VERIFY_IS_NOT_NULL(settings);
@@ -1370,13 +1370,13 @@ namespace TerminalAppLocalTests
             page = nullptr;
         });
 
-        // 2. Opt-in via DUBHE_ENABLE_USAGE=1: buttons visible and overlay opens/closes cleanly.
-        SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", L"1");
-        CascadiaSettings enabledSettings{ settingsJson, {} };
-        VERIFY_IS_NOT_NULL(enabledSettings);
+        // 2. Default-enabled when DUBHE_ENABLE_USAGE is unset: buttons visible, overlay opens and toggles 24h / 7d / 30d cleanly.
+        SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", nullptr);
+        CascadiaSettings defaultEnabledSettings{ settingsJson, {} };
+        VERIFY_IS_NOT_NULL(defaultEnabledSettings);
 
         winrt::com_ptr<winrt::TerminalApp::implementation::TerminalPage> enabledPage{ nullptr };
-        _initializeTerminalPage(enabledPage, enabledSettings);
+        _initializeTerminalPage(enabledPage, defaultEnabledSettings);
 
         TestOnUIThread([&]() {
             const auto headerUsageButton = enabledPage->_workspaceSidebar.FindName(L"SidebarUsageButton").try_as<Button>();
@@ -1392,6 +1392,15 @@ namespace TerminalAppLocalTests
             enabledPage->_SetUsageOverlayOpen(true);
             VERIFY_IS_TRUE(enabledPage->_usageOverlayLoaded);
             VERIFY_IS_TRUE(enabledPage->_usageOverlayOpen);
+            VERIFY_ARE_EQUAL(std::wstring{ L"24h" }, enabledPage->_usageRange);
+
+            enabledPage->_UsageRange7d_Click(nullptr, nullptr);
+            VERIFY_ARE_EQUAL(std::wstring{ L"7d" }, enabledPage->_usageRange);
+            enabledPage->_UsageRange30d_Click(nullptr, nullptr);
+            VERIFY_ARE_EQUAL(std::wstring{ L"30d" }, enabledPage->_usageRange);
+            enabledPage->_UsageRange1d_Click(nullptr, nullptr);
+            VERIFY_ARE_EQUAL(std::wstring{ L"24h" }, enabledPage->_usageRange);
+
             enabledPage->_SetUsageOverlayOpen(false);
             VERIFY_IS_FALSE(enabledPage->_usageOverlayOpen);
 

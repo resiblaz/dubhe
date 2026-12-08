@@ -87,6 +87,9 @@
     <ClCompile Include="WorkspaceProxyConfig.cpp">
       <Filter>workspace</Filter>
     </ClCompile>
+    <ClCompile Include="WorkspaceLiveQuota.cpp">
+      <Filter>workspace</Filter>
+    </ClCompile>
     <ClCompile Include="WorkspaceUsageInspector.cpp">
       <Filter>workspace</Filter>
     </ClCompile>
@@ -173,6 +176,9 @@
       <Filter>workspace</Filter>
     </ClInclude>
     <ClInclude Include="WorkspaceProxyConfig.h">
+      <Filter>workspace</Filter>
+    </ClInclude>
+    <ClInclude Include="WorkspaceLiveQuota.h">
       <Filter>workspace</Filter>
     </ClInclude>
     <ClInclude Include="WorkspaceAgentResume.h">

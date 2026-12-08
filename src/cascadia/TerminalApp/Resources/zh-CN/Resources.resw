@@ -1459,6 +1459,36 @@
   <data name="UsageOverlay_TokensLast7d" xml:space="preserve">
     <value>TOKENS · 近 7 天</value>
   </data>
+  <data name="UsageOverlay_TokensLast30d" xml:space="preserve">
+    <value>TOKENS · 近 30 天</value>
+  </data>
+  <data name="UsageOverlay_BreakdownLegend" xml:space="preserve">
+    <value>新输入 {0} · 缓存 {1} · 输出 {2} · 思考 {3}</value>
+  </data>
+  <data name="UsageOverlay_ScopeWithCache" xml:space="preserve">
+    <value>{0} · 缓存命中 {1}%</value>
+  </data>
+  <data name="UsageOverlay_BadgeThirdPartyApi" xml:space="preserve">
+    <value>API · {0}</value>
+  </data>
+  <data name="UsageOverlay_BadgeLowQuota" xml:space="preserve">
+    <value>配额紧张</value>
+  </data>
+  <data name="UsageOverlay_AgyRemaining5h" xml:space="preserve">
+    <value>5h 剩余</value>
+  </data>
+  <data name="UsageOverlay_AgyRemainingWeekly" xml:space="preserve">
+    <value>周剩余</value>
+  </data>
+  <data name="UsageOverlay_AgySwitchAccount" xml:space="preserve">
+    <value>切换账号</value>
+  </data>
+  <data name="UsageOverlay_FooterIndexStats" xml:space="preserve">
+    <value>本地 SQLite/JSONL 增量索引 · 缓存命中 {0}% ({1}ms)</value>
+  </data>
+  <data name="UsageOverlay_FooterTotalWindow" xml:space="preserve">
+    <value>估算 {0} ~{1} · 综合缓存命中 {2}%</value>
+  </data>
   <data name="UsageOverlay_PeakHour" xml:space="preserve">
     <value>峰值时段 · {0} · {1} tokens</value>
   </data>
