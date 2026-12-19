@@ -718,9 +718,15 @@ namespace winrt::TerminalApp::implementation
         if (const auto& realArgs = args.ActionArgs().try_as<ToggleCommandPaletteArgs>())
         {
             const auto p = LoadCommandPalette();
-            const auto v = p.Visibility() == Visibility::Visible ? Visibility::Collapsed : Visibility::Visible;
-            p.EnableCommandPaletteMode(realArgs.LaunchMode());
-            p.Visibility(v);
+            if (p.Visibility() == Visibility::Visible)
+            {
+                p.Visibility(Visibility::Collapsed);
+            }
+            else
+            {
+                p.EnableCommandPaletteMode(realArgs.LaunchMode());
+                p.Visibility(Visibility::Visible);
+            }
             args.Handled(true);
         }
     }

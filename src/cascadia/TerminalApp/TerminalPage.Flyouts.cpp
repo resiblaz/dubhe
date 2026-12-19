@@ -277,6 +277,23 @@ namespace winrt::TerminalApp::implementation
                 _SetAcceleratorForMenuItem(settingsItem, settingsKeyChord);
             }
 
+            WUX::Controls::MenuFlyoutItem quickJump;
+            quickJump.Text(RS_(L"QuickJumpTitle"));
+            quickJump.Icon(WUX::Controls::SymbolIcon{ WUX::Controls::Symbol::Find });
+            quickJump.Click([weak = get_weak()](const auto&, const auto&) {
+                if (const auto page = weak.get())
+                {
+                    const auto palette = page->LoadCommandPalette();
+                    palette.EnableCommandPaletteMode(CommandPaletteLaunchMode::QuickJump);
+                    palette.Visibility(WUX::Visibility::Visible);
+                }
+            });
+            newTabFlyout.Items().Append(quickJump);
+            if (const auto chord = actionMap.GetKeyBindingForAction(L"Terminal.QuickJump"))
+            {
+                _SetAcceleratorForMenuItem(quickJump, chord);
+            }
+
             // Create the command palette button.
             auto commandPaletteFlyout = WUX::Controls::MenuFlyoutItem{};
             commandPaletteFlyout.Text(RS_(L"CommandPaletteMenuItem"));

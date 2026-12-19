@@ -1288,4 +1288,100 @@
   <data name="UsageOverlay_FooterTotalWindow" xml:space="preserve">
     <value>估算 {0} ~{1} · 綜合快取命中 {2}%</value>
   </data>
+  <data name="QuickJumpTitle" xml:space="preserve">
+    <value>全域快速面板</value>
+  </data>
+  <data name="QuickJumpSearch" xml:space="preserve">
+    <value>搜尋功能、工作區、終端機、目錄或用量…</value>
+  </data>
+  <data name="QuickJumpAll" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="QuickJumpActions" xml:space="preserve">
+    <value>功能</value>
+  </data>
+  <data name="QuickJumpWorkspaces" xml:space="preserve">
+    <value>工作區</value>
+  </data>
+  <data name="QuickJumpTerminals" xml:space="preserve">
+    <value>終端機</value>
+  </data>
+  <data name="QuickJumpDirectories" xml:space="preserve">
+    <value>目錄</value>
+  </data>
+  <data name="QuickJumpHistory" xml:space="preserve">
+    <value>歷程</value>
+  </data>
+  <data name="QuickJumpOpen" xml:space="preserve">
+    <value>開啟  ↵</value>
+  </data>
+  <data name="QuickJumpDetails" xml:space="preserve">
+    <value>用量明細  ↵</value>
+  </data>
+  <data name="QuickJumpHint" xml:space="preserve">
+    <value>↑ ↓ 選取　Tab 切換分類　Esc 關閉</value>
+  </data>
+  <data name="QuickJumpDirectoryHint" xml:space="preserve">
+    <value>Ctrl+Enter 新終端機　Shift+Enter 新工作區</value>
+  </data>
+  <data name="QuickJumpBookmark" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="QuickJumpEdit" xml:space="preserve">
+    <value>編輯</value>
+  </data>
+  <data name="QuickJumpRemove" xml:space="preserve">
+    <value>移除</value>
+  </data>
+  <data name="QuickJumpAdd" xml:space="preserve">
+    <value>收藏目錄</value>
+  </data>
+  <data name="QuickJumpAlias" xml:space="preserve">
+    <value>請填寫絕對路徑，可在路徑前加上別名和 |</value>
+  </data>
+  <data name="QuickJumpInvalid" xml:space="preserve">
+    <value>請輸入現有的本機 Windows 目錄。</value>
+  </data>
+  <data name="QuickJumpDuplicate" xml:space="preserve">
+    <value>此路徑或別名已收藏。</value>
+  </data>
+  <data name="QuickJumpInPlace" xml:space="preserve">
+    <value>按 Enter 切換目前 PowerShell 目錄。</value>
+  </data>
+  <data name="QuickJumpNewTab" xml:space="preserve">
+    <value>為保留目前的工作階段，按 Enter 在新終端機開啟。</value>
+  </data>
+  <data name="QuickJumpUsage" xml:space="preserve">
+    <value>AI 用量概覽</value>
+  </data>
+  <data name="QuickJumpQuota" xml:space="preserve">
+    <value>剩餘配額</value>
+  </data>
+  <data name="QuickJumpLoading" xml:space="preserve">
+    <value>正在讀取統計，開啟明細可重新整理。</value>
+  </data>
+  <data name="QuickJumpEstimate" xml:space="preserve">
+    <value>預估費用</value>
+  </data>
+  <data name="QuickJumpCache" xml:space="preserve">
+    <value>快取命中</value>
+  </data>
+  <data name="QuickJumpNoQuota" xml:space="preserve">
+    <value>暫無快取配額</value>
+  </data>
+  <data name="QuickJumpSnapshot" xml:space="preserve">
+    <value>快照</value>
+  </data>
+  <data name="QuickJumpPort" xml:space="preserve">
+    <value>接聽連接埠</value>
+  </data>
+  <data name="QuickJumpCodex" xml:space="preserve">
+    <value>Codex 歷程</value>
+  </data>
+  <data name="QuickJumpResume" xml:space="preserve">
+    <value>確認後在目前工作區的新窗格中繼續工作階段。</value>
+  </data>
+  <data name="QuickJumpNoHistory" xml:space="preserve">
+    <value>找不到可用的 Codex 工作階段索引。</value>
+  </data>
 </root>

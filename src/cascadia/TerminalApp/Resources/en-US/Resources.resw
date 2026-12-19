@@ -1792,4 +1792,100 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="AgyAccounts_SidebarEmptyTooltip" xml:space="preserve">
     <value>Switch or manage AGY accounts</value>
   </data>
+  <data name="QuickJumpTitle" xml:space="preserve">
+    <value>Quick jump</value>
+  </data>
+  <data name="QuickJumpSearch" xml:space="preserve">
+    <value>Search actions, workspaces, terminals, paths or usage…</value>
+  </data>
+  <data name="QuickJumpAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="QuickJumpActions" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="QuickJumpWorkspaces" xml:space="preserve">
+    <value>Workspaces</value>
+  </data>
+  <data name="QuickJumpTerminals" xml:space="preserve">
+    <value>Terminals</value>
+  </data>
+  <data name="QuickJumpDirectories" xml:space="preserve">
+    <value>Directories</value>
+  </data>
+  <data name="QuickJumpHistory" xml:space="preserve">
+    <value>History</value>
+  </data>
+  <data name="QuickJumpOpen" xml:space="preserve">
+    <value>Open  ↵</value>
+  </data>
+  <data name="QuickJumpDetails" xml:space="preserve">
+    <value>Usage details  ↵</value>
+  </data>
+  <data name="QuickJumpHint" xml:space="preserve">
+    <value>↑ ↓ Select    Tab Filter    Esc Close</value>
+  </data>
+  <data name="QuickJumpDirectoryHint" xml:space="preserve">
+    <value>Ctrl+Enter New terminal · Shift+Enter New workspace</value>
+  </data>
+  <data name="QuickJumpBookmark" xml:space="preserve">
+    <value>Bookmark</value>
+  </data>
+  <data name="QuickJumpEdit" xml:space="preserve">
+    <value>Edit</value>
+  </data>
+  <data name="QuickJumpRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="QuickJumpAdd" xml:space="preserve">
+    <value>Bookmark a directory</value>
+  </data>
+  <data name="QuickJumpAlias" xml:space="preserve">
+    <value>Optional alias followed by | and an absolute Windows path</value>
+  </data>
+  <data name="QuickJumpInvalid" xml:space="preserve">
+    <value>Enter an existing local Windows directory.</value>
+  </data>
+  <data name="QuickJumpDuplicate" xml:space="preserve">
+    <value>This path or alias is already bookmarked.</value>
+  </data>
+  <data name="QuickJumpInPlace" xml:space="preserve">
+    <value>Enter changes the current PowerShell directory.</value>
+  </data>
+  <data name="QuickJumpNewTab" xml:space="preserve">
+    <value>Enter opens a new terminal to preserve the current session.</value>
+  </data>
+  <data name="QuickJumpUsage" xml:space="preserve">
+    <value>AI usage</value>
+  </data>
+  <data name="QuickJumpQuota" xml:space="preserve">
+    <value>Quota remaining</value>
+  </data>
+  <data name="QuickJumpLoading" xml:space="preserve">
+    <value>Usage is loading. Open details to refresh.</value>
+  </data>
+  <data name="QuickJumpEstimate" xml:space="preserve">
+    <value>Estimated</value>
+  </data>
+  <data name="QuickJumpCache" xml:space="preserve">
+    <value>Cache hit</value>
+  </data>
+  <data name="QuickJumpNoQuota" xml:space="preserve">
+    <value>No cached quota available</value>
+  </data>
+  <data name="QuickJumpSnapshot" xml:space="preserve">
+    <value>Snapshot</value>
+  </data>
+  <data name="QuickJumpPort" xml:space="preserve">
+    <value>Listening port</value>
+  </data>
+  <data name="QuickJumpCodex" xml:space="preserve">
+    <value>Codex history</value>
+  </data>
+  <data name="QuickJumpResume" xml:space="preserve">
+    <value>Confirm before resuming in a new pane of this workspace.</value>
+  </data>
+  <data name="QuickJumpNoHistory" xml:space="preserve">
+    <value>No indexed Codex sessions were found.</value>
+  </data>
 </root>

@@ -28,6 +28,25 @@ The legacy setting remains readable:
 
 Replace it with `"tabLayout": "workspaceSidebar"`. If both keys exist, `tabLayout` wins. New settings are serialized with `tabLayout`; the legacy Boolean is not written back.
 
+## Quick jump
+
+Press `Alt+J` or choose **Quick jump** in the new tab menu. Type a search, use the arrow keys to preview a result and press `Enter` to open it. `Esc` dismisses the palette. `Tab` and `Shift+Tab` cycle through categories. The standard command palette remains available on `Ctrl+Shift+P`.
+
+| Search | Result |
+| --- | --- |
+| `>split` | Split-pane actions from the command palette |
+| `@api` | Matching workspaces, branches and saved workspace snapshots |
+| `#5173` | The terminal and pane listening on local port 5173 when port tracking is available |
+| `/app` | Directories matching a bookmark, open tab or recent jump |
+| `?Codex 7d` | Cached Codex usage, with `24h`, `7d` and `30d` ranges. Press Enter to open the usage window. |
+| `~` | Workspace notifications and recent Codex session titles. Confirm before resuming a session in the current workspace. |
+
+Choose **Directories → Bookmark a directory**. Enter a local path such as `D:\Projects\app`, or give it an alias with `app | D:\Projects\app`. Select the entry to edit or remove its bookmark. Bookmarks and up to 12 recent directory jumps are stored in the local application state.
+
+For directories, `Ctrl+Enter` opens a new terminal and `Shift+Enter` creates a workspace. `Enter` can change the active pane's directory when a local PowerShell session reports an empty prompt through shell integration (OSC 133). Other sessions open a new terminal to preserve the current input and running processes. Reporting the working directory alone does not establish an empty prompt.
+
+Quick jump reads up to 40 recent titles from the last 128 KiB of the local Codex session index when a workspace is active. It uses the existing workspace confirmation flow to resume sessions. The keyboard binding can be changed in **Settings → Actions** using command ID `Terminal.QuickJump`. The corresponding action is `{"action":"commandPalette","launchMode":"quickJump"}`.
+
 ## Work with workspaces
 
 - Select a workspace with the mouse or Up/Down Arrow.

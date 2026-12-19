@@ -145,5 +145,7 @@ namespace Microsoft.Terminal.Settings.Model
         Double WorkspaceSidebarWidth;
         Boolean WorkspaceSidebarExpanded;
         Int64 AgentHistoryLastCleanupAt;
+        Windows.Foundation.Collections.IVector<String> QuickJumpDirectories;
+        Windows.Foundation.Collections.IVector<String> QuickJumpRecentDirectories;
     }
 }

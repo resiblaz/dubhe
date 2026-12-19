@@ -48,6 +48,7 @@
 | `Ctrl+R` | 重命名当前工作区 |
 | `Alt+N` / `Ctrl+Shift+T` | 在当前工作区中新建终端，沿用活动分屏的目录 |
 | `Ctrl+Shift+P` | 打开命令面板，可搜索分屏等动作 |
+| `Alt+J` | 打开[全局快捷面板](doc/user-docs/WorkspaceSidebar.md#quick-jump)，搜索功能、工作区、终端、目录、用量和历史 |
 | `Alt+V` | 进入终端输出的 Vim 导航 |
 | `Ctrl+Shift+U` | 跳转到最新的未读通知来源 |
 

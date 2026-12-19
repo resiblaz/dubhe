@@ -2499,6 +2499,22 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return hstring{ str };
     }
 
+    bool ControlCore::IsAtEmptyShellPrompt() const
+    {
+        const auto lock = _terminal->LockForReading();
+        const auto& buffer = _terminal->GetTextBuffer();
+        // An empty CurrentCommand() alone also describes missing shell integration,
+        // a running command, or a cursor moved in front of pending input.
+        if (buffer.GetCurrentAttributes().GetMarkAttributes() != MarkKind::Command || _terminal->IsSelectionActive())
+        {
+            return false;
+        }
+        const auto cursor = buffer.GetCursor().GetPosition();
+        const auto marks = _terminal->GetMarkExtents(); // Always empty on the alternate screen.
+        return !marks.empty() && marks.back().end == cursor && !marks.back().outputEnd &&
+               buffer.GetLastNonSpaceCharacter() < cursor;
+    }
+
     // Get all of our recent commands. This will only really work if the user has enabled shell integration.
     Control::CommandHistoryContext ControlCore::CommandHistory() const
     {

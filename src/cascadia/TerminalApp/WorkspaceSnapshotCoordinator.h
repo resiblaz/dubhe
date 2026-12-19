@@ -33,6 +33,7 @@ namespace winrt::TerminalApp::implementation
         void Open(const winrt::guid& snapshotId, bool replaceCurrentWorkspace);
         void RefreshCache();
         void PopulateFlyout(bool refreshCache = true);
+        const auto& CachedSnapshots() const noexcept { return _menuCache; }
         void BindItem(const TerminalApp::WorkspaceItemViewModel& item,
                       const winrt::guid& snapshotId,
                       uint64_t revision);

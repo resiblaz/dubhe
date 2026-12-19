@@ -163,6 +163,7 @@ namespace winrt::TerminalApp::implementation
         }
 
         _SidebarController().ListeningPortsTimer.Stop();
+        _SidebarController().PortsByRoot.clear();
         _SidebarController().ListeningPortsRefreshPending = false;
         ++_SidebarController().ListeningPortsGeneration;
         for (const auto& item : _WorkspaceItems())
@@ -234,6 +235,7 @@ namespace winrt::TerminalApp::implementation
         const auto generation = ++_SidebarController().ListeningPortsGeneration;
         if (allRootProcessIds.empty())
         {
+            _SidebarController().PortsByRoot.clear();
             for (const auto& item : _WorkspaceItems())
             {
                 winrt::get_self<WorkspaceItemViewModel>(item)->UpdateListeningPorts({});
@@ -301,6 +303,7 @@ namespace winrt::TerminalApp::implementation
                 generation == page->_SidebarController().ListeningPortsGeneration &&
                 page->_SidebarController().Enabled)
             {
+                page->_SidebarController().PortsByRoot = snapshot.Ports;
                 for (const auto& workspace : workspaces)
                 {
                     std::vector<uint16_t> ports;
@@ -1194,12 +1197,12 @@ namespace winrt::TerminalApp::implementation
             });
     }
 
-    safe_void_coroutine TerminalPage::_WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar&,
-                                                                     const TerminalApp::WorkspaceItemViewModel& item)
+    void TerminalPage::_WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar&,
+                                                       const TerminalApp::WorkspaceItemViewModel& item)
     {
         if (!item)
         {
-            co_return;
+            return;
         }
 
         AgentResumeInfo info{};
@@ -1207,8 +1210,13 @@ namespace winrt::TerminalApp::implementation
         info.WorkspaceId = item.WorkspaceId();
         info.Provider = item.AgentResumeProvider();
         info.SessionId = item.AgentResumeSessionId();
-        info.WorkingDirectory = item.AgentResumeWorkingDirectory();
+        info.WorkingDirectory = item.AgentResumeWorkingDirectory().empty() ? item.WorkingDirectory() : item.AgentResumeWorkingDirectory();
         info.RequiresConfirmation = true;
+        _ResumeWorkspaceAgent(std::move(info));
+    }
+
+    safe_void_coroutine TerminalPage::_ResumeWorkspaceAgent(AgentResumeInfo info)
+    {
         if (!WorkspaceAgentResume::IsSupported(info))
         {
             co_return;
@@ -1220,7 +1228,7 @@ namespace winrt::TerminalApp::implementation
             co_return;
         }
 
-        const auto workingDirectory = info.WorkingDirectory.empty() ? item.WorkingDirectory() : info.WorkingDirectory;
+        const auto workingDirectory = info.WorkingDirectory;
         const auto workspaceId = info.WorkspaceId;
         const auto weakThis = get_weak();
 

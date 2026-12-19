@@ -4,6 +4,7 @@
 #pragma once
 
 #include "FilteredCommand.h"
+#include "QuickJump.h"
 #include "CommandPalette.g.h"
 #include "AppCommandlineArgs.h"
 
@@ -22,7 +23,8 @@ namespace winrt::TerminalApp::implementation
         ActionMode = 0,
         TabSearchMode,
         TabSwitchMode,
-        CommandlineMode
+        CommandlineMode,
+        QuickJumpMode
     };
 
     struct CommandPalette : CommandPaletteT<CommandPalette>
@@ -46,6 +48,9 @@ namespace winrt::TerminalApp::implementation
         void EnableCommandPaletteMode(Microsoft::Terminal::Settings::Model::CommandPaletteLaunchMode const launchMode);
         void EnableTabSwitcherMode(const uint32_t startIdx, Microsoft::Terminal::Settings::Model::TabSwitcherMode tabSwitcherMode);
         void EnableTabSearchMode();
+        std::function<std::vector<JumpEntry>()> QuickJumpSource;
+        void RefreshQuickJumpPreview();
+        void AppendQuickJumpHistory(std::vector<JumpEntry> entries);
 
         til::property_changed_event PropertyChanged;
         til::typed_event<winrt::TerminalApp::CommandPalette, winrt::TerminalApp::Tab> SwitchToTabRequested;
@@ -84,6 +89,15 @@ namespace winrt::TerminalApp::implementation
 
         void _populateCommands();
 
+        std::vector<winrt::TerminalApp::FilteredCommand> _jumpItems;
+        JumpScope _jumpScope{ JumpScope::All };
+        std::wstring_view _jumpRange{ L"24h" };
+        void _setupQuickJump(bool enabled);
+        void _selectQuickJumpScope(JumpScope scope);
+        void _quickJumpClick(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs&);
+        void _invokeQuickJump(const winrt::TerminalApp::FilteredCommand& item, JumpIntent intent);
+        void _collectQuickJump(std::vector<winrt::TerminalApp::FilteredCommand>& results);
+
         void _filterTextChanged(const Windows::Foundation::IInspectable& sender,
                                 const Windows::UI::Xaml::RoutedEventArgs& args);
         void _previewKeyDownHandler(const Windows::Foundation::IInspectable& sender,
@@ -121,7 +135,7 @@ namespace winrt::TerminalApp::implementation
 
         void _close();
 
-        CommandPaletteMode _currentMode;
+        CommandPaletteMode _currentMode{ CommandPaletteMode::ActionMode };
         void _switchToMode(CommandPaletteMode mode);
 
         std::wstring _getTrimmedInput();

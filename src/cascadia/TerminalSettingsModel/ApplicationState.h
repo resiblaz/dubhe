@@ -52,6 +52,8 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
     X(FileSource::Local, double, WorkspaceSidebarWidth, "workspaceSidebarWidth", 176.0)                                                                                   \
     X(FileSource::Local, bool, WorkspaceSidebarExpanded, "workspaceSidebarExpanded", true)                                                                                \
     X(FileSource::Local, int64_t, AgentHistoryLastCleanupAt, "agentHistoryLastCleanupAt", 0)                                                                              \
+    X(FileSource::Local, Windows::Foundation::Collections::IVector<hstring>, QuickJumpDirectories, "quickJumpDirectories")                                                 \
+    X(FileSource::Local, Windows::Foundation::Collections::IVector<hstring>, QuickJumpRecentDirectories, "quickJumpRecentDirectories")                                     \
     X(FileSource::Shared, bool, SSHFolderGenerated, "sshFolderGenerated", false)
 
     struct WindowLayout : WindowLayoutT<WindowLayout>

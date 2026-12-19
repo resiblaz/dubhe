@@ -41,6 +41,7 @@ namespace ControlUnitTests
         TEST_METHOD(TestSelectCommandSimple);
         TEST_METHOD(TestSelectOutputSimple);
         TEST_METHOD(TestCommandContext);
+        TEST_METHOD(TestQuickJumpPrompt);
         TEST_METHOD(TestCommandContextWithPwshGhostText);
 
         TEST_METHOD(TestSelectOutputScrolling);
@@ -380,6 +381,26 @@ namespace ControlUnitTests
         conn->WriteInput(winrt_wstring_to_array_view(path));
         conn->WriteInput(winrt_wstring_to_array_view(L"> "));
         conn->WriteInput(winrt_wstring_to_array_view(L"\x1b]133;B\x7"));
+    }
+
+    void ControlCoreTests::TestQuickJumpPrompt()
+    {
+        auto [settings, conn] = _createSettingsAndConnection();
+        auto core = createCore(*settings, *conn);
+        _standardInit(core);
+        VERIFY_IS_FALSE(core->IsAtEmptyShellPrompt());
+        _writePrompt(conn, L"C:\\Windows");
+        VERIFY_IS_TRUE(core->IsAtEmptyShellPrompt());
+        conn->WriteInput(winrt_wstring_to_array_view(L"abc"));
+        VERIFY_IS_FALSE(core->IsAtEmptyShellPrompt());
+        conn->WriteInput(winrt_wstring_to_array_view(L"\x1b[3D"));
+        VERIFY_IS_FALSE(core->IsAtEmptyShellPrompt());
+        conn->WriteInput(winrt_wstring_to_array_view(L"\x1b[3C\x1b]133;C\x7\r\n"));
+        VERIFY_IS_FALSE(core->IsAtEmptyShellPrompt());
+        _writePrompt(conn, L"C:\\Windows");
+        VERIFY_IS_TRUE(core->IsAtEmptyShellPrompt());
+        conn->WriteInput(winrt_wstring_to_array_view(L"\x1b[?1049h"));
+        VERIFY_IS_FALSE(core->IsAtEmptyShellPrompt());
     }
 
     void ControlCoreTests::TestSelectCommandSimple()

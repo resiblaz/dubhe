@@ -252,9 +252,6 @@ function Invoke-TaefSuites
 {
     param(
         [Parameter(Mandatory)]
-        [string]$Taef,
-
-        [Parameter(Mandatory)]
         [hashtable[]]$Suites,
 
         [switch]$RunSerial
@@ -291,7 +288,7 @@ function Invoke-TaefSuites
             Push-Location $suite.WorkingDirectory
             try
             {
-                & $Taef @taefArgs
+                & $suite.Runner @taefArgs
                 if ($LASTEXITCODE -ne 0)
                 {
                     throw "TAEF failed ($($suite.Label), exit=$LASTEXITCODE)"
@@ -336,7 +333,7 @@ function Invoke-TaefSuites
 
             $stdoutPath = Join-Path $tempLogRoot "suite-$idx.out.log"
             $stderrPath = Join-Path $tempLogRoot "suite-$idx.err.log"
-            $proc = Start-Process -FilePath $Taef `
+            $proc = Start-Process -FilePath $suite.Runner `
                 -ArgumentList $argString `
                 -WorkingDirectory $suite.WorkingDirectory `
                 -RedirectStandardOutput $stdoutPath `
@@ -456,6 +453,8 @@ try
                 '*WorkspaceSidebar*',
                 '*AgyAccountsPage*',
                 '*WorkspaceSurfaceShortcutActions*',
+                '*WorkspaceQuickJumpPalette*',
+                '*VerifyCommandPaletteTabSwitcherOrder*',
                 '*WorkspaceSwitchShortcutActions*',
                 '*WorkspaceSwitchStartupActions*',
                 '*WorkspaceNumber*',
@@ -483,6 +482,7 @@ try
                 '*WorkspaceCommandlineTests*',
                 '*WorkspaceActionsCanBeCustomized*',
                 '*DefaultWorkspaceSurfaceBindings*',
+                '*TestToggleCommandPaletteArgs*',
                 '*PortableInitialSettings*',
                 '*VimModeSettings*',
                 '*VimModeEntryBindings*',
@@ -495,7 +495,7 @@ try
             WorkingDirectory = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\UnitTests_Control"
             TestDll = Join-Path $repoRoot "bin\$Platform\$outputConfigDir\UnitTests_Control\Control.Unit.Tests.dll"
             Label = 'Control.Unit.Tests'
-            Patterns = @('*VimModeTests*')
+            Patterns = @('*VimModeTests*', '*TestQuickJumpPrompt*')
         }
         core = @{
             Target = 'Terminal\Tests\UnitTests'
@@ -653,7 +653,11 @@ try
                 throw "Test DLL missing: $($meta.TestDll). Run without -NoBuild."
             }
             $patterns = if (-not [string]::IsNullOrWhiteSpace($Filter)) { @($Filter) } else { $meta.Patterns }
+            # WinRT resolves packaged resources relative to the TAEF host. Prefer the
+            # suite's own host so a settings-only build never reads another suite's stale PRI.
+            $suiteRunner = Join-Path $meta.WorkingDirectory 'TE.exe'
             $suiteObj = @{
+                Runner = if (Test-Path -LiteralPath $suiteRunner -PathType Leaf) { $suiteRunner } else { $taef }
                 WorkingDirectory = $meta.WorkingDirectory
                 TestDll = $meta.TestDll
                 Label = $meta.Label
@@ -672,11 +676,11 @@ try
         $swTest = [System.Diagnostics.Stopwatch]::StartNew()
         if ($headlessToRun.Count -gt 0)
         {
-            Invoke-TaefSuites -Taef $taef -Suites $headlessToRun.ToArray() -RunSerial:$SerialTests
+        Invoke-TaefSuites -Suites $headlessToRun.ToArray() -RunSerial:$SerialTests
         }
         if ($uiToRun.Count -gt 0)
         {
-            Invoke-TaefSuites -Taef $taef -Suites $uiToRun.ToArray() -RunSerial
+            Invoke-TaefSuites -Suites $uiToRun.ToArray() -RunSerial
         }
         $swTest.Stop()
         $testSeconds += $swTest.Elapsed.TotalSeconds

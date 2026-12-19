@@ -5,6 +5,7 @@
 
 #include "../TerminalApp/WorkspaceSidebarTreeModel.h"
 #include "../TerminalApp/WorkspaceUsageInspector.h"
+#include "../TerminalApp/QuickJump.h"
 
 #include <chrono>
 #include <ctime>
@@ -35,6 +36,8 @@ namespace TerminalAppUnitTests
         TEST_METHOD(InspectsLocalClaudeCodexAndAgyUsageBucketsAndCosts);
         TEST_METHOD(InspectsVibeBarAccuracySqliteProtobufAndIncrementalCache);
         TEST_METHOD(InspectsDeepSeekHarnessProjCacheAndIncrementalCache);
+        TEST_METHOD(QuickJumpQueries);
+        TEST_METHOD(QuickJumpDirectories);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -47,6 +50,37 @@ namespace TerminalAppUnitTests
             return id;
         }
     };
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpQueries()
+    {
+        const auto parse = [](auto text) { return JumpQuery::Parse(text, JumpScope::All, L"24h"); };
+        const auto query = parse(L"? Codex  7天");
+        VERIFY_IS_TRUE(query.Scope == JumpScope::Usage);
+        VERIFY_IS_TRUE(query.Range == L"7d");
+        VERIFY_IS_TRUE(query.Text == L"Codex");
+        VERIFY_IS_TRUE(parse(L"Claude 30D").Range == L"30d");
+        VERIFY_IS_TRUE(parse(L"@app").Scope == JumpScope::Workspaces);
+        VERIFY_IS_TRUE(parse(L"#5173").Scope == JumpScope::Terminals);
+        VERIFY_IS_TRUE(parse(L">split").Scope == JumpScope::Actions);
+        VERIFY_IS_TRUE(parse(L"~review").Scope == JumpScope::History);
+        VERIFY_IS_TRUE(parse(L"/7d").Scope == JumpScope::Directories);
+        VERIFY_IS_TRUE(parse(L"D:\\Projects\\7d").Scope == JumpScope::All);
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpDirectories()
+    {
+        const auto folder = JumpDirectory::Parse(L" app | D:/Team files/O'Brien [dev]/ ");
+        VERIFY_IS_TRUE(folder.has_value());
+        VERIFY_IS_TRUE(folder->Alias == L"app");
+        VERIFY_IS_TRUE(folder->Path == L"D:\\Team files\\O'Brien [dev]");
+        VERIFY_IS_TRUE(folder->PowerShellCommand() == L"Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'D:\\Team files\\O''Brien [dev]'\r");
+        VERIFY_IS_TRUE(JumpDirectory::Parse(L"D:\\")->Path == L"D:\\");
+        VERIFY_IS_FALSE(JumpDirectory::Parse(L"..\\app").has_value());
+        VERIFY_IS_FALSE(JumpDirectory::Parse(L"\\\\server\\share").has_value());
+        VERIFY_IS_FALSE(JumpDirectory::Parse(L"D:\\app\r\nfoo").has_value());
+        VERIFY_IS_FALSE(JumpDirectory::Parse(L"alias|D:\\app|bad").has_value());
+        VERIFY_IS_TRUE(JumpDirectory::Parse(L"D:\\it\u2019s")->PowerShellCommand().empty());
+    }
 
     void WorkspaceSidebarTreeModelTests::ProjectsThreeLevelTreeWhenSurfaceHasMultiplePanes()
     {

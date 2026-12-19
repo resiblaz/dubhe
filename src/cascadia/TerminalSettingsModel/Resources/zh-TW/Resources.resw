@@ -453,6 +453,9 @@
   <data name="ToggleAlwaysOnTopCommandKey" xml:space="preserve">
     <value>啟用 [最上層顯示] 模式</value>
   </data>
+  <data name="QuickJumpCommandKey" xml:space="preserve">
+    <value>開啟全域快速面板</value>
+  </data>
   <data name="ToggleCommandPaletteCommandKey" xml:space="preserve">
     <value>切換命令選擇區</value>
   </data>

@@ -296,15 +296,21 @@
               Shadow="{StaticResource SharedShadow}"
               Translation="0,0,32">
 
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBox x:Name="_searchBox"
                      Grid.Row="0"
+                     Grid.ColumnSpan="2"
                      Margin="8,0,8,8"
                      Padding="18,8,8,8"
                      IsSpellCheckEnabled="False"
@@ -327,6 +333,7 @@
                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(PrefixCharacter), Mode=OneWay}" />
 
             <StackPanel Grid.Row="1"
+                        Grid.ColumnSpan="2"
                         Margin="8,0,8,8"
                         Orientation="Horizontal"
                         Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(ParentCommandName), Mode=OneWay}">
@@ -349,6 +356,7 @@
             </StackPanel>
 
             <Border Grid.Row="1"
+                    Grid.ColumnSpan="2"
                     Margin="8,0,8,8"
                     Padding="16,12"
                     HorizontalAlignment="Stretch"
@@ -363,6 +371,17 @@
                                TextWrapping="Wrap" />
                 </ScrollViewer>
             </Border>
+
+            <ScrollViewer x:Name="_jumpScopeBar"
+                          Grid.Row="2"
+                          Grid.ColumnSpan="2"
+                          Margin="10,0,10,8"
+                          HorizontalScrollBarVisibility="Hidden"
+                          HorizontalScrollMode="Enabled"
+                          VerticalScrollBarVisibility="Disabled"
+                          Visibility="Collapsed">
+                <StackPanel x:Name="_jumpScopes" Orientation="Horizontal" Spacing="4" />
+            </ScrollViewer>
 
             <Border x:Name="_noMatchesText"
                     Grid.Row="3"
@@ -391,6 +410,45 @@
                       SelectionMode="Single"
                       Style="{StaticResource NoAnimationsPlease}" />
 
+            <ScrollViewer x:Name="_jumpPreview"
+                          Grid.Row="3"
+                          Grid.Column="1"
+                          Width="316"
+                          Margin="4,0,8,8"
+                          Padding="16"
+                          Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="1"
+                          CornerRadius="8"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="Collapsed">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="_jumpTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <StackPanel x:Name="_jumpPeriods" Orientation="Horizontal" Spacing="4" Visibility="Collapsed" />
+                    <TextBlock x:Name="_jumpSummary" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Grid x:Name="_jumpChart" Height="65" ColumnSpacing="2" Visibility="Collapsed" />
+                    <TextBlock x:Name="_jumpDetails" FontSize="13" Opacity="0.84" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <Grid x:Name="_jumpFooter"
+                  Grid.Row="4"
+                  Grid.ColumnSpan="2"
+                  Padding="12,8"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="0,1,0,0"
+                  Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="_jumpHint" VerticalAlignment="Center" FontSize="12" Opacity="0.8" TextWrapping="Wrap" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="_jumpEdit" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpRemove" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpOpen" Click="_quickJumpClick" Style="{ThemeResource AccentButtonStyle}" />
+                </StackPanel>
+            </Grid>
         </Grid>
 
 

@@ -702,6 +702,10 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
 
     winrt::hstring ToggleCommandPaletteArgs::GenerateName(const winrt::WARC::ResourceContext& context) const
     {
+        if (LaunchMode() == CommandPaletteLaunchMode::QuickJump)
+        {
+            return RS_switchable_(L"QuickJumpCommandKey");
+        }
         if (LaunchMode() == CommandPaletteLaunchMode::CommandLine)
         {
             return RS_switchable_(L"ToggleCommandPaletteCommandLineModeCommandKey");

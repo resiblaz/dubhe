@@ -30,6 +30,7 @@ namespace winrt::TerminalApp::implementation
             ReorderFrom.reset();
             ReorderItem = nullptr;
             DshPollTrackers.clear();
+            PortsByRoot.clear();
         }
 
         bool Enabled{};
@@ -50,5 +51,6 @@ namespace winrt::TerminalApp::implementation
         std::optional<uint32_t> ReorderFrom;
         TerminalApp::WorkspaceItemViewModel ReorderItem{ nullptr };
         std::unordered_map<uint32_t, WorkspaceAgentResume::DshPollTracker> DshPollTrackers;
+        std::unordered_map<uint32_t, std::vector<uint16_t>> PortsByRoot;
     };
 }

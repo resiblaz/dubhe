@@ -30,6 +30,7 @@ namespace SettingsModelUnitTests
         TEST_METHOD(TakeWorkspaceRemovesAndReturns);
         TEST_METHOD(TakeWorkspaceReturnsNullWhenMissing);
         TEST_METHOD(WorkspaceSidebarStateRoundTrips);
+        TEST_METHOD(QuickJumpDirectoriesRoundTrip);
         TEST_METHOD(WindowLayoutWorkspaceMetadataRoundTrips);
         TEST_METHOD(WindowLayoutWorkspaceSnapshotSourcesAreStrict);
         TEST_METHOD(WorkspaceSnapshotJsonAndDiskRoundTrips);
@@ -224,6 +225,21 @@ namespace SettingsModelUnitTests
     {
         auto state = _make();
         VERIFY_IS_NULL(state->TakeWorkspace(L"missing"));
+    }
+
+    void ApplicationStateTests::QuickJumpDirectoriesRoundTrip()
+    {
+        const auto root = _tempRoot();
+        auto state = winrt::make_self<implementation::ApplicationState>(root, implementation::WorkspaceSnapshotStoreScope::Standard);
+        state->QuickJumpDirectories(winrt::single_threaded_vector<winrt::hstring>({ L"app | D:\\My App", L"C:\\开发" }));
+        state->QuickJumpRecentDirectories(winrt::single_threaded_vector<winrt::hstring>({ L"C:\\Windows" }));
+        state->Flush();
+
+        const auto reloaded = winrt::make_self<implementation::ApplicationState>(root, implementation::WorkspaceSnapshotStoreScope::Standard);
+        VERIFY_ARE_EQUAL(2u, reloaded->QuickJumpDirectories().Size());
+        VERIFY_IS_TRUE(reloaded->QuickJumpDirectories().GetAt(0) == L"app | D:\\My App");
+        VERIFY_IS_TRUE(reloaded->QuickJumpDirectories().GetAt(1) == L"C:\\开发");
+        VERIFY_IS_TRUE(reloaded->QuickJumpRecentDirectories().GetAt(0) == L"C:\\Windows");
     }
 
     void ApplicationStateTests::WorkspaceSidebarStateRoundTrips()

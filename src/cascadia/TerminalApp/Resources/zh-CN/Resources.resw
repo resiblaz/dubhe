@@ -1723,4 +1723,100 @@
   <data name="AgyAccounts_SidebarEmptyTooltip" xml:space="preserve">
     <value>切换或管理 AGY 账号</value>
   </data>
+  <data name="QuickJumpTitle" xml:space="preserve">
+    <value>全局快捷面板</value>
+  </data>
+  <data name="QuickJumpSearch" xml:space="preserve">
+    <value>搜索功能、工作区、终端、目录或用量…</value>
+  </data>
+  <data name="QuickJumpAll" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="QuickJumpActions" xml:space="preserve">
+    <value>功能</value>
+  </data>
+  <data name="QuickJumpWorkspaces" xml:space="preserve">
+    <value>工作区</value>
+  </data>
+  <data name="QuickJumpTerminals" xml:space="preserve">
+    <value>终端</value>
+  </data>
+  <data name="QuickJumpDirectories" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="QuickJumpHistory" xml:space="preserve">
+    <value>历史</value>
+  </data>
+  <data name="QuickJumpOpen" xml:space="preserve">
+    <value>打开  ↵</value>
+  </data>
+  <data name="QuickJumpDetails" xml:space="preserve">
+    <value>用量明细  ↵</value>
+  </data>
+  <data name="QuickJumpHint" xml:space="preserve">
+    <value>↑ ↓ 选择　Tab 切换分类　Esc 关闭</value>
+  </data>
+  <data name="QuickJumpDirectoryHint" xml:space="preserve">
+    <value>Ctrl+Enter 新终端　Shift+Enter 新工作区</value>
+  </data>
+  <data name="QuickJumpBookmark" xml:space="preserve">
+    <value>收藏</value>
+  </data>
+  <data name="QuickJumpEdit" xml:space="preserve">
+    <value>编辑</value>
+  </data>
+  <data name="QuickJumpRemove" xml:space="preserve">
+    <value>移除</value>
+  </data>
+  <data name="QuickJumpAdd" xml:space="preserve">
+    <value>收藏目录</value>
+  </data>
+  <data name="QuickJumpAlias" xml:space="preserve">
+    <value>填写绝对路径，可在路径前加上别名和 |</value>
+  </data>
+  <data name="QuickJumpInvalid" xml:space="preserve">
+    <value>请输入存在的本地 Windows 目录。</value>
+  </data>
+  <data name="QuickJumpDuplicate" xml:space="preserve">
+    <value>该路径或别名已收藏。</value>
+  </data>
+  <data name="QuickJumpInPlace" xml:space="preserve">
+    <value>回车切换当前 PowerShell 目录。</value>
+  </data>
+  <data name="QuickJumpNewTab" xml:space="preserve">
+    <value>当前会话不适合直接切换，回车在新终端打开。</value>
+  </data>
+  <data name="QuickJumpUsage" xml:space="preserve">
+    <value>AI 用量概览</value>
+  </data>
+  <data name="QuickJumpQuota" xml:space="preserve">
+    <value>剩余配额</value>
+  </data>
+  <data name="QuickJumpLoading" xml:space="preserve">
+    <value>正在读取统计，打开明细可刷新。</value>
+  </data>
+  <data name="QuickJumpEstimate" xml:space="preserve">
+    <value>预估费用</value>
+  </data>
+  <data name="QuickJumpCache" xml:space="preserve">
+    <value>缓存命中</value>
+  </data>
+  <data name="QuickJumpNoQuota" xml:space="preserve">
+    <value>暂无缓存配额</value>
+  </data>
+  <data name="QuickJumpSnapshot" xml:space="preserve">
+    <value>快照</value>
+  </data>
+  <data name="QuickJumpPort" xml:space="preserve">
+    <value>监听端口</value>
+  </data>
+  <data name="QuickJumpCodex" xml:space="preserve">
+    <value>Codex 历史</value>
+  </data>
+  <data name="QuickJumpResume" xml:space="preserve">
+    <value>确认后在当前工作区新分屏中恢复会话。</value>
+  </data>
+  <data name="QuickJumpNoHistory" xml:space="preserve">
+    <value>未找到可用的 Codex 会话索引。</value>
+  </data>
 </root>

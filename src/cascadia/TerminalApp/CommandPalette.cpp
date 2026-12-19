@@ -224,7 +224,11 @@ namespace winrt::TerminalApp::implementation
     {
         const auto selectedCommand = _filteredActionsView().SelectedItem();
         const auto filteredCommand{ selectedCommand.try_as<winrt::TerminalApp::FilteredCommand>() };
-        if (_currentMode == CommandPaletteMode::TabSwitchMode || _currentMode == CommandPaletteMode::TabSearchMode)
+        if (_currentMode == CommandPaletteMode::QuickJumpMode)
+        {
+            RefreshQuickJumpPreview();
+        }
+        else if (_currentMode == CommandPaletteMode::TabSwitchMode || _currentMode == CommandPaletteMode::TabSearchMode)
         {
             _switchToTab(filteredCommand);
         }
@@ -287,7 +291,14 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        if (key == VirtualKey::Home && ctrlDown)
+        if (key == VirtualKey::Tab && !ctrlDown && !altDown && _currentMode == CommandPaletteMode::QuickJumpMode && !_nestedActionStack.Size())
+        {
+            constexpr auto count = static_cast<int>(JumpScope::Count);
+            const auto scope = JumpQuery::Parse(_getTrimmedInput(), _jumpScope, _jumpRange).Scope;
+            _selectQuickJumpScope(static_cast<JumpScope>((static_cast<int>(scope) + (shiftDown ? -1 : 1) + count) % count));
+            e.Handled(true);
+        }
+        else if (key == VirtualKey::Home && ctrlDown)
         {
             ScrollToTop();
             e.Handled(true);
@@ -332,14 +343,22 @@ namespace winrt::TerminalApp::implementation
 
             const auto selectedCommand = _filteredActionsView().SelectedItem();
             const auto filteredCommand = selectedCommand.try_as<winrt::TerminalApp::FilteredCommand>();
-            _dispatchCommand(filteredCommand);
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && (ctrlDown || shiftDown) && filteredCommand &&
+                filteredCommand.Item().Type() == PaletteItemType::QuickJump)
+            {
+                _invokeQuickJump(filteredCommand, ctrlDown ? JumpIntent::NewTab : JumpIntent::NewWorkspace);
+            }
+            else
+            {
+                _dispatchCommand(filteredCommand);
+            }
             e.Handled(true);
         }
         else if (key == VirtualKey::Escape)
         {
             // Dismiss the palette if the text is empty; otherwise, clear the
             // search string.
-            if (_searchBox().Text().empty())
+            if (_searchBox().Text().empty() || _currentMode == CommandPaletteMode::QuickJumpMode)
             {
                 _dismissPalette();
             }
@@ -610,7 +629,7 @@ namespace winrt::TerminalApp::implementation
         // We don't care about...
         // - CommandlineMode: it doesn't have any selectable items in the list view
         // - TabSwitchMode: focus and selected item are in sync
-        if (_currentMode == CommandPaletteMode::ActionMode || _currentMode == CommandPaletteMode::TabSearchMode)
+        if (_currentMode == CommandPaletteMode::ActionMode || _currentMode == CommandPaletteMode::TabSearchMode || _currentMode == CommandPaletteMode::QuickJumpMode)
         {
             if (auto automationPeer{ Automation::Peers::FrameworkElementAutomationPeer::FromElement(_searchBox()) })
             {
@@ -751,7 +770,11 @@ namespace winrt::TerminalApp::implementation
     // - <none>
     void CommandPalette::_dispatchCommand(const winrt::TerminalApp::FilteredCommand& filteredCommand)
     {
-        if (_currentMode == CommandPaletteMode::CommandlineMode)
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && filteredCommand && filteredCommand.Item().Type() == PaletteItemType::QuickJump)
+        {
+            _invokeQuickJump(filteredCommand, JumpIntent::Open);
+        }
+        else if (_currentMode == CommandPaletteMode::CommandlineMode)
         {
             _dispatchCommandline(filteredCommand);
         }
@@ -793,7 +816,8 @@ namespace winrt::TerminalApp::implementation
                     // But make an exception for the Toggle Command Palette action: we don't want the dispatch
                     // to make the command palette - that was just closed - visible again.
                     // All other actions can just be dispatched.
-                    if (command.ActionAndArgs().Action() != ShortcutAction::ToggleCommandPalette)
+                    if (command.ActionAndArgs().Action() != ShortcutAction::ToggleCommandPalette ||
+                        (command.ActionAndArgs().Args() && command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJump))
                     {
                         DispatchCommandRequested.raise(*this, command);
                     }
@@ -965,7 +989,11 @@ namespace winrt::TerminalApp::implementation
         // In the command line mode we want the user to explicitly select the command
         _filteredActionsView().SelectedIndex(_currentMode == CommandPaletteMode::CommandlineMode ? -1 : 0);
 
-        if (_currentMode == CommandPaletteMode::TabSearchMode || _currentMode == CommandPaletteMode::ActionMode)
+        if (_currentMode == CommandPaletteMode::QuickJumpMode)
+        {
+            RefreshQuickJumpPreview();
+        }
+        if (_currentMode == CommandPaletteMode::TabSearchMode || _currentMode == CommandPaletteMode::ActionMode || _currentMode == CommandPaletteMode::QuickJumpMode)
         {
             const auto currentNeedleHasResults{ _filteredActions.Size() > 0 };
             _noMatchesText().Visibility(currentNeedleHasResults ? Visibility::Collapsed : Visibility::Visible);
@@ -1063,7 +1091,7 @@ namespace winrt::TerminalApp::implementation
                 _allCommands.Append(filteredCommand);
             }
 
-            if (Visibility() == Visibility::Visible && _currentMode == CommandPaletteMode::ActionMode)
+            if (Visibility() == Visibility::Visible && (_currentMode == CommandPaletteMode::ActionMode || _currentMode == CommandPaletteMode::QuickJumpMode))
             {
                 _updateFilteredActions();
             }
@@ -1102,6 +1130,11 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::EnableCommandPaletteMode(const CommandPaletteLaunchMode launchMode)
     {
+        if (launchMode == CommandPaletteLaunchMode::QuickJump)
+        {
+            _switchToMode(CommandPaletteMode::QuickJumpMode);
+            return;
+        }
         const auto mode = (launchMode == CommandPaletteLaunchMode::CommandLine) ?
                               CommandPaletteMode::CommandlineMode :
                               CommandPaletteMode::ActionMode;
@@ -1111,7 +1144,12 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::_switchToMode(CommandPaletteMode mode)
     {
+        const auto wasQuickJump = _currentMode == CommandPaletteMode::QuickJumpMode;
         _currentMode = mode;
+        if (wasQuickJump || mode == CommandPaletteMode::QuickJumpMode)
+        {
+            _setupQuickJump(mode == CommandPaletteMode::QuickJumpMode);
+        }
 
         const auto currentlyVisible{ Visibility() == Visibility::Visible };
 
@@ -1128,6 +1166,13 @@ namespace winrt::TerminalApp::implementation
         // whenever _switchToMode is called.
         switch (_currentMode)
         {
+        case CommandPaletteMode::QuickJumpMode:
+            SearchBoxPlaceholderText(RS_(L"QuickJumpSearch"));
+            NoMatchesText(RS_(L"CommandPalette_NoMatchesText/Text"));
+            ControlName(RS_(L"QuickJumpTitle"));
+            PrefixCharacter(L"");
+            modeAnnouncementResourceKey = USES_RESOURCE(L"QuickJumpTitle");
+            break;
         case CommandPaletteMode::TabSearchMode:
         case CommandPaletteMode::TabSwitchMode:
         {
@@ -1186,6 +1231,12 @@ namespace winrt::TerminalApp::implementation
     std::vector<winrt::TerminalApp::FilteredCommand> CommandPalette::_collectFilteredActions()
     {
         std::vector<winrt::TerminalApp::FilteredCommand> actions;
+
+        if (_currentMode == CommandPaletteMode::QuickJumpMode)
+        {
+            _collectQuickJump(actions);
+            return actions;
+        }
 
         winrt::hstring searchText{ _getTrimmedInput() };
 
@@ -1316,6 +1367,11 @@ namespace winrt::TerminalApp::implementation
 
         // revert any preview
         _filteredActionsView().SelectedIndex(-1);
+        if (_currentMode == CommandPaletteMode::QuickJumpMode)
+        {
+            _jumpItems.clear();
+            _filteredActions.Clear();
+        }
         PreviewAction.raise(*this, nullptr);
     }
 

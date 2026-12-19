@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "TerminalPage.h"
 #include "WorkspaceFeatureSet.h"
+#include "CommandPalette.h"
 
 #include <TerminalCore/ControlKeyStates.hpp>
 #include <TerminalThemeHelpers.h>
@@ -885,7 +886,7 @@ namespace winrt::TerminalApp::implementation
         return nullptr;
     }
 
-    CommandPalette TerminalPage::LoadCommandPalette()
+    winrt::TerminalApp::CommandPalette TerminalPage::LoadCommandPalette()
     {
         if (const auto p = CommandPaletteElement())
         {
@@ -900,10 +901,17 @@ namespace winrt::TerminalApp::implementation
         return p && p.Visibility() == visibility;
     }
 
-    CommandPalette TerminalPage::_loadCommandPaletteSlowPath()
+    winrt::TerminalApp::CommandPalette TerminalPage::_loadCommandPaletteSlowPath()
     {
-        const auto p = FindName(L"CommandPaletteElement").as<CommandPalette>();
+        const auto p = FindName(L"CommandPaletteElement").as<winrt::TerminalApp::CommandPalette>();
 
+        winrt::get_self<implementation::CommandPalette>(p)->QuickJumpSource = [weak = get_weak()] {
+            if (const auto page = weak.get())
+            {
+                return page->_QuickJumpEntries();
+            }
+            return std::vector<JumpEntry>{};
+        };
         p.SetActionMap(_settings.ActionMap());
 
         // When the visibility of the command palette changes to "collapsed",

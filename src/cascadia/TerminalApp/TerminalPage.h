@@ -51,6 +51,9 @@ namespace winrt::TerminalApp::implementation
     class WorkspaceSnapshotCoordinator;
     struct WorkspaceSessionRestoreState;
     class WorkspaceSidebarController;
+    struct JumpEntry;
+    struct JumpPreview;
+    enum class JumpIntent;
 
     inline constexpr uint32_t DefaultRowsToScroll{ 3 };
     inline constexpr std::wstring_view TabletInputServiceKey{ L"TabletInputService" };
@@ -182,7 +185,7 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring ApplicationDisplayName();
         winrt::hstring ApplicationVersion();
 
-        CommandPalette LoadCommandPalette();
+        winrt::TerminalApp::CommandPalette LoadCommandPalette();
         SuggestionsControl LoadSuggestionsUI();
 
         safe_void_coroutine RequestQuit();
@@ -432,7 +435,13 @@ namespace winrt::TerminalApp::implementation
 
         safe_void_coroutine _NewTerminalByDrop(const Windows::Foundation::IInspectable&, winrt::Windows::UI::Xaml::DragEventArgs e);
 
-        __declspec(noinline) CommandPalette _loadCommandPaletteSlowPath();
+        __declspec(noinline) winrt::TerminalApp::CommandPalette _loadCommandPaletteSlowPath();
+        std::vector<JumpEntry> _QuickJumpEntries();
+        JumpPreview _QuickJumpUsage(std::wstring_view provider, std::wstring_view range) const;
+        void _QuickJumpDirectory(const winrt::hstring& path, JumpIntent intent, const winrt::hstring& alias = {});
+        bool _CanJumpInPlace() const;
+        safe_void_coroutine _LoadQuickJumpHistory(uint64_t generation);
+        uint64_t _quickJumpGeneration{};
         bool _commandPaletteIs(winrt::Windows::UI::Xaml::Visibility visibility);
         __declspec(noinline) SuggestionsControl _loadSuggestionsElementSlowPath();
         bool _suggestionsControlIs(winrt::Windows::UI::Xaml::Visibility visibility);
@@ -546,7 +555,8 @@ namespace winrt::TerminalApp::implementation
         void _WorkspaceSurfaceTabClose_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
         void _WorkspaceSurfaceNewTab_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
         void _WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
-        safe_void_coroutine _WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
+        void _WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
+        safe_void_coroutine _ResumeWorkspaceAgent(Microsoft::Terminal::Settings::Model::AgentResumeInfo info);
         void _WorkspaceClearAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceActivateNotificationRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceActivateNotificationItemRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceNotification& notification);

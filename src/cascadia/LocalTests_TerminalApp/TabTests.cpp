@@ -201,6 +201,7 @@ namespace TerminalAppLocalTests
 
         TEST_METHOD(NextMRUTab);
         TEST_METHOD(VerifyCommandPaletteTabSwitcherOrder);
+        TEST_METHOD(WorkspaceQuickJumpPalette);
 
         TEST_METHOD(TestWindowRenameSuccessful);
         TEST_METHOD(TestWindowRenameFailure);
@@ -4402,6 +4403,57 @@ namespace TerminalAppLocalTests
         TestOnUIThread([&page]() {
             auto focusedIndex = page->_GetFocusedTabIndex().value_or(-1);
             VERIFY_ARE_EQUAL(3u, focusedIndex, L"Verify Tab[3] is focused");
+        });
+    }
+
+    void TabTests::WorkspaceQuickJumpPalette()
+    {
+        auto page = _commonSetup();
+        TestOnUIThread([&page]() {
+            for (const auto& binding : CascadiaSettings::LoadDefaults().ActionMap().KeyBindings())
+            {
+                page->_settings.ActionMap().AddAction(binding.Value(), binding.Key());
+            }
+            page->_SidebarController().Enabled = true;
+            page->_OpenNewTab(NewTerminalArgs{ 1 });
+            const auto target = page->_GetFocusedTab();
+            page->_GetTabImpl(target)->Title(L"UniqueQuickJumpTarget");
+            page->_SelectTab(0);
+            const auto palette = page->LoadCommandPalette();
+            const auto impl = winrt::get_self<winrt::TerminalApp::implementation::CommandPalette>(palette);
+            const auto original = page->_GetFocusedTab();
+            page->_desktopUsageFeatureEnabled = true;
+            page->_usageSnapshot.GeneratedAtMs = INT64_MAX;
+            page->_usageSnapshot.Codex.Breakdown7d.TotalTokens = 123456;
+            const auto toggle = [&]() {
+                VERIFY_IS_TRUE(page->_bindings->TryKeyChord({ VirtualKeyModifiers::Menu, 'J', 0 }));
+            };
+            toggle();
+            VERIFY_IS_TRUE(palette.Visibility() == Visibility::Visible);
+            impl->_searchBox().Text(L"?Codex 7d");
+            impl->_filterTextChanged(nullptr, nullptr);
+            VERIFY_ARE_EQUAL(1u, palette.FilteredActions().Size());
+            VERIFY_IS_TRUE(impl->_jumpRange == L"7d");
+            VERIFY_IS_TRUE(!impl->_jumpSummary().Text().empty());
+            VERIFY_ARE_EQUAL(7u, impl->_jumpChart().Children().Size());
+            impl->_searchBox().Text(L"#UniqueQuickJumpTarget");
+            impl->_filterTextChanged(nullptr, nullptr);
+            VERIFY_ARE_EQUAL(1u, palette.FilteredActions().Size());
+            VERIFY_IS_TRUE(page->_GetFocusedTab() == original);
+            impl->_dispatchCommand(palette.FilteredActions().GetAt(0));
+            VERIFY_IS_TRUE(page->_GetFocusedTab() == target);
+            VERIFY_IS_TRUE(impl->_jumpItems.empty());
+            toggle();
+            impl->_searchBox().Text(L"/");
+            impl->_filterTextChanged(nullptr, nullptr);
+            VERIFY_IS_TRUE(palette.FilteredActions().Size() > 0);
+            toggle();
+            VERIFY_IS_TRUE(palette.Visibility() == Visibility::Collapsed);
+            palette.EnableCommandPaletteMode(CommandPaletteLaunchMode::Action);
+            VERIFY_IS_TRUE(impl->_jumpScopeBar().Visibility() == Visibility::Collapsed);
+            VERIFY_IS_TRUE(palette.PrefixCharacter() == L">");
+            palette.EnableTabSearchMode();
+            VERIFY_IS_TRUE(impl->_jumpPreview().Visibility() == Visibility::Collapsed);
         });
     }
 

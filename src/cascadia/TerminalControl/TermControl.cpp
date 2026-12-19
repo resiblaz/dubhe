@@ -3896,6 +3896,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     {
         return _core.ReadEntireBuffer();
     }
+    bool TermControl::IsAtEmptyShellPrompt() const
+    {
+        return !_closing && _core && !_core.IsInReadOnlyMode() && get_self<ControlCore>(_core)->IsAtEmptyShellPrompt();
+    }
+
     Control::CommandHistoryContext TermControl::CommandHistory() const
     {
         return _core.CommandHistory();

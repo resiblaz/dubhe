@@ -153,6 +153,12 @@ namespace SettingsModelUnitTests
         actionMap->LayerJson(defaults["actions"], OriginTag::InBox);
         actionMap->LayerJson(defaults["keybindings"], OriginTag::InBox);
 
+        const auto quick = ::TestUtils::GetActionAndArgs(*actionMap, { VirtualKeyModifiers::Menu, 'J', 0 });
+        VERIFY_ARE_EQUAL(ShortcutAction::ToggleCommandPalette, quick.Action());
+        VERIFY_ARE_EQUAL(CommandPaletteLaunchMode::QuickJump, quick.Args().as<ToggleCommandPaletteArgs>().LaunchMode());
+        const auto standard = ::TestUtils::GetActionAndArgs(*actionMap, { VirtualKeyModifiers::Control | VirtualKeyModifiers::Shift, 'P', 0 });
+        VERIFY_ARE_EQUAL(CommandPaletteLaunchMode::Action, standard.Args().as<ToggleCommandPaletteArgs>().LaunchMode());
+
         for (uint32_t index = 0; index < 9; ++index)
         {
             const auto action = ::TestUtils::GetActionAndArgs(
@@ -759,7 +765,8 @@ namespace SettingsModelUnitTests
         const std::string bindings0String{ R"([
             { "keys": ["up"], "id": "Test.CmdPal", "command": "commandPalette" },
             { "keys": ["ctrl+up"], "id": "Test.CmdPalActionMode", "command": { "action": "commandPalette", "launchMode" : "action" } },
-            { "keys": ["ctrl+shift+up"], "id": "Test.CmdPalLineMode", "command": { "action": "commandPalette", "launchMode" : "commandLine" } }
+            { "keys": ["ctrl+shift+up"], "id": "Test.CmdPalLineMode", "command": { "action": "commandPalette", "launchMode" : "commandLine" } },
+            { "keys": ["alt+j"], "id": "Test.QuickJump", "command": { "action": "commandPalette", "launchMode": "quickJump" } }
         ])" };
 
         const auto bindings0Json = VerifyParseSucceeded(bindings0String);
@@ -767,8 +774,14 @@ namespace SettingsModelUnitTests
         auto actionMap = winrt::make_self<implementation::ActionMap>();
         VERIFY_ARE_EQUAL(0u, actionMap->_KeyMap.size());
         actionMap->LayerJson(bindings0Json, OriginTag::None);
-        VERIFY_ARE_EQUAL(3u, actionMap->_KeyMap.size());
+        VERIFY_ARE_EQUAL(4u, actionMap->_KeyMap.size());
 
+        {
+            KeyChord kc{ false, true, false, false, 'J', 0 };
+            const auto command = ::TestUtils::GetActionAndArgs(*actionMap, kc);
+            VERIFY_ARE_EQUAL(ShortcutAction::ToggleCommandPalette, command.Action());
+            VERIFY_ARE_EQUAL(CommandPaletteLaunchMode::QuickJump, command.Args().as<ToggleCommandPaletteArgs>().LaunchMode());
+        }
         {
             KeyChord kc{ false, false, false, false, static_cast<int32_t>(VK_UP), 0 };
             auto actionAndArgs = ::TestUtils::GetActionAndArgs(*actionMap, kc);

@@ -48,6 +48,7 @@ The portable build enables Workspace Sidebar, layout restoration, and Vim naviga
 | `Ctrl+R` | Rename the active workspace |
 | `Alt+N` / `Ctrl+Shift+T` | Add a terminal in the active pane's working directory |
 | `Ctrl+Shift+P` | Open the command palette, including split-pane actions |
+| `Alt+J` | Open [Quick jump](doc/user-docs/WorkspaceSidebar.md#quick-jump) to search actions, workspaces, terminals, directories, usage and history |
 | `Alt+V` | Enter Vim navigation for terminal output |
 | `Ctrl+Shift+U` | Jump to the latest unread notification's source |
 

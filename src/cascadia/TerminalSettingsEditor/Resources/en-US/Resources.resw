@@ -2181,6 +2181,9 @@
     <value>Action</value>
     <comment>An option to choose from for the "command palette launch mode". Launches in action mode.</comment>
   </data>
+  <data name="Actions_CommandPaletteLaunchModeQuickJump.Content" xml:space="preserve">
+    <value>Quick jump</value>
+  </data>
   <data name="Actions_CommandPaletteLaunchModeCommandLine.Content" xml:space="preserve">
     <value>Command Line</value>
     <comment>An option to choose from for the "command palette launch mode". Launches in command line mode.</comment>

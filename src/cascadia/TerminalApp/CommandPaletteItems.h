@@ -4,12 +4,26 @@
 #pragma once
 
 #include "BasePaletteItem.h"
+#include "QuickJump.h"
 #include "TabPaletteItem.g.h"
 
 #include "../inc/cppwinrt_utils.h"
 
 namespace winrt::TerminalApp::implementation
 {
+    struct QuickJumpItem :
+        public winrt::implements<QuickJumpItem, IPaletteItem, Windows::UI::Xaml::Data::INotifyPropertyChanged>,
+        BasePaletteItem<QuickJumpItem, winrt::TerminalApp::PaletteItemType::QuickJump>
+    {
+        explicit QuickJumpItem(JumpEntry entry) : Entry{ std::move(entry) } {}
+
+        winrt::hstring Name() const { return Entry.Name; }
+        winrt::hstring Subtitle() const { return Entry.Subtitle; }
+        winrt::hstring Icon() const { return Entry.Icon; }
+        winrt::hstring KeyChordText() const { return Entry.Hint; }
+        const JumpEntry Entry;
+    };
+
     struct ActionPaletteItem :
         public winrt::implements<ActionPaletteItem, IPaletteItem, winrt::Windows::UI::Xaml::Data::INotifyPropertyChanged>,
         BasePaletteItem<ActionPaletteItem, winrt::TerminalApp::PaletteItemType::Action>

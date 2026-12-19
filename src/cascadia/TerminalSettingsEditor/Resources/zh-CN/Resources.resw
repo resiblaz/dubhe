@@ -2165,6 +2165,9 @@
     <value>操作</value>
     <comment>An option to choose from for the "command palette launch mode". Launches in action mode.</comment>
   </data>
+  <data name="Actions_CommandPaletteLaunchModeQuickJump.Content" xml:space="preserve">
+    <value>全局快捷面板</value>
+  </data>
   <data name="Actions_CommandPaletteLaunchModeCommandLine.Content" xml:space="preserve">
     <value>命令行</value>
     <comment>An option to choose from for the "command palette launch mode". Launches in command line mode.</comment>

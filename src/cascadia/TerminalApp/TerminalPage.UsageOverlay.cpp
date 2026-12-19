@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "TerminalPage.h"
 #include "WorkspaceFeatureSet.h"
+#include "CommandPalette.h"
 #include "WorkspaceLiveQuota.h"
 #include "AgyAccountStore.h"
 #include "AgyQuota.h"
@@ -225,6 +226,10 @@ namespace winrt::TerminalApp::implementation
                 co_return;
             }
             page->_usageSnapshot = std::move(snapshot);
+            if (const auto palette = page->CommandPaletteElement(); palette && palette.Visibility() == Visibility::Visible)
+            {
+                winrt::get_self<implementation::CommandPalette>(palette)->RefreshQuickJumpPreview();
+            }
             if (agyAccounts.has_value())
             {
                 page->_usageAgyAccounts = std::move(agyAccounts);
