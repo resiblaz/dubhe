@@ -79,6 +79,12 @@
                          Color="#EEF2F6" />
         <SolidColorBrush x:Key="WorkspaceIconAgyBrush"
                          Color="#7AA2F7" />
+        <SolidColorBrush x:Key="WorkspaceIconDshBrush"
+                         Color="#4B6FFF" />
+        <SolidColorBrush x:Key="WorkspaceIconDshBellyBrush"
+                         Color="#DCEBFF" />
+        <SolidColorBrush x:Key="WorkspaceIconDshSpoutBrush"
+                         Color="#8FB8FF" />
         <SolidColorBrush x:Key="WorkspacePinAccentBrush"
                          Color="#93B4FA" />
         <SolidColorBrush x:Key="WorkspacePinFillBrush"
@@ -512,6 +518,43 @@
                                            Text="{x:Bind CodexCountText, Mode=OneWay}" />
                             </StackPanel>
 
+                            <StackPanel Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        ToolTipService.ToolTip="DeepSeek Harness (dsh)"
+                                        Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(DshCountText), Mode=OneWay}">
+                                <Viewbox Width="16"
+                                         Height="11"
+                                         VerticalAlignment="Center">
+                                    <Canvas Width="22"
+                                            Height="14">
+                                        <Path Data="M 2,6 h 1 V 5 h 2 v -1 h 6 v 1 h 3 v 1 h 3 v -1 h 1 V 3 h 1 v 2 h 2 V 3 h 1 v 4 h -1 v 2 h -2 v 3 h -2 v 1 h -2 v -1 h -2 v -2 H 11 v 3 H 6 v -1 H 4 v -1 H 2 Z"
+                                              Fill="{StaticResource WorkspaceIconDshBrush}" />
+                                        <Path Data="M 5,10 h 7 v 2 H 7 v -1 H 5 Z"
+                                              Fill="{StaticResource WorkspaceIconDshBellyBrush}" />
+                                        <Path Data="M 0,2 h 1 v 1 H 0 Z M 1,0 h 1 v 1 H 1 Z M 3,1 h 1 v 1 H 3 Z"
+                                              Fill="{StaticResource WorkspaceIconDshSpoutBrush}" />
+                                        <Rectangle Canvas.Left="5"
+                                                   Canvas.Top="7"
+                                                   Width="1.2"
+                                                   Height="2"
+                                                   Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                                        <Rectangle Canvas.Left="11"
+                                                   Canvas.Top="7"
+                                                   Width="1.2"
+                                                   Height="2"
+                                                   Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="{StaticResource WorkspaceAgentCountFgBrush}"
+                                           Text="{x:Bind DshCountText, Mode=OneWay}" />
+                            </StackPanel>
+
                             <Ellipse Width="3"
                                      Height="3"
                                      Margin="0,0,10,0"
@@ -763,6 +806,32 @@
                               Data="M12 2 L21 20 H16.8 L12 10.2 L7.2 20 H3 L12 2 Z M12 13.8 L14.4 18.8 H9.6 Z"
                               Fill="{StaticResource WorkspaceIconAgyBrush}"
                               Stretch="Uniform" />
+                    </Viewbox>
+                    <!-- DeepSeek Harness (dsh-tui pixel whale) icon -->
+                    <Viewbox Width="15"
+                             Height="10"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsDshIcon), Mode=OneWay}">
+                        <Canvas Width="22"
+                                Height="14">
+                            <Path Data="M 2,6 h 1 V 5 h 2 v -1 h 6 v 1 h 3 v 1 h 3 v -1 h 1 V 3 h 1 v 2 h 2 V 3 h 1 v 4 h -1 v 2 h -2 v 3 h -2 v 1 h -2 v -1 h -2 v -2 H 11 v 3 H 6 v -1 H 4 v -1 H 2 Z"
+                                  Fill="{StaticResource WorkspaceIconDshBrush}" />
+                            <Path Data="M 5,10 h 7 v 2 H 7 v -1 H 5 Z"
+                                  Fill="{StaticResource WorkspaceIconDshBellyBrush}" />
+                            <Path Data="M 0,2 h 1 v 1 H 0 Z M 1,0 h 1 v 1 H 1 Z M 3,1 h 1 v 1 H 3 Z"
+                                  Fill="{StaticResource WorkspaceIconDshSpoutBrush}" />
+                            <Rectangle Canvas.Left="5"
+                                       Canvas.Top="7"
+                                       Width="1.2"
+                                       Height="2"
+                                       Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                            <Rectangle Canvas.Left="11"
+                                       Canvas.Top="7"
+                                       Width="1.2"
+                                       Height="2"
+                                       Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                        </Canvas>
                     </Viewbox>
                     <!-- Live status overlay dot (agent phase / attention / running) -->
                     <Ellipse Width="6.5"
@@ -1109,6 +1178,31 @@
                               Fill="{StaticResource WorkspaceIconAgyBrush}"
                               Stretch="Uniform" />
                     </Viewbox>
+                    <Viewbox Width="12"
+                             Height="8"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(IsDshIcon), Mode=OneWay}">
+                        <Canvas Width="22"
+                                Height="14">
+                            <Path Data="M 2,6 h 1 V 5 h 2 v -1 h 6 v 1 h 3 v 1 h 3 v -1 h 1 V 3 h 1 v 2 h 2 V 3 h 1 v 4 h -1 v 2 h -2 v 3 h -2 v 1 h -2 v -1 h -2 v -2 H 11 v 3 H 6 v -1 H 4 v -1 H 2 Z"
+                                  Fill="{StaticResource WorkspaceIconDshBrush}" />
+                            <Path Data="M 5,10 h 7 v 2 H 7 v -1 H 5 Z"
+                                  Fill="{StaticResource WorkspaceIconDshBellyBrush}" />
+                            <Path Data="M 0,2 h 1 v 1 H 0 Z M 1,0 h 1 v 1 H 1 Z M 3,1 h 1 v 1 H 3 Z"
+                                  Fill="{StaticResource WorkspaceIconDshSpoutBrush}" />
+                            <Rectangle Canvas.Left="5"
+                                       Canvas.Top="7"
+                                       Width="1.2"
+                                       Height="2"
+                                       Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                            <Rectangle Canvas.Left="11"
+                                       Canvas.Top="7"
+                                       Width="1.2"
+                                       Height="2"
+                                       Fill="{StaticResource WorkspaceIconClaudeEyeBrush}" />
+                        </Canvas>
+                    </Viewbox>
                     <Ellipse Width="4.5"
                              Height="4.5"
                              HorizontalAlignment="Right"
@@ -1241,7 +1335,6 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0"
                                     Margin="2,0,4,0"
@@ -1272,19 +1365,9 @@
                                            Text="0" />
                             </Border>
                         </StackPanel>
-                        <Button x:Name="SidebarUsageButton"
-                                x:Uid="WorkspaceSidebarUsageButton"
-                                Grid.Column="1"
-                                Margin="0,0,2,0"
-                                Click="_SidebarUsage_Click"
-                                Content="&#xE9D2;"
-                                IsEnabled="False"
-                                IsTabStop="False"
-                                Style="{StaticResource SidebarHeaderIconButtonStyle}"
-                                Visibility="Collapsed" />
                         <Button x:Name="RemoteBridgeButton"
                                 x:Uid="WorkspaceSidebarRemoteBridgeButton"
-                                Grid.Column="2"
+                                Grid.Column="1"
                                 Margin="0,0,2,0"
                                 Style="{StaticResource SidebarHeaderIconButtonStyle}">
                             <Grid Width="22"
@@ -1568,7 +1651,7 @@
                         </Button>
                         <Button x:Name="SidebarCreateWorkspaceButton"
                                 x:Uid="WorkspaceSidebarCreateWorkspaceButton"
-                                Grid.Column="3"
+                                Grid.Column="2"
                                 Background="{StaticResource WorkspaceCreateButtonBgBrush}"
                                 Click="_CreateWorkspace_Click"
                                 Content="&#xE710;"
@@ -1577,7 +1660,7 @@
 
                         <!-- Retained for NotificationCenterFlyout hosting and narrow-window ToggleButton compatibility -->
                         <Button x:Name="NotificationCenterButton"
-                                Grid.Column="4"
+                                Grid.Column="3"
                                 Width="0"
                                 Height="0"
                                 Padding="0"
@@ -1696,7 +1779,7 @@
                             </Button.Flyout>
                         </Button>
                         <Button x:Name="ToggleButton"
-                                Grid.Column="5"
+                                Grid.Column="4"
                                 Width="0"
                                 Height="0"
                                 Padding="0"
@@ -1926,7 +2009,6 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="SidebarFooterRemoteButton"
                             Grid.Column="0"
@@ -1974,75 +2056,30 @@
                                    Foreground="{StaticResource WorkspaceFooterTunnelFgBrush}"
                                    Text="Tunnel" />
                     </Border>
-                    <Button x:Name="SidebarFooterUsageButton"
-                            x:Uid="WorkspaceSidebarUsageButton"
+                    <Button x:Name="SidebarFooterAgyButton"
                             Grid.Column="2"
                             Margin="4,0,0,0"
-                            Padding="0"
-                            VerticalAlignment="Center"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Click="_SidebarUsage_Click"
-                            CornerRadius="10"
-                            IsEnabled="False"
-                            IsTabStop="False"
-                            Visibility="Collapsed">
-                        <Border Padding="7,3"
-                                Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
-                                BorderBrush="{StaticResource WorkspaceAgentThinkingBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10">
-                            <StackPanel Orientation="Horizontal"
-                                        Spacing="4">
-                                <FontIcon VerticalAlignment="Center"
-                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                          FontSize="9.5"
-                                          Foreground="{StaticResource WorkspaceAgentThinkingBrush}"
-                                          Glyph="&#xE9D2;" />
-                                <TextBlock x:Name="SidebarFooterUsageText"
-                                           x:Uid="WorkspaceSidebarUsageFooterLabel"
-                                           VerticalAlignment="Center"
-                                           FontFamily="Consolas"
-                                           FontSize="10"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource WorkspaceFooterTunnelFgBrush}" />
-                            </StackPanel>
-                        </Border>
-                    </Button>
-                    <Button x:Name="SidebarFooterAgyButton"
-                            Grid.Column="3"
-                            Margin="4,0,0,0"
-                            Padding="0"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="SidebarFooterAgyButton"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            CornerRadius="10"
-                            IsTabStop="False">
-                        <Border x:Name="SidebarFooterAgyPill"
-                                Padding="7,3"
-                                Background="Transparent"
-                                BorderBrush="{ThemeResource WorkspaceChromeDividerBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10">
-                            <StackPanel Orientation="Horizontal"
-                                        Spacing="5">
-                                <FontIcon x:Name="SidebarFooterAgyIcon"
-                                          VerticalAlignment="Center"
-                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                          FontSize="9.5"
-                                          Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
-                                          Glyph="&#xE77B;" />
-                                <TextBlock x:Name="SidebarFooterAgyText"
-                                           MaxWidth="88"
-                                           VerticalAlignment="Center"
-                                           FontSize="10"
-                                           FontWeight="Medium"
-                                           Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
-                                           Text="AGY"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                        </Border>
+                            IsTabStop="False"
+                            Style="{StaticResource SidebarHeaderIconButtonStyle}">
+                        <Grid Width="22"
+                              Height="22">
+                            <FontIcon x:Name="SidebarFooterAgyIcon"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                      FontSize="11.5"
+                                      Glyph="&#xE77B;" />
+                            <Ellipse x:Name="SidebarFooterAgyAttentionDot"
+                                     Width="6"
+                                     Height="6"
+                                     Margin="0,2,2,0"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Top"
+                                     Fill="{StaticResource WorkspaceAgentApprovalBrush}"
+                                     Visibility="Collapsed" />
+                        </Grid>
                         <Button.Flyout>
                             <Flyout x:Name="AgyQuickSwitchFlyout"
                                     Opening="_AgyQuickSwitchFlyout_Opening"
@@ -2097,6 +2134,64 @@
                                                FontSize="10.5"
                                                Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
                                                TextWrapping="Wrap" />
+                                    <Border x:Name="AgyQuickSwitchUsageDivider"
+                                            Height="1"
+                                            Background="{ThemeResource WorkspaceChromeDividerBrush}"
+                                            Visibility="Collapsed" />
+                                    <Button x:Name="AgyQuickSwitchUsageButton"
+                                            x:Uid="WorkspaceSidebarUsageButton"
+                                            Padding="8,7,8,7"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Stretch"
+                                            AutomationProperties.AutomationId="AgyQuickSwitchUsageButton"
+                                            Background="{StaticResource WorkspaceCardIdleBgBrush}"
+                                            BorderBrush="{ThemeResource WorkspaceChromeDividerBrush}"
+                                            BorderThickness="1"
+                                            Click="_SidebarUsage_Click"
+                                            CornerRadius="8"
+                                            IsEnabled="False"
+                                            Visibility="Collapsed">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="24"
+                                                    Height="24"
+                                                    Margin="0,0,8,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="{StaticResource WorkspaceAgentThinkingBgBrush}"
+                                                    CornerRadius="12">
+                                                <FontIcon HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                          FontSize="11"
+                                                          Foreground="{StaticResource WorkspaceAgentThinkingBrush}"
+                                                          Glyph="&#xE9D2;" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1"
+                                                        VerticalAlignment="Center"
+                                                        Spacing="2">
+                                                <TextBlock x:Name="AgyQuickSwitchUsageTitleText"
+                                                           x:Uid="WorkspaceSidebarUsageFooterLabel"
+                                                           FontSize="11.5"
+                                                           FontWeight="Medium"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="AgyQuickSwitchUsageSummaryText"
+                                                           FontSize="10.5"
+                                                           Foreground="{ThemeResource WorkspaceChromeTextSecondaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="2"
+                                                      Margin="8,0,0,0"
+                                                      VerticalAlignment="Center"
+                                                      FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                      FontSize="10"
+                                                      Foreground="{ThemeResource WorkspaceChromeTextTertiaryBrush}"
+                                                      Glyph="&#xE76C;" />
+                                        </Grid>
+                                    </Button>
                                 </StackPanel>
                             </Flyout>
                         </Button.Flyout>

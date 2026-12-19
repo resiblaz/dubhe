@@ -26,6 +26,7 @@ namespace winrt::TerminalApp::implementation
         constexpr uint32_t ClaudeParserVersion{ 2 };
         constexpr uint32_t CodexParserVersion{ 2 };
         constexpr uint32_t AgyParserVersion{ 2 };
+        constexpr uint32_t DshParserVersion{ 1 };
         constexpr uint64_t MaximumSaneTokenCount{ 1'000'000'000ull };
         constexpr int64_t HotFileGraceMs{ 2'000ll };
         constexpr int64_t IndexRetentionDays{ 35ll };
@@ -366,6 +367,7 @@ namespace winrt::TerminalApp::implementation
             ProviderIndexSection Claude{ ClaudeParserVersion, {} };
             ProviderIndexSection Codex{ CodexParserVersion, {} };
             ProviderIndexSection Agy{ AgyParserVersion, {} };
+            ProviderIndexSection Dsh{ DshParserVersion, {} };
         };
 
         // -----------------------------------------------------------------
@@ -2312,6 +2314,200 @@ namespace winrt::TerminalApp::implementation
         }
 
         // -----------------------------------------------------------------
+        // DeepSeek Harness (dsh) session_projcache JSON parser (zero new deps)
+        // -----------------------------------------------------------------
+        std::filesystem::path resolveDshHomeDir(const std::filesystem::path& homeDir)
+        {
+            const auto defaultPath = homeDir / L".dsh";
+            std::error_code ec;
+            if (std::filesystem::is_directory(defaultPath, ec) && !ec)
+            {
+                return defaultPath;
+            }
+            // Respect DSH_HOME only when inspecting the current user's profile dir, keeping
+            // synthetic unit-test home directories isolated from host environment variables.
+            wil::unique_cotaskmem_string profilePath;
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &profilePath)) && profilePath)
+            {
+                if (equalsIgnoreCaseAscii(homeDir.lexically_normal().wstring(),
+                                          std::filesystem::path{ profilePath.get() }.lexically_normal().wstring()))
+                {
+                    const auto len = GetEnvironmentVariableW(L"DSH_HOME", nullptr, 0);
+                    if (len > 1 && len <= 32767)
+                    {
+                        std::wstring envVal(len, L'\0');
+                        const auto written = GetEnvironmentVariableW(L"DSH_HOME", envVal.data(), len);
+                        if (written > 0 && written < len)
+                        {
+                            envVal.resize(written);
+                            const std::filesystem::path customPath{ envVal };
+                            if (std::filesystem::is_directory(customPath, ec) && !ec)
+                            {
+                                return customPath;
+                            }
+                        }
+                    }
+                }
+            }
+            return defaultPath;
+        }
+
+        std::vector<CandidateFile> collectDshCandidates(const std::filesystem::path& dshDir, const int64_t mtimeCutoffMs)
+        {
+            std::vector<CandidateFile> files;
+            const auto sessionsDir = dshDir / L"storages" / L"session_projcache" / L"sessions";
+            std::error_code ec;
+            if (!std::filesystem::is_directory(sessionsDir, ec) || ec)
+            {
+                return files;
+            }
+
+            for (const auto& entry : std::filesystem::directory_iterator(sessionsDir, std::filesystem::directory_options::skip_permission_denied, ec))
+            {
+                if (ec)
+                {
+                    break;
+                }
+                std::error_code entryEc;
+                if (!entry.is_regular_file(entryEc) || entryEc)
+                {
+                    continue;
+                }
+                const auto& p = entry.path();
+                if (!equalsIgnoreCaseAscii(p.extension().wstring(), L".json"))
+                {
+                    continue;
+                }
+                const auto stamp = readFileStamp(p);
+                if (stamp.Exists && stamp.MtimeMs >= mtimeCutoffMs)
+                {
+                    files.push_back({ p, toLowerAscii(p.wstring()), stamp });
+                }
+            }
+
+            std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
+                return a.KeyLower < b.KeyLower;
+            });
+            return files;
+        }
+
+        IndexedFileEntry parseDshProjCacheFile(const std::filesystem::path& filePath,
+                                               const FileStamp& stamp,
+                                               const int64_t scanStartedMs,
+                                               const int64_t retentionCutoffMs)
+        {
+            using namespace winrt::Windows::Data::Json;
+            IndexedFileEntry entry{};
+            entry.Stamps = { stamp };
+            entry.LatestMtimeMs = stamp.MtimeMs;
+            entry.HotOnLastScan = (scanStartedMs - stamp.MtimeMs) <= HotFileGraceMs;
+            entry.SessionKey = toLowerAscii(filePath.stem().wstring());
+
+            const auto raw = readWholeFileLimited(filePath, 4 * 1024 * 1024);
+            if (raw.empty())
+            {
+                return entry;
+            }
+            JsonObject root{ nullptr };
+            if (!JsonObject::TryParse(winrt::to_hstring(raw), root) || !root)
+            {
+                return entry;
+            }
+            const auto record = tryGetJsonObject(root, L"record");
+            if (!record)
+            {
+                return entry;
+            }
+            const auto rows = tryGetJsonObject(record, L"rows");
+            if (!rows)
+            {
+                return entry;
+            }
+
+            const auto tokenUsageRow = tryGetJsonObject(rows, L"tokenUsage");
+            const auto tokenUsageVal = tokenUsageRow ? tryGetJsonObject(tokenUsageRow, L"val") : JsonObject{ nullptr };
+            const auto totals = tokenUsageVal ? tryGetJsonObject(tokenUsageVal, L"totals") : JsonObject{ nullptr };
+            if (!totals)
+            {
+                return entry;
+            }
+
+            const uint64_t uncachedIn = saneTokenCount(readJsonUInt64(totals, L"uncachedInputTokens"));
+            const uint64_t cacheWrite = saneTokenCount(readJsonUInt64(totals, L"cacheWriteTokens"));
+            const uint64_t cacheRead = saneTokenCount(readJsonUInt64(totals, L"cacheReadTokens"));
+            const uint64_t rawOutput = saneTokenCount(readJsonUInt64(totals, L"outputTokens"));
+            const uint64_t rawReasoning = saneTokenCount(readJsonUInt64(totals, L"reasoningTokens"));
+            const uint64_t reasoning = std::min(rawReasoning, rawOutput);
+            const uint64_t visibleOutput = rawOutput - reasoning;
+            const uint64_t total = uncachedIn + cacheWrite + cacheRead + visibleOutput + reasoning;
+            if (total == 0)
+            {
+                return entry;
+            }
+
+            int64_t createdAtMs = 0;
+            if (const auto identity = tryGetJsonObject(record, L"identity"))
+            {
+                createdAtMs = readJsonTimestampMs(identity, L"createdAt", 0);
+            }
+            int64_t lastPromptAtMs = 0;
+            if (const auto listMetaRow = tryGetJsonObject(rows, L"sessionListMetadata"))
+            {
+                if (const auto listMetaVal = tryGetJsonObject(listMetaRow, L"val"))
+                {
+                    lastPromptAtMs = readJsonTimestampMs(listMetaVal, L"lastPromptAt", 0);
+                }
+            }
+            const int64_t tsMs = lastPromptAtMs > 0 ? lastPromptAtMs : (createdAtMs > 0 ? createdAtMs : stamp.MtimeMs);
+            if (tsMs < retentionCutoffMs)
+            {
+                return entry;
+            }
+
+            std::wstring model = L"deepseek";
+            if (const auto modelRow = tryGetJsonObject(rows, L"modelSelection"))
+            {
+                if (const auto modelVal = tryGetJsonObject(modelRow, L"val"))
+                {
+                    if (const auto lastUsed = tryGetJsonObject(modelVal, L"lastUsed"))
+                    {
+                        if (const auto m = prettyModelName(readJsonString(lastUsed, L"model")); !m.empty())
+                        {
+                            model = m;
+                        }
+                    }
+                }
+            }
+
+            uint32_t turns = 1;
+            if (const auto tbRow = tryGetJsonObject(rows, L"turnBoundary"))
+            {
+                if (const auto tbVal = tryGetJsonObject(tbRow, L"val"))
+                {
+                    const auto lastTurn = readJsonUInt64(tbVal, L"lastTurn");
+                    if (lastTurn > 0 && lastTurn <= 100'000ull)
+                    {
+                        turns = static_cast<uint32_t>(lastTurn);
+                    }
+                }
+            }
+
+            IndexedUsageRecord rec{};
+            rec.TsMs = tsMs;
+            rec.Model = model;
+            rec.InputTokens = uncachedIn;
+            rec.CacheWriteTokens = cacheWrite;
+            rec.CacheReadTokens = cacheRead;
+            rec.OutputTokens = visibleOutput;
+            rec.ReasoningTokens = reasoning;
+            rec.TotalTokens = total;
+            rec.Turns = turns;
+            entry.LastModel = model;
+            entry.Records.emplace_back(std::move(rec));
+            return entry;
+        }
+
+        // -----------------------------------------------------------------
         // Persistent incremental disk index load / save
         // -----------------------------------------------------------------
         void appendJsonEscaped(std::string& out, const std::wstring_view wide)
@@ -2589,6 +2785,7 @@ namespace winrt::TerminalApp::implementation
                 parseSectionFromJson(root, L"claude", ClaudeParserVersion, idx.Claude);
                 parseSectionFromJson(root, L"codex", CodexParserVersion, idx.Codex);
                 parseSectionFromJson(root, L"agy", AgyParserVersion, idx.Agy);
+                parseSectionFromJson(root, L"dsh", DshParserVersion, idx.Dsh);
             }
             catch (...)
             {
@@ -2618,6 +2815,8 @@ namespace winrt::TerminalApp::implementation
                 serializeSection(json, "codex", idx.Codex);
                 json.push_back(',');
                 serializeSection(json, "agy", idx.Agy);
+                json.push_back(',');
+                serializeSection(json, "dsh", idx.Dsh);
                 json.push_back('}');
 
                 auto tmpPath = cachePath;
@@ -2654,8 +2853,8 @@ namespace winrt::TerminalApp::implementation
         const auto lowered = toLowerAscii(model);
         const uint64_t billedOutput = output + reasoning;
 
-        // DeepSeek endpoints (commonly used through Claude Code ANTHROPIC_BASE_URL)
-        if (lowered.find(L"deepseek") != std::wstring::npos)
+        // DeepSeek Harness (dsh) and DeepSeek endpoints (also commonly used via Claude Code ANTHROPIC_BASE_URL)
+        if (provider == L"dsh" || lowered.find(L"deepseek") != std::wstring::npos)
         {
             const double inRate = 0.28;
             const double crRate = 0.028;
@@ -3143,6 +3342,48 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
+        // 4b. Incrementally sync DeepSeek Harness (dsh) session_projcache files
+        const auto dshDir = resolveDshHomeDir(homeDir);
+        const auto dshCandidates = collectDshCandidates(dshDir, mtimeCutoffMs);
+        {
+            std::unordered_set<std::wstring> liveKeys;
+            for (const auto& cand : dshCandidates)
+            {
+                liveKeys.insert(cand.KeyLower);
+                const std::vector<FileStamp> curStamps{ cand.Stamp };
+                const auto it = diskIndex.Dsh.Entries.find(cand.KeyLower);
+                const bool cacheHit = it != diskIndex.Dsh.Entries.end() &&
+                                      it->second.Stamps == curStamps &&
+                                      !it->second.HotOnLastScan;
+                if (cacheHit)
+                {
+                    ++cacheHitFiles;
+                }
+                else
+                {
+                    diskIndex.Dsh.Entries[cand.KeyLower] = parseDshProjCacheFile(
+                        cand.Path,
+                        cand.Stamp,
+                        nowMs,
+                        retentionCutoffMs);
+                    ++parsedFiles;
+                    indexDirty = true;
+                }
+            }
+            for (auto it = diskIndex.Dsh.Entries.begin(); it != diskIndex.Dsh.Entries.end();)
+            {
+                if (!liveKeys.contains(it->first))
+                {
+                    it = diskIndex.Dsh.Entries.erase(it);
+                    indexDirty = true;
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
         if (indexDirty && !indexCachePath.empty())
         {
             saveDiskIndexAtomic(indexCachePath, diskIndex);
@@ -3211,6 +3452,10 @@ namespace winrt::TerminalApp::implementation
                 else if (provider == L"codex")
                 {
                     b.CodexTokens += rec.TotalTokens;
+                }
+                else if (provider == L"dsh")
+                {
+                    b.DshTokens += rec.TotalTokens;
                 }
                 else
                 {
@@ -3408,22 +3653,54 @@ namespace winrt::TerminalApp::implementation
             snap.Agy.Sessions30d = static_cast<uint32_t>(sessions30d.size());
         }
 
-        // Unified cache hit rates using mutually-exclusive prompt denominator across all 3 providers
+        // Aggregate DeepSeek Harness (DSH)
+        {
+            std::unordered_set<std::wstring> sessions7d;
+            std::unordered_set<std::wstring> sessions30d;
+            int64_t latestModelTs = 0;
+
+            for (const auto& [_, entry] : diskIndex.Dsh.Entries)
+            {
+                for (const auto& rec : entry.Records)
+                {
+                    if (rec.TsMs >= latestModelTs && !entry.LastModel.empty())
+                    {
+                        latestModelTs = rec.TsMs;
+                        snap.Dsh.CurrentModel = entry.LastModel;
+                    }
+                    recordAggregated(L"dsh", rec, snap.Dsh);
+                    if (rec.TsMs >= cutoff30d && rec.TotalTokens > 0)
+                    {
+                        sessions30d.insert(entry.SessionKey);
+                    }
+                    if (rec.TsMs >= cutoff7d && rec.TotalTokens > 0)
+                    {
+                        sessions7d.insert(entry.SessionKey);
+                    }
+                }
+            }
+            snap.Dsh.Sessions7d = static_cast<uint32_t>(sessions7d.size());
+            snap.Dsh.Sessions30d = static_cast<uint32_t>(sessions30d.size());
+        }
+
+        // Unified cache hit rates using mutually-exclusive prompt denominator across all 4 providers
         snap.Claude.CacheHitPercent = snap.Claude.Breakdown7d.CacheHitPercent();
         snap.Codex.CacheHitPercent = snap.Codex.Breakdown7d.CacheHitPercent();
         snap.Agy.CacheHitPercent = snap.Agy.Breakdown7d.CacheHitPercent();
+        snap.Dsh.CacheHitPercent = snap.Dsh.Breakdown7d.CacheHitPercent();
 
-        snap.TotalLast24hTokens = snap.Claude.Last24hTokens + snap.Codex.Last24hTokens + snap.Agy.Last24hTokens;
-        snap.TotalWeekTokens = snap.Claude.WeekTokens + snap.Codex.WeekTokens + snap.Agy.WeekTokens;
-        snap.TotalMonthTokens = snap.Claude.MonthTokens + snap.Codex.MonthTokens + snap.Agy.MonthTokens;
-        snap.TotalEstimatedCost24hUsd = snap.Claude.EstimatedCost24hUsd + snap.Codex.EstimatedCost24hUsd + snap.Agy.EstimatedCost24hUsd;
-        snap.TotalEstimatedCostWeekUsd = snap.Claude.EstimatedCostWeekUsd + snap.Codex.EstimatedCostWeekUsd + snap.Agy.EstimatedCostWeekUsd;
-        snap.TotalEstimatedCostMonthUsd = snap.Claude.EstimatedCostMonthUsd + snap.Codex.EstimatedCostMonthUsd + snap.Agy.EstimatedCostMonthUsd;
+        snap.TotalLast24hTokens = snap.Claude.Last24hTokens + snap.Codex.Last24hTokens + snap.Agy.Last24hTokens + snap.Dsh.Last24hTokens;
+        snap.TotalWeekTokens = snap.Claude.WeekTokens + snap.Codex.WeekTokens + snap.Agy.WeekTokens + snap.Dsh.WeekTokens;
+        snap.TotalMonthTokens = snap.Claude.MonthTokens + snap.Codex.MonthTokens + snap.Agy.MonthTokens + snap.Dsh.MonthTokens;
+        snap.TotalEstimatedCost24hUsd = snap.Claude.EstimatedCost24hUsd + snap.Codex.EstimatedCost24hUsd + snap.Agy.EstimatedCost24hUsd + snap.Dsh.EstimatedCost24hUsd;
+        snap.TotalEstimatedCostWeekUsd = snap.Claude.EstimatedCostWeekUsd + snap.Codex.EstimatedCostWeekUsd + snap.Agy.EstimatedCostWeekUsd + snap.Dsh.EstimatedCostWeekUsd;
+        snap.TotalEstimatedCostMonthUsd = snap.Claude.EstimatedCostMonthUsd + snap.Codex.EstimatedCostMonthUsd + snap.Agy.EstimatedCostMonthUsd + snap.Dsh.EstimatedCostMonthUsd;
 
         UsageTokenBreakdown weekAll{};
         weekAll.Add(snap.Claude.Breakdown7d);
         weekAll.Add(snap.Codex.Breakdown7d);
         weekAll.Add(snap.Agy.Breakdown7d);
+        weekAll.Add(snap.Dsh.Breakdown7d);
         snap.TotalCacheHitPercent = weekAll.CacheHitPercent();
 
         // Retain top 8 models per source so secondary sources are never starved (matching VibeBar),

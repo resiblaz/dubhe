@@ -308,6 +308,8 @@ namespace winrt::TerminalApp::implementation
                 return L"codex";
             case SidebarIconKind::Agy:
                 return L"agy";
+            case SidebarIconKind::Dsh:
+                return L"dsh";
             case SidebarIconKind::Terminal:
             default:
                 return L"terminal";

@@ -211,12 +211,15 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        // Capture live Claude Code / Codex / Antigravity sessions running in any pane
+        // Capture live Claude Code / Codex / Antigravity / DeepSeek Harness sessions running in any pane
         // at persist time so the next launch can automatically resume them in place.
-        if (const auto trackedSessions = WorkspaceAgentResume::LoadTrackedAgentSessions(); !trackedSessions.empty())
+        const auto trackedSessions = WorkspaceAgentResume::LoadTrackedAgentSessions();
+        const auto dshMountState = WorkspaceAgentResume::LoadDshMountState();
+        const bool hasDshMounts = !dshMountState.Owners.empty() || dshMountState.LastRun.has_value();
+        if (!trackedSessions.empty() || hasDshMounts)
         {
             std::vector<WorkspaceAgentResume::LivePaneInfo> livePanes;
-            std::vector<uint32_t> matchedRootPids;
+            std::vector<uint32_t> candidateRootPids;
             for (const auto& tab : _tabs)
             {
                 const auto item = _WorkspaceItemForTab(tab);
@@ -232,23 +235,29 @@ namespace winrt::TerminalApp::implementation
                         if (const auto connection = control.Connection())
                         {
                             const auto paneSessionId = connection.SessionId();
-                            const auto trackedIt = trackedSessions.find(paneSessionId);
-                            if (paneSessionId != winrt::guid{} && trackedIt != trackedSessions.end() && trackedIt->second.Active)
+                            if (paneSessionId == winrt::guid{})
                             {
-                                if (const auto conpty = connection.try_as<TerminalConnection::ConptyConnection>())
+                                return;
+                            }
+                            const auto trackedIt = trackedSessions.find(paneSessionId);
+                            const bool hasActiveTracked = trackedIt != trackedSessions.end() && trackedIt->second.Active;
+                            if (!hasActiveTracked && !hasDshMounts)
+                            {
+                                return;
+                            }
+                            if (const auto conpty = connection.try_as<TerminalConnection::ConptyConnection>())
+                            {
+                                if (const auto handle = reinterpret_cast<HANDLE>(conpty.RootProcessHandle()))
                                 {
-                                    if (const auto handle = reinterpret_cast<HANDLE>(conpty.RootProcessHandle()))
+                                    if (const auto rootPid = GetProcessId(handle); rootPid != 0)
                                     {
-                                        if (const auto rootPid = GetProcessId(handle); rootPid != 0)
-                                        {
-                                            livePanes.emplace_back(WorkspaceAgentResume::LivePaneInfo{
-                                                .WorkspaceId = workspaceId,
-                                                .PaneSessionId = paneSessionId,
-                                                .RootProcessId = rootPid,
-                                                .WorkingDirectory = std::wstring{ control.WorkingDirectory() },
-                                            });
-                                            matchedRootPids.emplace_back(rootPid);
-                                        }
+                                        livePanes.emplace_back(WorkspaceAgentResume::LivePaneInfo{
+                                            .WorkspaceId = workspaceId,
+                                            .PaneSessionId = paneSessionId,
+                                            .RootProcessId = rootPid,
+                                            .WorkingDirectory = std::wstring{ control.WorkingDirectory() },
+                                        });
+                                        candidateRootPids.emplace_back(rootPid);
                                     }
                                 }
                             }
@@ -257,15 +266,41 @@ namespace winrt::TerminalApp::implementation
                 });
             }
 
-            if (!matchedRootPids.empty())
+            if (!candidateRootPids.empty())
             {
-                std::sort(matchedRootPids.begin(), matchedRootPids.end());
-                matchedRootPids.erase(std::unique(matchedRootPids.begin(), matchedRootPids.end()), matchedRootPids.end());
-                const auto runningAgents = WorkspaceListeningPorts::QueryRunningAgents(matchedRootPids);
-                auto autoEntries = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, trackedSessions, runningAgents);
-                agentResumeEntries.insert(agentResumeEntries.end(),
-                                          std::make_move_iterator(autoEntries.begin()),
-                                          std::make_move_iterator(autoEntries.end()));
+                std::sort(candidateRootPids.begin(), candidateRootPids.end());
+                candidateRootPids.erase(std::unique(candidateRootPids.begin(), candidateRootPids.end()), candidateRootPids.end());
+                const auto runningSnapshot = WorkspaceListeningPorts::QueryRunningAgentsWithPids(candidateRootPids);
+
+                std::unordered_set<winrt::guid> coveredPaneSessions;
+                if (!trackedSessions.empty())
+                {
+                    auto autoEntries = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, trackedSessions, runningSnapshot.Agents);
+                    for (const auto& entry : autoEntries)
+                    {
+                        coveredPaneSessions.insert(entry.PaneSessionId);
+                    }
+                    agentResumeEntries.insert(agentResumeEntries.end(),
+                                              std::make_move_iterator(autoEntries.begin()),
+                                              std::make_move_iterator(autoEntries.end()));
+                }
+
+                if (hasDshMounts)
+                {
+                    std::vector<WorkspaceAgentResume::LivePaneInfo> dshCandidates;
+                    dshCandidates.reserve(livePanes.size());
+                    for (const auto& pane : livePanes)
+                    {
+                        if (!coveredPaneSessions.contains(pane.PaneSessionId))
+                        {
+                            dshCandidates.push_back(pane);
+                        }
+                    }
+                    auto dshEntries = WorkspaceAgentResume::CollectDshAutoResumeEntries(dshCandidates, runningSnapshot.AgentPids, dshMountState);
+                    agentResumeEntries.insert(agentResumeEntries.end(),
+                                              std::make_move_iterator(dshEntries.begin()),
+                                              std::make_move_iterator(dshEntries.end()));
+                }
             }
         }
 

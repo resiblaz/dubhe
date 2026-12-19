@@ -107,6 +107,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             {
                 return upperKey == L"GEMINI_CLI_HOME";
             }
+            if (provider == DshProvider)
+            {
+                return upperKey == L"DSH_HOME" ||
+                       upperKey == L"DEEPSEEK_BASE_URL";
+            }
             return false;
         }
 
@@ -118,13 +123,15 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 return {};
             }
 
-            if (upperKey == L"HTTP_PROXY" || upperKey == L"HTTPS_PROXY" || upperKey == L"ALL_PROXY" || upperKey == L"ANTHROPIC_BASE_URL")
+            if (upperKey == L"HTTP_PROXY" || upperKey == L"HTTPS_PROXY" || upperKey == L"ALL_PROXY" ||
+                upperKey == L"ANTHROPIC_BASE_URL" || upperKey == L"DEEPSEEK_BASE_URL")
             {
                 if (value.size() > 256 ||
                     value.find_first_of(L" \t@") != std::wstring_view::npos)
                 {
                     return {};
                 }
+                const bool isApiBaseUrl = (upperKey == L"ANTHROPIC_BASE_URL" || upperKey == L"DEEPSEEK_BASE_URL");
                 const auto lowered = toLowerAscii(value);
                 size_t schemeEnd = std::wstring::npos;
                 if (lowered.starts_with(L"http://"))
@@ -135,15 +142,15 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 {
                     schemeEnd = 8;
                 }
-                else if (upperKey != L"ANTHROPIC_BASE_URL" && lowered.starts_with(L"socks5://"))
+                else if (!isApiBaseUrl && lowered.starts_with(L"socks5://"))
                 {
                     schemeEnd = 9;
                 }
-                else if (upperKey != L"ANTHROPIC_BASE_URL" && lowered.starts_with(L"socks5h://"))
+                else if (!isApiBaseUrl && lowered.starts_with(L"socks5h://"))
                 {
                     schemeEnd = 10;
                 }
-                else if (upperKey != L"ANTHROPIC_BASE_URL" && lowered.starts_with(L"socks4://"))
+                else if (!isApiBaseUrl && lowered.starts_with(L"socks4://"))
                 {
                     schemeEnd = 9;
                 }
@@ -175,7 +182,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 return std::wstring{ value };
             }
 
-            if (upperKey == L"CLAUDE_CONFIG_DIR" || upperKey == L"CODEX_HOME" || upperKey == L"GEMINI_CLI_HOME")
+            if (upperKey == L"CLAUDE_CONFIG_DIR" || upperKey == L"CODEX_HOME" || upperKey == L"GEMINI_CLI_HOME" || upperKey == L"DSH_HOME")
             {
                 if (value.size() > 512 || !isLocalDriveAbsolutePath(value))
                 {
@@ -473,12 +480,12 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
 
     bool IsSupportedAutoResumeProvider(const std::wstring_view provider) noexcept
     {
-        return provider == ClaudeProvider || provider == CodexProvider || provider == AgyProvider;
+        return provider == ClaudeProvider || provider == CodexProvider || provider == AgyProvider || provider == DshProvider;
     }
 
     bool IsValidSessionId(const std::wstring_view provider, const std::wstring_view sessionId) noexcept
     {
-        if (provider == CodexProvider || provider == AgyProvider)
+        if (provider == CodexProvider || provider == AgyProvider || provider == DshProvider)
         {
             return IsValidCodexSessionId(sessionId);
         }
@@ -691,6 +698,30 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             {
                 commandName = AgyProvider;
                 resumeArgs = fmt::format(FMT_COMPILE(L"--conversation {}"), normalizedId);
+            }
+            else if (provider == DshProvider)
+            {
+                const auto cliBase = lowerBaseExeName(resolvedCliPath);
+                if (cliBase == L"dsh")
+                {
+                    commandName = L"dsh";
+                    resumeArgs = fmt::format(FMT_COMPILE(L"tui --resume {}"), normalizedId);
+                }
+                else if (cliBase == L"dsht")
+                {
+                    commandName = L"dsht";
+                    resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
+                }
+                else if (cliBase == L"dst")
+                {
+                    commandName = L"dst";
+                    resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
+                }
+                else
+                {
+                    commandName = L"dsh-tui";
+                    resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
+                }
             }
             else
             {
@@ -992,6 +1023,20 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                     fallbackPaths.emplace_back(std::filesystem::path{ userProfile } / L".local" / L"bin" / L"agy.exe");
                 }
             }
+            else if (provider == DshProvider)
+            {
+                candidateNames = { L"dsh-tui.cmd", L"dsh-tui.exe", L"dsht.cmd", L"dst.cmd", L"dsh.cmd" };
+                if (!appData.empty())
+                {
+                    fallbackPaths.emplace_back(std::filesystem::path{ appData } / L"npm" / L"dsh-tui.cmd");
+                    fallbackPaths.emplace_back(std::filesystem::path{ appData } / L"npm" / L"dsht.cmd");
+                    fallbackPaths.emplace_back(std::filesystem::path{ appData } / L"npm" / L"dsh.cmd");
+                }
+                if (!userProfile.empty())
+                {
+                    fallbackPaths.emplace_back(std::filesystem::path{ userProfile } / L".local" / L"bin" / L"dsh-tui.exe");
+                }
+            }
             else
             {
                 return {};
@@ -1279,6 +1324,532 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             info.RequiresConfirmation = false;
             info.AutoResume = true;
             info.TranscriptPath = winrt::hstring{ tracked.TranscriptPath };
+
+            if (IsSupportedAutoResume(info))
+            {
+                entries.emplace_back(std::move(info));
+            }
+        }
+        return entries;
+    }
+
+    namespace
+    {
+        winrt::Windows::Data::Json::JsonObject tryReadJsonObjectFile(const std::filesystem::path& filePath, const size_t maxBytes) noexcept
+        {
+            using namespace winrt::Windows::Data::Json;
+            try
+            {
+                std::error_code ec;
+                if (filePath.empty() || !std::filesystem::is_regular_file(filePath, ec) || ec)
+                {
+                    return nullptr;
+                }
+                std::ifstream in(filePath, std::ios::binary | std::ios::ate);
+                if (!in)
+                {
+                    return nullptr;
+                }
+                const auto size = in.tellg();
+                if (size <= 0 || static_cast<size_t>(size) > maxBytes)
+                {
+                    return nullptr;
+                }
+                in.seekg(0);
+                std::string content(static_cast<size_t>(size), '\0');
+                in.read(content.data(), size);
+                content.resize(static_cast<size_t>(in.gcount()));
+                JsonObject obj{ nullptr };
+                if (JsonObject::TryParse(winrt::to_hstring(content), obj) && obj)
+                {
+                    return obj;
+                }
+            }
+            catch (...)
+            {
+            }
+            return nullptr;
+        }
+
+        winrt::Windows::Data::Json::JsonObject tryGetNamedObj(const winrt::Windows::Data::Json::JsonObject& obj, const winrt::hstring& key)
+        {
+            using namespace winrt::Windows::Data::Json;
+            if (!obj || !obj.HasKey(key))
+            {
+                return nullptr;
+            }
+            const auto val = obj.GetNamedValue(key);
+            return val.ValueType() == JsonValueType::Object ? val.GetObject() : JsonObject{ nullptr };
+        }
+
+        std::wstring readNamedStr(const winrt::Windows::Data::Json::JsonObject& obj, const winrt::hstring& key)
+        {
+            using namespace winrt::Windows::Data::Json;
+            if (!obj || !obj.HasKey(key))
+            {
+                return {};
+            }
+            const auto val = obj.GetNamedValue(key);
+            if (val.ValueType() == JsonValueType::String)
+            {
+                const auto s = val.GetString();
+                return std::wstring{ s.c_str(), s.size() };
+            }
+            return {};
+        }
+
+        double readNamedNum(const winrt::Windows::Data::Json::JsonObject& obj, const winrt::hstring& key, const double fallback = 0.0)
+        {
+            using namespace winrt::Windows::Data::Json;
+            if (!obj || !obj.HasKey(key))
+            {
+                return fallback;
+            }
+            const auto val = obj.GetNamedValue(key);
+            return val.ValueType() == JsonValueType::Number ? val.GetNumber() : fallback;
+        }
+    }
+
+    std::filesystem::path DefaultDshTuiDir() noexcept
+    {
+        try
+        {
+            if (const auto userProfile = tryReadEnvVar(L"USERPROFILE"); !userProfile.empty())
+            {
+                return std::filesystem::path{ userProfile } / L".dsh-tui";
+            }
+        }
+        catch (...)
+        {
+        }
+        return {};
+    }
+
+    std::filesystem::path DefaultDshHomeDir() noexcept
+    {
+        try
+        {
+            if (const auto dshHome = tryReadEnvVar(L"DSH_HOME"); !dshHome.empty() && isLocalDriveAbsolutePath(dshHome))
+            {
+                return std::filesystem::path{ dshHome };
+            }
+            if (const auto userProfile = tryReadEnvVar(L"USERPROFILE"); !userProfile.empty())
+            {
+                return std::filesystem::path{ userProfile } / L".dsh";
+            }
+        }
+        catch (...)
+        {
+        }
+        return {};
+    }
+
+    DshMountState LoadDshMountState(const std::filesystem::path& dshTuiDir) noexcept
+    {
+        using namespace winrt::Windows::Data::Json;
+        DshMountState state{};
+        try
+        {
+            if (dshTuiDir.empty())
+            {
+                return state;
+            }
+
+            if (const auto mountsRoot = tryReadJsonObjectFile(dshTuiDir / L"session-mounts.json", 2 * 1024 * 1024))
+            {
+                if (mountsRoot.HasKey(L"owners") &&
+                    mountsRoot.GetNamedValue(L"owners").ValueType() == JsonValueType::Array)
+                {
+                    for (const auto& ownerVal : mountsRoot.GetNamedArray(L"owners"))
+                    {
+                        if (ownerVal.ValueType() != JsonValueType::Object)
+                        {
+                            continue;
+                        }
+                        const auto ownerObj = ownerVal.GetObject();
+                        const auto pidNum = readNamedNum(ownerObj, L"pid", 0.0);
+                        if (pidNum <= 0.0)
+                        {
+                            continue;
+                        }
+                        DshMountedOwner owner{};
+                        owner.Pid = static_cast<uint32_t>(pidNum);
+                        owner.StartedAtMs = static_cast<int64_t>(readNamedNum(ownerObj, L"startedAt", 0.0));
+                        if (ownerObj.HasKey(L"sessionIds") &&
+                            ownerObj.GetNamedValue(L"sessionIds").ValueType() == JsonValueType::Array)
+                        {
+                            for (const auto& sidVal : ownerObj.GetNamedArray(L"sessionIds"))
+                            {
+                                if (sidVal.ValueType() != JsonValueType::String)
+                                {
+                                    continue;
+                                }
+                                const auto normalized = NormalizeSessionId(DshProvider, sidVal.GetString());
+                                if (!normalized.empty())
+                                {
+                                    owner.SessionIds.emplace_back(std::wstring{ normalized });
+                                }
+                            }
+                        }
+                        if (!owner.SessionIds.empty())
+                        {
+                            state.Owners.emplace_back(std::move(owner));
+                        }
+                    }
+                }
+            }
+
+            if (const auto lastRunObj = tryReadJsonObjectFile(dshTuiDir / L"last-run.json", 256 * 1024))
+            {
+                const auto rawSessionId = readNamedStr(lastRunObj, L"sessionId");
+                const auto normalized = NormalizeSessionId(DshProvider, rawSessionId);
+                if (!normalized.empty())
+                {
+                    DshLastRunInfo info{};
+                    info.BackendId = toLowerAscii(trimWhitespace(readNamedStr(lastRunObj, L"backendId")));
+                    info.SessionId = std::wstring{ normalized };
+                    info.WorkingDirectory = readNamedStr(lastRunObj, L"cwd");
+                    const auto pidNum = readNamedNum(lastRunObj, L"pid", 0.0);
+                    info.Pid = pidNum > 0.0 ? static_cast<uint32_t>(pidNum) : 0u;
+                    info.UpdatedAtMs = static_cast<int64_t>(readNamedNum(lastRunObj, L"updatedAt", 0.0));
+                    state.LastRun = std::move(info);
+                }
+            }
+
+            if (const auto lastUsedObj = tryReadJsonObjectFile(dshTuiDir / L"last-used.json", 2 * 1024 * 1024))
+            {
+                for (const auto& pair : lastUsedObj)
+                {
+                    if (pair.Value().ValueType() != JsonValueType::Number)
+                    {
+                        continue;
+                    }
+                    const auto normalized = NormalizeSessionId(DshProvider, pair.Key());
+                    if (!normalized.empty())
+                    {
+                        state.LastUsedBySessionId[std::wstring{ normalized }] = static_cast<int64_t>(pair.Value().GetNumber());
+                    }
+                }
+            }
+        }
+        catch (...)
+        {
+            return {};
+        }
+        return state;
+    }
+
+    DshMountState LoadDshMountState() noexcept
+    {
+        return LoadDshMountState(DefaultDshTuiDir());
+    }
+
+    std::wstring ResolveDshSessionIdForPids(const DshMountState& mountState,
+                                            const std::span<const uint32_t> candidatePids)
+    {
+        if (candidatePids.empty())
+        {
+            return {};
+        }
+
+        const auto containsPid = [&](const uint32_t pid) noexcept {
+            return pid != 0 && std::ranges::find(candidatePids, pid) != candidatePids.end();
+        };
+
+        // If last-run.json identifies this exact PID as running a non-dsh backend (e.g. claude/codex inside dsh-tui),
+        // do not treat it as a native DSH session.
+        if (mountState.LastRun.has_value() &&
+            containsPid(mountState.LastRun->Pid) &&
+            !mountState.LastRun->BackendId.empty() &&
+            mountState.LastRun->BackendId != DshProvider)
+        {
+            return {};
+        }
+
+        const DshMountedOwner* matchedOwner = nullptr;
+        for (const auto& owner : mountState.Owners)
+        {
+            if (containsPid(owner.Pid) && !owner.SessionIds.empty())
+            {
+                if (!matchedOwner || owner.StartedAtMs >= matchedOwner->StartedAtMs)
+                {
+                    matchedOwner = &owner;
+                }
+            }
+        }
+
+        if (matchedOwner)
+        {
+            if (matchedOwner->SessionIds.size() == 1)
+            {
+                return matchedOwner->SessionIds.front();
+            }
+
+            if (mountState.LastRun.has_value() &&
+                mountState.LastRun->Pid == matchedOwner->Pid &&
+                std::ranges::find(matchedOwner->SessionIds, mountState.LastRun->SessionId) != matchedOwner->SessionIds.end())
+            {
+                return mountState.LastRun->SessionId;
+            }
+
+            std::wstring bestId = matchedOwner->SessionIds.back();
+            int64_t bestTs = -1;
+            for (const auto& sid : matchedOwner->SessionIds)
+            {
+                if (const auto it = mountState.LastUsedBySessionId.find(sid); it != mountState.LastUsedBySessionId.end())
+                {
+                    if (it->second >= bestTs)
+                    {
+                        bestTs = it->second;
+                        bestId = sid;
+                    }
+                }
+            }
+            return bestId;
+        }
+
+        if (mountState.LastRun.has_value() &&
+            containsPid(mountState.LastRun->Pid) &&
+            (mountState.LastRun->BackendId.empty() || mountState.LastRun->BackendId == DshProvider) &&
+            IsValidSessionId(DshProvider, mountState.LastRun->SessionId))
+        {
+            return mountState.LastRun->SessionId;
+        }
+
+        return {};
+    }
+
+    DshSessionActivity ReadDshSessionActivity(const std::filesystem::path& dshHomeDir,
+                                              const std::wstring_view sessionId) noexcept
+    {
+        using namespace winrt::Windows::Data::Json;
+        DshSessionActivity activity{};
+        try
+        {
+            const auto normalized = NormalizeSessionId(DshProvider, sessionId);
+            if (dshHomeDir.empty() || normalized.empty())
+            {
+                return activity;
+            }
+
+            const auto projPath = dshHomeDir / L"storages" / L"session_projcache" / L"sessions" / (std::wstring{ normalized } + L".json");
+            const auto root = tryReadJsonObjectFile(projPath, 4 * 1024 * 1024);
+            const auto record = tryGetNamedObj(root, L"record");
+            if (!record)
+            {
+                return activity;
+            }
+
+            activity.Valid = true;
+            activity.SessionId = std::wstring{ normalized };
+
+            if (const auto identity = tryGetNamedObj(record, L"identity"))
+            {
+                activity.WorkingDirectory = readNamedStr(identity, L"cwd");
+            }
+
+            if (const auto rows = tryGetNamedObj(record, L"rows"))
+            {
+                if (const auto titleRow = tryGetNamedObj(rows, L"title"))
+                {
+                    activity.Title = std::wstring{ trimWhitespace(readNamedStr(titleRow, L"val")) };
+                }
+
+                if (const auto tbRow = tryGetNamedObj(rows, L"turnBoundary"))
+                {
+                    if (const auto tbVal = tryGetNamedObj(tbRow, L"val"))
+                    {
+                        if (tbVal.HasKey(L"openTurnStartSeq"))
+                        {
+                            const auto openVal = tbVal.GetNamedValue(L"openTurnStartSeq");
+                            activity.HasOpenTurn = openVal.ValueType() == JsonValueType::Number;
+                        }
+                        const auto lastTurnNum = readNamedNum(tbVal, L"lastTurn", 0.0);
+                        if (lastTurnNum > 0.0)
+                        {
+                            activity.LastTurn = static_cast<uint64_t>(lastTurnNum);
+                        }
+                        if (const auto lastBoundary = tryGetNamedObj(tbVal, L"lastStepBoundary"))
+                        {
+                            const auto seqNum = readNamedNum(lastBoundary, L"seq", 0.0);
+                            if (seqNum > 0.0)
+                            {
+                                activity.LastStepSeq = static_cast<uint64_t>(seqNum);
+                            }
+                            activity.LastStepEnded = toLowerAscii(readNamedStr(lastBoundary, L"kind")) == L"end";
+                        }
+                    }
+                }
+
+                if (const auto uqRow = tryGetNamedObj(rows, L"userQuestions"))
+                {
+                    if (const auto uqVal = tryGetNamedObj(uqRow, L"val"))
+                    {
+                        if (const auto qObj = tryGetNamedObj(uqVal, L"questions"))
+                        {
+                            if (qObj.HasKey(L"active") &&
+                                qObj.GetNamedValue(L"active").ValueType() == JsonValueType::Array)
+                            {
+                                activity.HasActiveQuestion = qObj.GetNamedArray(L"active").Size() > 0;
+                            }
+                        }
+                    }
+                }
+
+                if (const auto apRow = tryGetNamedObj(rows, L"approvalState"))
+                {
+                    if (const auto apVal = tryGetNamedObj(apRow, L"val"))
+                    {
+                        if (apVal.HasKey(L"turnOpen") &&
+                            apVal.GetNamedValue(L"turnOpen").ValueType() == JsonValueType::Boolean)
+                        {
+                            activity.ApprovalTurnOpen = apVal.GetNamedBoolean(L"turnOpen");
+                        }
+                    }
+                }
+            }
+        }
+        catch (...)
+        {
+            return {};
+        }
+        return activity;
+    }
+
+    DshSessionActivity ReadDshSessionActivity(const std::wstring_view sessionId) noexcept
+    {
+        return ReadDshSessionActivity(DefaultDshHomeDir(), sessionId);
+    }
+
+    std::optional<DshDerivedPhase> AdvanceDshPollTracker(DshPollTracker& tracker,
+                                                         const DshSessionActivity& current)
+    {
+        if (!current.Valid || current.SessionId.empty())
+        {
+            return std::nullopt;
+        }
+
+        if (tracker.SessionId != current.SessionId)
+        {
+            tracker.SessionId = current.SessionId;
+            tracker.LastTurn = current.LastTurn;
+            tracker.LastStepSeq = current.LastStepSeq;
+            tracker.WasActive = false;
+            tracker.LastReportedPhase = DshDerivedPhase::None;
+        }
+
+        const bool advancedTurn = (current.LastTurn > tracker.LastTurn) ||
+                                  (current.LastStepEnded && current.LastStepSeq > tracker.LastStepSeq);
+
+        DshDerivedPhase nextPhase = DshDerivedPhase::Idle;
+        if (current.HasActiveQuestion)
+        {
+            nextPhase = DshDerivedPhase::WaitingApproval;
+            tracker.WasActive = true;
+        }
+        else if (current.HasOpenTurn)
+        {
+            nextPhase = DshDerivedPhase::Thinking;
+            tracker.WasActive = true;
+        }
+        else if (tracker.WasActive || advancedTurn)
+        {
+            nextPhase = DshDerivedPhase::Completed;
+            tracker.WasActive = false;
+        }
+        else if (tracker.LastReportedPhase == DshDerivedPhase::Completed)
+        {
+            nextPhase = DshDerivedPhase::Completed;
+        }
+
+        tracker.LastTurn = std::max(tracker.LastTurn, current.LastTurn);
+        tracker.LastStepSeq = std::max(tracker.LastStepSeq, current.LastStepSeq);
+
+        const bool shouldReport = (nextPhase != tracker.LastReportedPhase) ||
+                                  (nextPhase == DshDerivedPhase::Completed && advancedTurn);
+        if (!shouldReport)
+        {
+            return std::nullopt;
+        }
+
+        tracker.LastReportedPhase = nextPhase;
+        return nextPhase;
+    }
+
+    std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> CollectDshAutoResumeEntries(
+        const std::vector<LivePaneInfo>& livePanes,
+        const std::unordered_map<uint32_t, std::vector<uint32_t>>& runningAgentPidsByRootPid,
+        const DshMountState& mountState,
+        const std::filesystem::path& dshHomeDir)
+    {
+        std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> entries;
+        if (livePanes.empty() || runningAgentPidsByRootPid.empty())
+        {
+            return entries;
+        }
+        if (mountState.Owners.empty() && !mountState.LastRun.has_value())
+        {
+            return entries;
+        }
+
+        const auto effectiveDshHome = dshHomeDir.empty() ? DefaultDshHomeDir() : dshHomeDir;
+        std::unordered_set<winrt::guid> seenPaneSessions;
+
+        for (const auto& pane : livePanes)
+        {
+            if (pane.WorkspaceId == winrt::guid{} || pane.PaneSessionId == winrt::guid{} || pane.RootProcessId == 0)
+            {
+                continue;
+            }
+            if (!seenPaneSessions.insert(pane.PaneSessionId).second)
+            {
+                continue;
+            }
+
+            const auto pidsIt = runningAgentPidsByRootPid.find(pane.RootProcessId);
+            if (pidsIt == runningAgentPidsByRootPid.end() || pidsIt->second.empty())
+            {
+                continue;
+            }
+
+            const auto sessionId = ResolveDshSessionIdForPids(mountState, pidsIt->second);
+            if (sessionId.empty())
+            {
+                continue;
+            }
+
+            std::wstring workingDir;
+            if (!effectiveDshHome.empty())
+            {
+                if (const auto activity = ReadDshSessionActivity(effectiveDshHome, sessionId);
+                    activity.Valid && !activity.WorkingDirectory.empty())
+                {
+                    workingDir = activity.WorkingDirectory;
+                }
+            }
+            if (workingDir.empty() &&
+                mountState.LastRun.has_value() &&
+                mountState.LastRun->SessionId == sessionId &&
+                (mountState.LastRun->BackendId.empty() || mountState.LastRun->BackendId == DshProvider) &&
+                std::ranges::find(pidsIt->second, mountState.LastRun->Pid) != pidsIt->second.end() &&
+                !mountState.LastRun->WorkingDirectory.empty())
+            {
+                workingDir = mountState.LastRun->WorkingDirectory;
+            }
+            if (workingDir.empty())
+            {
+                workingDir = pane.WorkingDirectory;
+            }
+
+            Microsoft::Terminal::Settings::Model::AgentResumeInfo info{};
+            info.Version = CurrentVersion;
+            info.WorkspaceId = pane.WorkspaceId;
+            info.PaneSessionId = pane.PaneSessionId;
+            info.Provider = winrt::hstring{ DshProvider };
+            info.SessionId = winrt::hstring{ sessionId };
+            info.WorkingDirectory = winrt::hstring{ workingDir };
+            info.RequiresConfirmation = false;
+            info.AutoResume = true;
 
             if (IsSupportedAutoResume(info))
             {

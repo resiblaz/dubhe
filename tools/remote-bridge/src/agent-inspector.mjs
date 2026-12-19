@@ -15,6 +15,8 @@ import {
   parseAgyTranscriptLines,
   parseClaudeUsageLines,
   parseCodexTokenLines,
+  parseDshProjCacheJson,
+  parseDshSessionZstdBuffer,
   parseTimestampMs,
   readJsonSafe,
   readLinesFiltered,
@@ -34,6 +36,7 @@ export class AgentInspector {
     this.claudeDir = options.claudeDir || path.join(home, '.claude');
     this.codexDir = options.codexDir || path.join(home, '.codex');
     this.agyDir = options.agyDir || path.join(home, '.gemini', 'antigravity-cli');
+    this.dshDir = options.dshDir || (options.homeDir ? path.join(home, '.dsh') : (process.env.DSH_HOME || path.join(home, '.dsh')));
     this.usageCacheTtlMs = options.usageCacheTtlMs ?? 5000;
     this._fileCache = new Map(); // path -> { mtimeMs, size, parsed }
     this._lastUsageSummary = null;
@@ -46,6 +49,7 @@ export class AgentInspector {
       claude: this._readClaudeModelConfig(),
       codex: this._readCodexModelConfig(),
       agy: this._readAgyModelConfig(),
+      dsh: this._readDshModelConfig(),
       updatedAt: Date.now(),
     };
   }
@@ -112,7 +116,8 @@ export class AgentInspector {
     const claudeRaw = this._readClaudeUsage(now);
     const codexRaw = this._readCodexUsage(now);
     const agyRaw = this._readAgyUsage(now);
-    const summary = this._composeSummary(claudeRaw, codexRaw, agyRaw, now);
+    const dshRaw = this._readDshUsage(now);
+    const summary = this._composeSummary(claudeRaw, codexRaw, agyRaw, dshRaw, now);
     this._lastUsageSummary = summary;
     this._lastUsageAt = now;
     return summary;
@@ -128,12 +133,13 @@ export class AgentInspector {
     }
     this._usagePromise = (async () => {
       const tsNow = Date.now();
-      const [claudeRaw, codexRaw, agyRaw] = await Promise.all([
+      const [claudeRaw, codexRaw, agyRaw, dshRaw] = await Promise.all([
         this._readClaudeUsageAsync(tsNow),
         this._readCodexUsageAsync(tsNow),
         this._readAgyUsageAsync(tsNow),
+        this._readDshUsageAsync(tsNow),
       ]);
-      const summary = this._composeSummary(claudeRaw, codexRaw, agyRaw, tsNow);
+      const summary = this._composeSummary(claudeRaw, codexRaw, agyRaw, dshRaw, tsNow);
       this._lastUsageSummary = summary;
       this._lastUsageAt = summary.updatedAt;
       return summary;
@@ -143,7 +149,7 @@ export class AgentInspector {
     return this._usagePromise;
   }
 
-  _composeSummary(claudeRaw, codexRaw, agyRaw, nowMs) {
+  _composeSummary(claudeRaw, codexRaw, agyRaw, dshRaw, nowMs) {
     const currentHourStart = floorToHourMs(nowMs);
     const oldest24hStart = currentHourStart - 23 * 3600 * 1000;
     const todayStart = startOfTodayMs(nowMs);
@@ -159,6 +165,7 @@ export class AgentInspector {
         claude: 0,
         codex: 0,
         agy: 0,
+        dsh: 0,
         total: 0,
       };
     });
@@ -173,6 +180,7 @@ export class AgentInspector {
         claude: 0,
         codex: 0,
         agy: 0,
+        dsh: 0,
         total: 0,
       };
     });
@@ -235,6 +243,7 @@ export class AgentInspector {
     ingestEvents('claude', claudeRaw.timelineEvents);
     ingestEvents('codex', codexRaw.timelineEvents);
     ingestEvents('agy', agyRaw.timelineEvents);
+    ingestEvents('dsh', dshRaw.timelineEvents);
 
     const finalizeModels = (map) =>
       Array.from(map.values())
@@ -245,27 +254,30 @@ export class AgentInspector {
     const claude = claudeRaw.summary;
     const codex = codexRaw.summary;
     const agy = agyRaw.summary;
+    const dsh = dshRaw.summary;
 
     const totalPromptWeek =
       (claude.week.inputTokens + claude.week.cacheReadTokens + claude.week.cacheWriteTokens) +
       (codex.week.inputTokens + codex.week.cacheReadTokens + (codex.week.cacheWriteTokens || 0)) +
-      (agy.week.inputTokens + agy.week.cacheReadTokens + (agy.week.cacheWriteTokens || 0));
+      (agy.week.inputTokens + agy.week.cacheReadTokens + (agy.week.cacheWriteTokens || 0)) +
+      (dsh.week.inputTokens + dsh.week.cacheReadTokens + (dsh.week.cacheWriteTokens || 0));
     const totalCacheReadWeek =
-      claude.week.cacheReadTokens + codex.week.cacheReadTokens + agy.week.cacheReadTokens;
+      claude.week.cacheReadTokens + codex.week.cacheReadTokens + agy.week.cacheReadTokens + dsh.week.cacheReadTokens;
 
     return {
       claude,
       codex,
       agy,
+      dsh,
       buckets24h,
       buckets7d,
       models24h: finalizeModels(models24hMap),
       models7d: finalizeModels(models7dMap),
       totals: {
-        last24hTokens: claude.last24h.totalTokens + codex.last24h.totalTokens + agy.last24h.totalTokens,
-        weekTokens: claude.week.totalTokens + codex.week.totalTokens + agy.week.totalTokens,
-        estimatedCost24hUsd: roundUsd(claude.estimatedCost24hUsd + codex.estimatedCost24hUsd + agy.estimatedCost24hUsd),
-        estimatedCostWeekUsd: roundUsd(claude.estimatedCostWeekUsd + codex.estimatedCostWeekUsd + agy.estimatedCostWeekUsd),
+        last24hTokens: claude.last24h.totalTokens + codex.last24h.totalTokens + agy.last24h.totalTokens + dsh.last24h.totalTokens,
+        weekTokens: claude.week.totalTokens + codex.week.totalTokens + agy.week.totalTokens + dsh.week.totalTokens,
+        estimatedCost24hUsd: roundUsd(claude.estimatedCost24hUsd + codex.estimatedCost24hUsd + agy.estimatedCost24hUsd + dsh.estimatedCost24hUsd),
+        estimatedCostWeekUsd: roundUsd(claude.estimatedCostWeekUsd + codex.estimatedCostWeekUsd + agy.estimatedCostWeekUsd + dsh.estimatedCostWeekUsd),
         cacheHitPercent: totalPromptWeek > 0 ? Math.round((totalCacheReadWeek / totalPromptWeek) * 100) : 0,
       },
       updatedAt: nowMs,
@@ -370,6 +382,17 @@ export class AgentInspector {
       availableModels: Array.from(candidates),
       supportsLiveSwitch: true,
       liveSwitchHint: '/model <model>',
+    };
+  }
+
+  _readDshModelConfig() {
+    const candidates = ['deepseek-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'];
+    return {
+      agent: 'dsh',
+      currentModel: '',
+      availableModels: candidates,
+      supportsLiveSwitch: false,
+      liveSwitchHint: '/model',
     };
   }
 
@@ -936,5 +959,223 @@ export class AgentInspector {
     }
     const historyCounts = await this._readAgyHistoryFallbackAsync(startOfTodayMs(nowMs));
     return this._aggregateAgyParsed(parsedTranscripts, historyCounts, modelCfg, nowMs);
+  }
+
+  _selectPreferredDshZstdFiles(files) {
+    // Prefer session.v4.jsonl.zstd over older session.jsonl.zstd within the same session UUID folder.
+    const bySession = new Map();
+    for (const f of files) {
+      const base = path.basename(f.path).toLowerCase();
+      if (!base.startsWith('session') || !base.endsWith('.jsonl.zstd')) continue;
+      const sessionUuid = path.basename(path.dirname(f.path)).toLowerCase();
+      if (!sessionUuid) continue;
+      const isV4 = base === 'session.v4.jsonl.zstd';
+      const existing = bySession.get(sessionUuid);
+      if (!existing || (isV4 && path.basename(existing.path).toLowerCase() !== 'session.v4.jsonl.zstd') || f.mtimeMs > existing.mtimeMs) {
+        bySession.set(sessionUuid, { ...f, sessionUuid });
+      }
+    }
+    return Array.from(bySession.values()).sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }
+
+  _aggregateDshParsed(parsedSessions, nowMs) {
+    const todayStart = startOfTodayMs(nowMs);
+    const cutoff24h = nowMs - 24 * 3600 * 1000;
+    const cutoff7d = nowMs - 7 * 24 * 3600 * 1000;
+
+    const today = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const last24h = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const week = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0 };
+    const timelineEvents = [];
+    let latestModel = '';
+    let latestSession = null;
+    let latestUpdatedAt = 0;
+    let cost24h = 0;
+    let costWeek = 0;
+    let sessions7d = 0;
+
+    for (const parsed of parsedSessions) {
+      let sessionTokens = 0;
+      let sessionMaxTs = 0;
+      let hasWeekEvent = false;
+      const weekDistinctTurns = new Set();
+      const dayDistinctTurns = new Set();
+      const todayDistinctTurns = new Set();
+      let weekFallbackTurns = 0;
+      let dayFallbackTurns = 0;
+      let todayFallbackTurns = 0;
+
+      for (const e of parsed.entries) {
+        if (e.ts < cutoff7d || e.total <= 0) continue;
+        hasWeekEvent = true;
+        if (e.ts > sessionMaxTs) sessionMaxTs = e.ts;
+        if (e.ts > latestUpdatedAt) {
+          latestUpdatedAt = e.ts;
+          if (e.model) latestModel = e.model;
+        }
+        const model = e.model || parsed.sessionModel || 'deepseek';
+        const cost = estimateTokenCostUsd('dsh', model, e);
+
+        week.inputTokens += e.input;
+        week.outputTokens += e.output;
+        week.reasoningTokens += e.reasoning || 0;
+        week.cacheReadTokens += e.cacheRead;
+        week.cacheWriteTokens += e.cacheWrite || 0;
+        week.totalTokens += e.total;
+        if (e.turn !== null && e.turn !== undefined) weekDistinctTurns.add(e.turn);
+        else weekFallbackTurns += e.turns || 1;
+        costWeek += cost;
+
+        if (e.ts >= cutoff24h) {
+          last24h.inputTokens += e.input;
+          last24h.outputTokens += e.output;
+          last24h.reasoningTokens += e.reasoning || 0;
+          last24h.cacheReadTokens += e.cacheRead;
+          last24h.cacheWriteTokens += e.cacheWrite || 0;
+          last24h.totalTokens += e.total;
+          if (e.turn !== null && e.turn !== undefined) dayDistinctTurns.add(e.turn);
+          else dayFallbackTurns += e.turns || 1;
+          cost24h += cost;
+        }
+
+        if (e.ts >= todayStart) {
+          today.inputTokens += e.input;
+          today.outputTokens += e.output;
+          today.reasoningTokens += e.reasoning || 0;
+          today.cacheReadTokens += e.cacheRead;
+          today.cacheWriteTokens += e.cacheWrite || 0;
+          today.totalTokens += e.total;
+          if (e.turn !== null && e.turn !== undefined) todayDistinctTurns.add(e.turn);
+          else todayFallbackTurns += e.turns || 1;
+        }
+
+        sessionTokens += e.total;
+        timelineEvents.push({ ...e, model });
+      }
+
+      if (hasWeekEvent) {
+        sessions7d += 1;
+        const sTurnsWeek = weekDistinctTurns.size > 0 ? weekDistinctTurns.size : weekFallbackTurns;
+        const sTurns24h = dayDistinctTurns.size > 0 ? dayDistinctTurns.size : dayFallbackTurns;
+        const sTurnsToday = todayDistinctTurns.size > 0 ? todayDistinctTurns.size : todayFallbackTurns;
+        week.turns += sTurnsWeek;
+        last24h.turns += sTurns24h;
+        today.turns += sTurnsToday;
+
+        if (!latestSession || sessionMaxTs > latestSession.updatedAt) {
+          latestSession = {
+            model: parsed.sessionModel || latestModel || 'deepseek',
+            totalTokens: sessionTokens,
+            turns: sTurnsWeek,
+            updatedAt: sessionMaxTs,
+          };
+        }
+      }
+    }
+
+    const promptTotal = week.inputTokens + week.cacheWriteTokens + week.cacheReadTokens;
+    const cacheHitPercent = promptTotal > 0 ? Math.round((week.cacheReadTokens / promptTotal) * 100) : 0;
+
+    return {
+      timelineEvents,
+      summary: {
+        agent: 'dsh',
+        currentModel: latestSession?.model || latestModel,
+        today,
+        last24h,
+        week,
+        latestSession,
+        rateLimits: null,
+        estimatedCost24hUsd: roundUsd(cost24h),
+        estimatedCostWeekUsd: roundUsd(costWeek),
+        cacheHitPercent,
+        sessions7d,
+        turns7d: week.turns,
+        updatedAt: latestUpdatedAt,
+      },
+    };
+  }
+
+  _readDshUsage(nowMs = Date.now()) {
+    const sevenDaysMs = 7 * 24 * 3600 * 1000;
+    const sessionsDir = path.join(this.dshDir, 'sessions');
+    const rawZstdFiles = listRecentFiles(sessionsDir, '.jsonl.zstd', sevenDaysMs, 2000, null, 4);
+    const zstdFiles = this._selectPreferredDshZstdFiles(rawZstdFiles);
+
+    const parsedSessions = [];
+    const coveredUuids = new Set();
+    for (const file of zstdFiles) {
+      const parsed = this._getCachedFileParse(file, (f) => {
+        try {
+          return parseDshSessionZstdBuffer(fs.readFileSync(f.path), f.mtimeMs);
+        } catch {
+          return { entries: [], sessionModel: '', sessionUpdatedAt: f.mtimeMs };
+        }
+      });
+      if (parsed.entries.length > 0) {
+        coveredUuids.add(file.sessionUuid);
+        parsedSessions.push(parsed);
+      }
+    }
+
+    const projCacheDir = path.join(this.dshDir, 'storages', 'session_projcache', 'sessions');
+    const projFiles = listRecentFiles(projCacheDir, '.json', sevenDaysMs, 2000, null, 0);
+    for (const file of projFiles) {
+      const uuid = path.basename(file.path, '.json').toLowerCase();
+      if (coveredUuids.has(uuid)) continue;
+      const parsed = this._getCachedFileParse(file, (f) => parseDshProjCacheJson(readJsonSafe(f.path), f.mtimeMs));
+      if (parsed.entries.length > 0) {
+        coveredUuids.add(uuid);
+        parsedSessions.push(parsed);
+      }
+    }
+
+    return this._aggregateDshParsed(parsedSessions, nowMs);
+  }
+
+  async _readDshUsageAsync(nowMs = Date.now()) {
+    const sevenDaysMs = 7 * 24 * 3600 * 1000;
+    const sessionsDir = path.join(this.dshDir, 'sessions');
+    const projCacheDir = path.join(this.dshDir, 'storages', 'session_projcache', 'sessions');
+    const [rawZstdFiles, projFiles] = await Promise.all([
+      listRecentFilesAsync(sessionsDir, '.jsonl.zstd', sevenDaysMs, 2000, null, 4),
+      listRecentFilesAsync(projCacheDir, '.json', sevenDaysMs, 2000, null, 0),
+    ]);
+    const zstdFiles = this._selectPreferredDshZstdFiles(rawZstdFiles);
+
+    const parsedSessions = [];
+    const coveredUuids = new Set();
+    for (const file of zstdFiles) {
+      const parsed = await this._getCachedFileParseAsync(file, async (f) => {
+        try {
+          return parseDshSessionZstdBuffer(await fs.promises.readFile(f.path), f.mtimeMs);
+        } catch {
+          return { entries: [], sessionModel: '', sessionUpdatedAt: f.mtimeMs };
+        }
+      });
+      if (parsed.entries.length > 0) {
+        coveredUuids.add(file.sessionUuid);
+        parsedSessions.push(parsed);
+      }
+    }
+
+    for (const file of projFiles) {
+      const uuid = path.basename(file.path, '.json').toLowerCase();
+      if (coveredUuids.has(uuid)) continue;
+      const parsed = await this._getCachedFileParseAsync(file, async (f) => {
+        try {
+          const raw = await fs.promises.readFile(f.path, 'utf8');
+          return parseDshProjCacheJson(JSON.parse(raw), f.mtimeMs);
+        } catch {
+          return { entries: [], sessionModel: '', sessionUpdatedAt: f.mtimeMs };
+        }
+      });
+      if (parsed.entries.length > 0) {
+        coveredUuids.add(uuid);
+        parsedSessions.push(parsed);
+      }
+    }
+
+    return this._aggregateDshParsed(parsedSessions, nowMs);
   }
 }

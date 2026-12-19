@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,7 +6,16 @@ import { fileURLToPath } from 'node:url';
 
 const HOOK_MARKERS = ['winmux-hook.mjs', 'dubhe-bridge.exe', 'winmux-bridge.exe'];
 const CODEX_BACKUP_PREFIX = '# winmux-backup-notify: ';
+const CODEX_TRUST_BLOCK_BEGIN = '# winmux-codex-hook-trust begin';
+const CODEX_TRUST_BLOCK_END = '# winmux-codex-hook-trust end';
 const AGY_HOOK_NAME = 'winmux-agent-session';
+const CODEX_SESSION_HOOK_SPECS = [
+  { eventName: 'SessionStart', eventLabel: 'session_start', timeout: 10 },
+  { eventName: 'UserPromptSubmit', eventLabel: 'user_prompt_submit', timeout: 10 },
+  { eventName: 'PermissionRequest', eventLabel: 'permission_request', timeout: 10, matcher: '' },
+  { eventName: 'Stop', eventLabel: 'stop', timeout: 10 },
+  { eventName: 'SessionEnd', eventLabel: 'session_end', timeout: 10 },
+];
 
 function countBracketDelta(line) {
   let delta = 0;
@@ -93,6 +103,291 @@ function quoteCmdPath(p) {
   return `"${String(p).replaceAll('"', '\\"')}"`;
 }
 
+function quotePowerShellSingle(p) {
+  return `'${String(p).replaceAll("'", "''")}'`;
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJson(item)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function computeCodexCommandHookHash({ eventLabel, matcher, command, timeout = 600, statusMessage }) {
+  const handler = {
+    async: false,
+    command,
+    timeout: Math.max(Number(timeout) || 600, 1),
+    type: 'command',
+  };
+  if (statusMessage !== undefined) {
+    handler.statusMessage = statusMessage;
+  }
+  const identity = {
+    event_name: eventLabel,
+    hooks: [handler],
+  };
+  if (matcher !== undefined) {
+    identity.matcher = matcher;
+  }
+  return `sha256:${crypto.createHash('sha256').update(stableJson(identity)).digest('hex')}`;
+}
+
+function escapeTomlBasicString(value) {
+  return String(value)
+    .replaceAll('\\', '\\\\')
+    .replaceAll('"', '\\"')
+    .replaceAll('\b', '\\b')
+    .replaceAll('\t', '\\t')
+    .replaceAll('\n', '\\n')
+    .replaceAll('\f', '\\f')
+    .replaceAll('\r', '\\r');
+}
+
+function unescapeTomlBasicString(value) {
+  let out = '';
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch !== '\\' || i + 1 >= value.length) {
+      out += ch;
+      continue;
+    }
+    const next = value[++i];
+    if (next === '\\') out += '\\';
+    else if (next === '"') out += '"';
+    else if (next === 'b') out += '\b';
+    else if (next === 't') out += '\t';
+    else if (next === 'n') out += '\n';
+    else if (next === 'f') out += '\f';
+    else if (next === 'r') out += '\r';
+    else out += `\\${next}`;
+  }
+  return out;
+}
+
+function parseTomlHooksStateHeaderKey(line) {
+  const trimmed = line.trim();
+  const literalMatch = trimmed.match(/^\[hooks\.state\.'([^']+)'\]\s*(?:#.*)?$/);
+  if (literalMatch) {
+    return literalMatch[1];
+  }
+  const basicMatch = trimmed.match(/^\[hooks\.state\."((?:[^"\\]|\\.)+)"\]\s*(?:#.*)?$/);
+  if (basicMatch) {
+    return unescapeTomlBasicString(basicMatch[1]);
+  }
+  return null;
+}
+
+function removeManagedBlock(text, beginMarker, endMarker) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let skipping = false;
+  for (const line of lines) {
+    if (line.trim() === beginMarker) {
+      skipping = true;
+      continue;
+    }
+    if (skipping) {
+      if (line.trim() === endMarker) {
+        skipping = false;
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+function findFeaturesTableSpan(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*\[features\]\s*(?:#.*)?$/.test(lines[i])) {
+      let end = lines.length;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (/^\s*\[[^\]]+\]\s*(?:#.*)?$/.test(lines[j])) {
+          end = j;
+          break;
+        }
+      }
+      return { headerIdx: i, endIdx: end };
+    }
+  }
+  return null;
+}
+
+function isCodexHooksFeatureEnabledInToml(tomlText) {
+  const normalized = tomlText.replace(/\r\n/g, '\n');
+  if (/^\s*features\.hooks\s*=\s*true\b/m.test(normalized)) {
+    return true;
+  }
+  const lines = normalized.split('\n');
+  const span = findFeaturesTableSpan(lines);
+  if (!span) {
+    return false;
+  }
+  for (let i = span.headerIdx + 1; i < span.endIdx; i++) {
+    if (/^\s*hooks\s*=\s*true\b/.test(lines[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function ensureCodexHooksFeatureEnabled(tomlText) {
+  const normalized = tomlText.replace(/\r\n/g, '\n');
+  if (isCodexHooksFeatureEnabledInToml(normalized)) {
+    return normalized;
+  }
+
+  const dottedFalse = /^(\s*)features\.hooks\s*=\s*false\b.*$/m;
+  if (dottedFalse.test(normalized)) {
+    return normalized.replace(dottedFalse, '$1features.hooks = true');
+  }
+
+  const lines = normalized.length > 0 ? normalized.split('\n') : [];
+  const span = findFeaturesTableSpan(lines);
+  if (span) {
+    for (let i = span.headerIdx + 1; i < span.endIdx; i++) {
+      if (/^\s*hooks\s*=\s*false\b/.test(lines[i])) {
+        lines[i] = lines[i].replace(/^(\s*)hooks\s*=\s*false\b.*$/, '$1hooks = true');
+        return lines.join('\n');
+      }
+    }
+    lines.splice(span.headerIdx + 1, 0, 'hooks = true');
+    return lines.join('\n');
+  }
+
+  const trimmed = normalized.replace(/\s+$/g, '');
+  const prefix = trimmed ? `${trimmed}\n\n` : '';
+  return `${prefix}[features]\nhooks = true\n`;
+}
+
+function collectWinmuxCodexTrustEntries(hooksDoc, hooksPath) {
+  const hooksRoot = hooksDoc && typeof hooksDoc.hooks === 'object' && hooksDoc.hooks ? hooksDoc.hooks : {};
+  const resolvedHooksPath = path.resolve(hooksPath);
+  const entries = [];
+
+  for (const spec of CODEX_SESSION_HOOK_SPECS) {
+    const groups = Array.isArray(hooksRoot[spec.eventName]) ? hooksRoot[spec.eventName] : [];
+    groups.forEach((group, groupIndex) => {
+      const hooks = Array.isArray(group?.hooks) ? group.hooks : [];
+      hooks.forEach((hook, hookIndex) => {
+        if (!hook || !hasWinmuxHookMarker(hook.command)) {
+          return;
+        }
+        const matcher = typeof group.matcher === 'string' ? group.matcher : undefined;
+        const key = `${resolvedHooksPath}:${spec.eventLabel}:${groupIndex}:${hookIndex}`;
+        const hash = computeCodexCommandHookHash({
+          eventLabel: spec.eventLabel,
+          matcher,
+          command: hook.command,
+          timeout: hook.timeout,
+          statusMessage: typeof hook.statusMessage === 'string' ? hook.statusMessage : undefined,
+        });
+        entries.push({ key, hash });
+      });
+    });
+  }
+
+  return entries;
+}
+
+function parseTrustedHashesFromToml(tomlText) {
+  const map = new Map();
+  const lines = tomlText.replace(/\r\n/g, '\n').split('\n');
+  let currentKey = null;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) {
+      currentKey = parseTomlHooksStateHeaderKey(trimmed);
+      continue;
+    }
+    if (!currentKey) {
+      continue;
+    }
+    const hashMatch = trimmed.match(/^trusted_hash\s*=\s*"([^"]+)"/) || trimmed.match(/^trusted_hash\s*=\s*'([^']+)'/);
+    if (hashMatch) {
+      map.set(currentKey, hashMatch[1]);
+    }
+  }
+  return map;
+}
+
+function syncCodexHookTrustInConfigToml(existingToml, hooksDoc, hooksPath) {
+  const cleaned = removeManagedBlock(existingToml, CODEX_TRUST_BLOCK_BEGIN, CODEX_TRUST_BLOCK_END);
+  const withFeature = ensureCodexHooksFeatureEnabled(cleaned);
+  const trustEntries = collectWinmuxCodexTrustEntries(hooksDoc, hooksPath);
+  if (trustEntries.length === 0) {
+    const trimmed = withFeature.replace(/\n*$/, '');
+    return trimmed ? `${trimmed}\n` : '';
+  }
+
+  // Update any pre-existing [hooks.state.<key>] table in-place so we never emit duplicate TOML headers.
+  const entryByKey = new Map(trustEntries.map((entry) => [entry.key, entry.hash]));
+  const handledKeys = new Set();
+  const lines = withFeature.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const headerKey = parseTomlHooksStateHeaderKey(lines[i]);
+    if (!headerKey || !entryByKey.has(headerKey)) {
+      continue;
+    }
+    const expectedHash = entryByKey.get(headerKey);
+    handledKeys.add(headerKey);
+    let endIdx = lines.length;
+    let updated = false;
+    for (let j = i + 1; j < lines.length; j++) {
+      if (/^\s*\[[^\]]+\]\s*(?:#.*)?$/.test(lines[j])) {
+        endIdx = j;
+        break;
+      }
+      if (/^\s*trusted_hash\s*=/.test(lines[j])) {
+        lines[j] = `trusted_hash = "${expectedHash}"`;
+        updated = true;
+      }
+    }
+    if (!updated) {
+      lines.splice(i + 1, 0, `trusted_hash = "${expectedHash}"`);
+      i += 1;
+    } else {
+      i = endIdx - 1;
+    }
+  }
+
+  const remaining = trustEntries.filter((entry) => !handledKeys.has(entry.key));
+  const baseBody = lines.join('\n').replace(/\s+$/g, '');
+  if (remaining.length === 0) {
+    return baseBody ? `${baseBody}\n` : '';
+  }
+
+  const blockLines = [CODEX_TRUST_BLOCK_BEGIN];
+  for (const entry of remaining) {
+    blockLines.push(`[hooks.state."${escapeTomlBasicString(entry.key)}"]`);
+    blockLines.push(`trusted_hash = "${entry.hash}"`);
+  }
+  blockLines.push(CODEX_TRUST_BLOCK_END);
+
+  const separator = baseBody ? '\n\n' : '';
+  return `${baseBody}${separator}${blockLines.join('\n')}\n`;
+}
+
+function isValidWindowsCodexHookCommand(command, platform) {
+  if (typeof command !== 'string' || !command.trim()) {
+    return false;
+  }
+  // On Windows, Codex runs command hooks via PowerShell; a leading double-quoted executable
+  // path without `&` is parsed as a string literal and fails with a syntax error.
+  if (platform === 'win32' && command.trim().startsWith('"')) {
+    return false;
+  }
+  return true;
+}
+
 function hasWinmuxHookMarker(text) {
   return typeof text === 'string' && HOOK_MARKERS.some((marker) => text.includes(marker));
 }
@@ -142,13 +437,30 @@ export class HookInstaller {
     this.codexHooksPath = options.codexHooksPath || path.join(this.homeDir, '.codex', 'hooks.json');
     this.agyHooksPath = options.agyHooksPath || path.join(this.homeDir, '.gemini', 'config', 'hooks.json');
     this.hookScriptPath = options.hookScriptPath || resolveHookScriptPath();
+    this.platform = options.platform || process.platform;
+  }
+
+  _isStandaloneExe() {
+    return this.hookScriptPath.toLowerCase().endsWith('.exe');
   }
 
   _buildCommand(subcommand, eventName) {
-    const seaMode = isRunningAsSea() && this.hookScriptPath.toLowerCase().endsWith('.exe');
+    const seaMode = this._isStandaloneExe();
     return seaMode
       ? `${quoteCmdPath(this.hookScriptPath)} hook ${subcommand} ${eventName}`
       : `node ${quoteCmdPath(this.hookScriptPath)} ${subcommand} ${eventName}`;
+  }
+
+  _buildCodexHookCommand(eventName) {
+    const seaMode = this._isStandaloneExe();
+    if (this.platform === 'win32') {
+      // Codex executes hooks.json command hooks through PowerShell on Windows.
+      // Use single-quoted path + `&` call operator so paths with spaces or `$` work reliably.
+      return seaMode
+        ? `& ${quotePowerShellSingle(this.hookScriptPath)} hook codex-hook ${eventName}`
+        : `node ${quotePowerShellSingle(this.hookScriptPath)} codex-hook ${eventName}`;
+    }
+    return this._buildCommand('codex-hook', eventName);
   }
 
   getStatus() {
@@ -164,10 +476,11 @@ export class HookInstaller {
     const claudeSessionInstalled = hasClaudeSessionStart && hasClaudeUserPrompt && hasClaudeNotif && hasClaudeStop && hasClaudeSessionEnd;
 
     let codexInstalled = false;
+    let codexConfigToml = '';
     try {
       if (fs.existsSync(this.codexConfigPath)) {
-        const toml = fs.readFileSync(this.codexConfigPath, 'utf8');
-        const lines = toml.replace(/\r\n/g, '\n').split('\n');
+        codexConfigToml = fs.readFileSync(this.codexConfigPath, 'utf8');
+        const lines = codexConfigToml.replace(/\r\n/g, '\n').split('\n');
         const span = findTopLevelCodexNotify(lines);
         if (span.start >= 0) {
           const joined = lines.slice(span.start, span.end + 1).join('\n');
@@ -180,9 +493,22 @@ export class HookInstaller {
 
     const codexHooksJson = readJsonSafe(this.codexHooksPath);
     const codexHooks = codexHooksJson.hooks && typeof codexHooksJson.hooks === 'object' ? codexHooksJson.hooks : {};
-    const codexSessionInstalled = ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'Stop'].every(
-      (ev) => Array.isArray(codexHooks[ev]) && codexHooks[ev].some(isWinmuxHookEntry)
+    const codexHookEntriesPresent = CODEX_SESSION_HOOK_SPECS.every(
+      ({ eventName }) => Array.isArray(codexHooks[eventName]) && codexHooks[eventName].some((entry) => {
+        if (!isWinmuxHookEntry(entry)) return false;
+        const hooks = Array.isArray(entry.hooks) ? entry.hooks : [entry];
+        return hooks.some((h) => h && hasWinmuxHookMarker(h.command) && isValidWindowsCodexHookCommand(h.command, this.platform));
+      })
     );
+    const expectedCodexTrust = codexHookEntriesPresent
+      ? collectWinmuxCodexTrustEntries(codexHooksJson, this.codexHooksPath)
+      : [];
+    const configuredTrustHashes = codexConfigToml ? parseTrustedHashesFromToml(codexConfigToml) : new Map();
+    const codexHookTrustConfigured = codexHookEntriesPresent &&
+      expectedCodexTrust.length >= CODEX_SESSION_HOOK_SPECS.length &&
+      isCodexHooksFeatureEnabledInToml(codexConfigToml) &&
+      expectedCodexTrust.every(({ key, hash }) => configuredTrustHashes.get(key) === hash);
+    const codexSessionInstalled = codexHookEntriesPresent && codexHookTrustConfigured;
 
     const agyHooksJson = readJsonSafe(this.agyHooksPath);
     const agyGroup = agyHooksJson[AGY_HOOK_NAME] && typeof agyHooksJson[AGY_HOOK_NAME] === 'object' ? agyHooksJson[AGY_HOOK_NAME] : null;
@@ -237,25 +563,37 @@ export class HookInstaller {
     if (!doc.hooks || typeof doc.hooks !== 'object' || Array.isArray(doc.hooks)) {
       doc.hooks = {};
     }
-    for (const eventName of ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'Stop']) {
-      const existing = Array.isArray(doc.hooks[eventName]) ? doc.hooks[eventName] : [];
+    for (const spec of CODEX_SESSION_HOOK_SPECS) {
+      const existing = Array.isArray(doc.hooks[spec.eventName]) ? doc.hooks[spec.eventName] : [];
       const cleaned = existing.filter((entry) => !isWinmuxHookEntry(entry));
       const entry = {
         hooks: [
           {
             type: 'command',
-            command: this._buildCommand('codex-hook', eventName),
-            timeout: 10,
+            command: this._buildCodexHookCommand(spec.eventName),
+            timeout: spec.timeout,
           },
         ],
       };
-      if (eventName === 'PermissionRequest') {
-        entry.matcher = '';
+      if (spec.matcher !== undefined) {
+        entry.matcher = spec.matcher;
       }
       cleaned.push(entry);
-      doc.hooks[eventName] = cleaned;
+      doc.hooks[spec.eventName] = cleaned;
     }
-    writeAtomic(this.codexHooksPath, `${JSON.stringify(doc, null, 2)}\n`);
+    const nextHooksText = `${JSON.stringify(doc, null, 2)}\n`;
+    const prevHooksText = fs.existsSync(this.codexHooksPath) ? fs.readFileSync(this.codexHooksPath, 'utf8') : '';
+    if (prevHooksText !== nextHooksText) {
+      writeAtomic(this.codexHooksPath, nextHooksText);
+    }
+
+    const existingToml = fs.existsSync(this.codexConfigPath)
+      ? fs.readFileSync(this.codexConfigPath, 'utf8')
+      : '';
+    const nextToml = syncCodexHookTrustInConfigToml(existingToml, doc, this.codexHooksPath);
+    if (existingToml.replace(/\r\n/g, '\n') !== nextToml) {
+      writeAtomic(this.codexConfigPath, nextToml);
+    }
   }
 
   _installAgySessionHooks() {
@@ -323,7 +661,7 @@ export class HookInstaller {
   }
 
   install({ claude = true, codex = true, agy = true } = {}) {
-    const seaMode = isRunningAsSea() && this.hookScriptPath.toLowerCase().endsWith('.exe');
+    const seaMode = this._isStandaloneExe();
 
     if (claude) {
       this._installClaudeEvents(['PermissionRequest', 'UserPromptSubmit', 'Notification', 'Stop', 'SessionStart', 'SessionEnd']);
@@ -396,7 +734,8 @@ export class HookInstaller {
 
     if (fs.existsSync(this.codexConfigPath)) {
       const existingToml = fs.readFileSync(this.codexConfigPath, 'utf8');
-      const lines = existingToml.replace(/\r\n/g, '\n').split('\n');
+      const withoutTrust = removeManagedBlock(existingToml, CODEX_TRUST_BLOCK_BEGIN, CODEX_TRUST_BLOCK_END);
+      const lines = withoutTrust.replace(/\r\n/g, '\n').split('\n');
       const span = findTopLevelCodexNotify(lines);
       if (span.start >= 0 && hasWinmuxHookMarker(lines.slice(span.start, span.end + 1).join('\n'))) {
         lines.splice(span.start, span.end - span.start + 1);
@@ -416,13 +755,14 @@ export class HookInstaller {
           lines.splice(backupIdx, 1);
         }
       }
-      writeAtomic(this.codexConfigPath, `${lines.join('\n').replace(/\n*$/, '')}\n`);
+      const cleanedToml = lines.join('\n').replace(/\s+$/g, '');
+      writeAtomic(this.codexConfigPath, cleanedToml ? `${cleanedToml}\n` : '');
     }
 
     if (fs.existsSync(this.codexHooksPath)) {
       const doc = readJsonSafe(this.codexHooksPath);
       if (doc.hooks && typeof doc.hooks === 'object') {
-        for (const eventName of ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'Stop']) {
+        for (const { eventName } of CODEX_SESSION_HOOK_SPECS) {
           if (Array.isArray(doc.hooks[eventName])) {
             const filtered = doc.hooks[eventName].filter((entry) => !isWinmuxHookEntry(entry));
             if (filtered.length > 0) {

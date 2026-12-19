@@ -60,6 +60,8 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         void ProxyAgentCodex(bool enabled);
         bool ProxyAgentClaude() const;
         void ProxyAgentClaude(bool enabled);
+        bool ProxyAgentDsh() const;
+        void ProxyAgentDsh(bool enabled);
 
         winrt::hstring ProxyCurrentValue();
         bool IsProxyEnabled() const;

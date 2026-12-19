@@ -559,7 +559,7 @@ namespace TerminalAppLocalTests
         {
             AccountList List() override
             {
-                return { { { L"A", L"alice@example.com" }, { L"B", L"bob@example.com" } }, CurrentIsBob.load() ? L"B" : L"A" };
+                return { { { L"A", L"alice@example.com" }, { L"B", L"bob@example.com", BobNeedsSignIn.load() } }, CurrentIsBob.load() ? L"B" : L"A" };
             }
             std::wstring StartLogin(std::wstring_view) override { throw std::logic_error("unexpected add"); }
             LoginStatus PollLogin(std::wstring_view) override { throw std::logic_error("unexpected poll"); }
@@ -590,6 +590,7 @@ namespace TerminalAppLocalTests
                 }
             }
             std::atomic<bool> CurrentIsBob{ false };
+            std::atomic<bool> BobNeedsSignIn{ false };
             std::mutex Mutex;
             ChangeCallback Callback;
         };
@@ -628,15 +629,56 @@ namespace TerminalAppLocalTests
             });
         });
 
-        const auto waitForSidebarText = [&](std::wstring_view expected) {
+        std::wstring currentSuffix;
+        const auto waitForQuickSwitchState = [&](const bool expectBobCurrent, const Visibility expectedDotVisibility) {
             const auto deadline = GetTickCount64() + 5000;
             while (GetTickCount64() < deadline)
             {
                 bool matched = false;
                 TestOnUIThread([&]() {
-                    if (const auto text = page->_workspaceSidebar.FindName(L"SidebarFooterAgyText").try_as<TextBlock>())
+                    const auto agyButton = page->_workspaceSidebar.FindName(L"SidebarFooterAgyButton").try_as<Button>();
+                    const auto attentionDot = page->_workspaceSidebar.FindName(L"SidebarFooterAgyAttentionDot").try_as<FrameworkElement>();
+                    const auto listPanel = page->_workspaceSidebar.FindName(L"AgyQuickSwitchList").try_as<StackPanel>();
+                    VERIFY_IS_NOT_NULL(agyButton);
+                    VERIFY_IS_NULL(page->_workspaceSidebar.FindName(L"SidebarFooterAgyText"));
+                    const auto footerName = std::wstring_view{ winrt::Windows::UI::Xaml::Automation::AutomationProperties::GetName(agyButton) };
+                    VERIFY_ARE_EQUAL(std::wstring_view::npos, footerName.find(L"alice"));
+                    VERIFY_ARE_EQUAL(std::wstring_view::npos, footerName.find(L"bob"));
+
+                    if (!attentionDot || attentionDot.Visibility() != expectedDotVisibility || !listPanel || listPanel.Children().Size() != 2u)
                     {
-                        matched = text.Text() == expected;
+                        return;
+                    }
+
+                    const auto aliceRow = listPanel.Children().GetAt(0).try_as<Button>();
+                    const auto bobRow = listPanel.Children().GetAt(1).try_as<Button>();
+                    if (!aliceRow || !bobRow)
+                    {
+                        return;
+                    }
+
+                    const auto aliceName = std::wstring{ winrt::Windows::UI::Xaml::Automation::AutomationProperties::GetName(aliceRow) };
+                    const auto bobName = std::wstring{ winrt::Windows::UI::Xaml::Automation::AutomationProperties::GetName(bobRow) };
+                    constexpr std::wstring_view alicePrefix{ L"alice@example.com \u00B7 " };
+                    constexpr std::wstring_view bobPrefix{ L"bob@example.com \u00B7 " };
+                    if (aliceName.rfind(alicePrefix, 0) != 0 || bobName.rfind(bobPrefix, 0) != 0)
+                    {
+                        return;
+                    }
+
+                    if (!expectBobCurrent)
+                    {
+                        if (!aliceRow.IsEnabled() && bobRow.IsEnabled())
+                        {
+                            currentSuffix = aliceName.substr(alicePrefix.size());
+                            matched = !currentSuffix.empty() && bobName.substr(bobPrefix.size()) != currentSuffix;
+                        }
+                    }
+                    else
+                    {
+                        matched = aliceRow.IsEnabled() &&
+                                  aliceName.substr(alicePrefix.size()) != currentSuffix &&
+                                  bobName.substr(bobPrefix.size()) == currentSuffix;
                     }
                 });
                 if (matched)
@@ -648,10 +690,16 @@ namespace TerminalAppLocalTests
             return false;
         };
 
-        VERIFY_IS_TRUE(waitForSidebarText(L"alice"));
+        TestOnUIThread([&]() {
+            const auto sidebarImpl = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceSidebar>(page->_workspaceSidebar);
+            sidebarImpl->_AgyQuickSwitchFlyout_Opening(nullptr, nullptr);
+        });
+        VERIFY_IS_TRUE(waitForQuickSwitchState(false, Visibility::Collapsed));
+
         directory->CurrentIsBob.store(true);
+        directory->BobNeedsSignIn.store(true);
         directory->Notify();
-        VERIFY_IS_TRUE(waitForSidebarText(L"bob"));
+        VERIFY_IS_TRUE(waitForQuickSwitchState(true, Visibility::Visible));
     }
 
     void TabTests::TryCreateXamlObjects()
@@ -1347,14 +1395,15 @@ namespace TerminalAppLocalTests
         _initializeTerminalPage(page, settings);
 
         TestOnUIThread([&]() {
-            const auto headerUsageButton = page->_workspaceSidebar.FindName(L"SidebarUsageButton").try_as<Button>();
-            const auto footerUsageButton = page->_workspaceSidebar.FindName(L"SidebarFooterUsageButton").try_as<Button>();
-            VERIFY_IS_NOT_NULL(headerUsageButton);
-            VERIFY_IS_NOT_NULL(footerUsageButton);
-            VERIFY_ARE_EQUAL(Visibility::Collapsed, headerUsageButton.Visibility());
-            VERIFY_IS_FALSE(headerUsageButton.IsEnabled());
-            VERIFY_ARE_EQUAL(Visibility::Collapsed, footerUsageButton.Visibility());
-            VERIFY_IS_FALSE(footerUsageButton.IsEnabled());
+            VERIFY_IS_NULL(page->_workspaceSidebar.FindName(L"SidebarUsageButton"));
+            VERIFY_IS_NULL(page->_workspaceSidebar.FindName(L"SidebarFooterUsageButton"));
+            const auto flyoutUsageButton = page->_workspaceSidebar.FindName(L"AgyQuickSwitchUsageButton").try_as<Button>();
+            const auto flyoutUsageDivider = page->_workspaceSidebar.FindName(L"AgyQuickSwitchUsageDivider").try_as<FrameworkElement>();
+            VERIFY_IS_NOT_NULL(flyoutUsageButton);
+            VERIFY_IS_NOT_NULL(flyoutUsageDivider);
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, flyoutUsageButton.Visibility());
+            VERIFY_IS_FALSE(flyoutUsageButton.IsEnabled());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, flyoutUsageDivider.Visibility());
 
             VERIFY_IS_FALSE(page->_desktopUsageFeatureEnabled);
             VERIFY_ARE_EQUAL(0ull, page->_usageRefreshGeneration);
@@ -1370,7 +1419,7 @@ namespace TerminalAppLocalTests
             page = nullptr;
         });
 
-        // 2. Default-enabled when DUBHE_ENABLE_USAGE is unset: buttons visible, overlay opens and toggles 24h / 7d / 30d cleanly.
+        // 2. Default-enabled when DUBHE_ENABLE_USAGE is unset: usage entry lives inside the account flyout, overlay opens and toggles 24h / 7d / 30d cleanly.
         SetEnvironmentVariableW(L"DUBHE_ENABLE_USAGE", nullptr);
         CascadiaSettings defaultEnabledSettings{ settingsJson, {} };
         VERIFY_IS_NOT_NULL(defaultEnabledSettings);
@@ -1379,15 +1428,22 @@ namespace TerminalAppLocalTests
         _initializeTerminalPage(enabledPage, defaultEnabledSettings);
 
         TestOnUIThread([&]() {
-            const auto headerUsageButton = enabledPage->_workspaceSidebar.FindName(L"SidebarUsageButton").try_as<Button>();
-            const auto footerUsageButton = enabledPage->_workspaceSidebar.FindName(L"SidebarFooterUsageButton").try_as<Button>();
-            VERIFY_IS_NOT_NULL(headerUsageButton);
-            VERIFY_IS_NOT_NULL(footerUsageButton);
+            VERIFY_IS_NULL(enabledPage->_workspaceSidebar.FindName(L"SidebarUsageButton"));
+            VERIFY_IS_NULL(enabledPage->_workspaceSidebar.FindName(L"SidebarFooterUsageButton"));
+            const auto flyoutUsageButton = enabledPage->_workspaceSidebar.FindName(L"AgyQuickSwitchUsageButton").try_as<Button>();
+            const auto flyoutUsageDivider = enabledPage->_workspaceSidebar.FindName(L"AgyQuickSwitchUsageDivider").try_as<FrameworkElement>();
+            const auto flyoutUsageSummary = enabledPage->_workspaceSidebar.FindName(L"AgyQuickSwitchUsageSummaryText").try_as<TextBlock>();
+            VERIFY_IS_NOT_NULL(flyoutUsageButton);
+            VERIFY_IS_NOT_NULL(flyoutUsageDivider);
+            VERIFY_IS_NOT_NULL(flyoutUsageSummary);
             VERIFY_IS_TRUE(enabledPage->_desktopUsageFeatureEnabled);
-            VERIFY_ARE_EQUAL(Visibility::Visible, headerUsageButton.Visibility());
-            VERIFY_IS_TRUE(headerUsageButton.IsEnabled());
-            VERIFY_ARE_EQUAL(Visibility::Visible, footerUsageButton.Visibility());
-            VERIFY_IS_TRUE(footerUsageButton.IsEnabled());
+            VERIFY_ARE_EQUAL(Visibility::Visible, flyoutUsageButton.Visibility());
+            VERIFY_IS_TRUE(flyoutUsageButton.IsEnabled());
+            VERIFY_ARE_EQUAL(Visibility::Visible, flyoutUsageDivider.Visibility());
+
+            const auto sidebarImpl = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceSidebar>(enabledPage->_workspaceSidebar);
+            sidebarImpl->UpdateUsageFooterSummary(L"Last 24h \u00B7 42K tokens");
+            VERIFY_ARE_EQUAL(L"Last 24h \u00B7 42K tokens", flyoutUsageSummary.Text());
 
             enabledPage->_SetUsageOverlayOpen(true);
             VERIFY_IS_TRUE(enabledPage->_usageOverlayLoaded);

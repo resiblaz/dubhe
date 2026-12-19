@@ -63,6 +63,7 @@ namespace winrt::TerminalApp::implementation
         _agyCountText = std::move(next.AgyCountText);
         _claudeCountText = std::move(next.ClaudeCountText);
         _codexCountText = std::move(next.CodexCountText);
+        _dshCountText = std::move(next.DshCountText);
         _plainTerminalCountText = std::move(next.PlainTerminalCountText);
 
         _isPinned = next.IsPinned;
@@ -81,6 +82,7 @@ namespace winrt::TerminalApp::implementation
         _isClaudeIcon = next.IsClaudeIcon;
         _isCodexIcon = next.IsCodexIcon;
         _isAgyIcon = next.IsAgyIcon;
+        _isDshIcon = next.IsDshIcon;
         _showAgentStripSeparator = next.ShowAgentStripSeparator;
         _hasAgentStrip = next.HasAgentStrip;
     }
@@ -131,6 +133,7 @@ namespace winrt::TerminalApp::implementation
         updateField(_agyCountText, next.AgyCountText, L"AgyCountText");
         updateField(_claudeCountText, next.ClaudeCountText, L"ClaudeCountText");
         updateField(_codexCountText, next.CodexCountText, L"CodexCountText");
+        updateField(_dshCountText, next.DshCountText, L"DshCountText");
         updateField(_plainTerminalCountText, next.PlainTerminalCountText, L"PlainTerminalCountText");
 
         updateField(_isPinned, next.IsPinned, L"IsPinned");
@@ -154,6 +157,7 @@ namespace winrt::TerminalApp::implementation
         updateField(_isClaudeIcon, next.IsClaudeIcon, L"IsClaudeIcon");
         updateField(_isCodexIcon, next.IsCodexIcon, L"IsCodexIcon");
         updateField(_isAgyIcon, next.IsAgyIcon, L"IsAgyIcon");
+        updateField(_isDshIcon, next.IsDshIcon, L"IsDshIcon");
         updateField(_showAgentStripSeparator, next.ShowAgentStripSeparator, L"ShowAgentStripSeparator");
         updateField(_hasAgentStrip, next.HasAgentStrip, L"HasAgentStrip");
 
@@ -206,6 +210,7 @@ namespace winrt::TerminalApp::implementation
         updateField(_agyCountText, next._agyCountText, L"AgyCountText");
         updateField(_claudeCountText, next._claudeCountText, L"ClaudeCountText");
         updateField(_codexCountText, next._codexCountText, L"CodexCountText");
+        updateField(_dshCountText, next._dshCountText, L"DshCountText");
         updateField(_plainTerminalCountText, next._plainTerminalCountText, L"PlainTerminalCountText");
 
         updateField(_isPinned, next._isPinned, L"IsPinned");
@@ -229,6 +234,7 @@ namespace winrt::TerminalApp::implementation
         updateField(_isClaudeIcon, next._isClaudeIcon, L"IsClaudeIcon");
         updateField(_isCodexIcon, next._isCodexIcon, L"IsCodexIcon");
         updateField(_isAgyIcon, next._isAgyIcon, L"IsAgyIcon");
+        updateField(_isDshIcon, next._isDshIcon, L"IsDshIcon");
         updateField(_showAgentStripSeparator, next._showAgentStripSeparator, L"ShowAgentStripSeparator");
         updateField(_hasAgentStrip, next._hasAgentStrip, L"HasAgentStrip");
 

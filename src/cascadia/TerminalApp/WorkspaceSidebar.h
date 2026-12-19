@@ -192,6 +192,7 @@ namespace winrt::TerminalApp::implementation
         bool _isWindowNarrow{ false };
         bool _layoutElementsReady{ false };
         bool _usageEntryVisible{ false };
+        winrt::hstring _usageSummaryText{};
         bool _layoutAnimationsEnabled{ false };
         bool _showWorkspaceSwitchHints{ false };
         bool _showSurfaceSwitchHints{ false };
@@ -263,6 +264,7 @@ namespace winrt::TerminalApp::implementation
         uint64_t _agyGeneration{ 0 };
 
         void _ApplyUsageEntryVisibility();
+        void _ApplyUsageSummary();
         void _BindAgySubscription();
         winrt::fire_and_forget _RefreshAgyAccountsAsync(bool renderFlyout);
         winrt::fire_and_forget _SwitchAgyAccountAsync(std::wstring accountId, std::wstring displayLabel);

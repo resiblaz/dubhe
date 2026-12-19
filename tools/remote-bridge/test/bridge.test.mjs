@@ -1301,6 +1301,10 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     const codexHooksAfter = JSON.parse(fs.readFileSync(path.join(tempHome, '.codex', 'hooks.json'), 'utf8'));
     assert.equal(codexHooksAfter.hooks.SessionStart.length, 1);
     assert.equal(codexHooksAfter.hooks.Stop.length, 2);
+    assert.equal(codexHooksAfter.hooks.SessionEnd.length, 1);
+    assert.match(codexTomlAfter, /\[features\][\s\S]*hooks\s*=\s*true/);
+    assert.match(codexTomlAfter, /# winmux-codex-hook-trust begin/);
+    assert.match(codexTomlAfter, /trusted_hash = "sha256:[a-f0-9]{64}"/);
 
     const agyHooksAfter = JSON.parse(fs.readFileSync(path.join(tempHome, '.gemini', 'config', 'hooks.json'), 'utf8'));
     assert.ok(agyHooksAfter['user-lint']);
@@ -1363,7 +1367,7 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     store = JSON.parse(fs.readFileSync(sessionsPath, 'utf8'));
     assert.equal(store.sessionsByPane[paneClaude].active, false);
 
-    // 3. Codex SessionStart records per-pane codex session.
+    // 3. Codex SessionStart records per-pane codex session, stale SessionEnd ignored, matching SessionEnd marks inactive.
     const codexStart = runHook(
       ['codex-hook', 'SessionStart'],
       { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87', cwd: 'F:\\repo-codex' },
@@ -1373,6 +1377,24 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     store = JSON.parse(fs.readFileSync(sessionsPath, 'utf8'));
     assert.equal(store.sessionsByPane[paneCodex].provider, 'codex');
     assert.equal(store.sessionsByPane[paneCodex].active, true);
+
+    const codexStaleEnd = runHook(
+      ['codex-hook', 'SessionEnd'],
+      { session_id: '99999999-9d2b-4ecc-bc65-2e3c0fd09f87' },
+      { WT_WORKSPACE_ID: wsId, WT_SESSION: paneCodex }
+    );
+    assert.equal(codexStaleEnd.status, 0);
+    store = JSON.parse(fs.readFileSync(sessionsPath, 'utf8'));
+    assert.equal(store.sessionsByPane[paneCodex].active, true);
+
+    const codexRealEnd = runHook(
+      ['codex-hook', 'SessionEnd'],
+      { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87' },
+      { WT_WORKSPACE_ID: wsId, WT_SESSION: paneCodex }
+    );
+    assert.equal(codexRealEnd.status, 0);
+    store = JSON.parse(fs.readFileSync(sessionsPath, 'utf8'));
+    assert.equal(store.sessionsByPane[paneCodex].active, false);
 
     // 4. Antigravity SessionStart & Stop output required JSON, record conversationId,
     //    and capture strictly allowlisted non-secret env vars while stripping secrets/unsafe values.
@@ -1427,9 +1449,127 @@ test('session hook installer and winmux-hook capture Claude, Codex, and Antigrav
     assert.equal(afterUninstall.claudeSessionInstalled, false);
     assert.equal(afterUninstall.codexSessionInstalled, false);
     assert.equal(afterUninstall.agySessionInstalled, false);
+    const codexTomlAfterUninstall = fs.readFileSync(path.join(tempHome, '.codex', 'config.toml'), 'utf8');
+    assert.match(codexTomlAfterUninstall, /existing-notify\.exe/);
+    assert.doesNotMatch(codexTomlAfterUninstall, /winmux-codex-hook-trust/);
     const agyFinal = JSON.parse(fs.readFileSync(path.join(tempHome, '.gemini', 'config', 'hooks.json'), 'utf8'));
     assert.ok(agyFinal['user-lint']);
     assert.equal(agyFinal['winmux-agent-session'], undefined);
+  } finally {
+    fs.rmSync(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('HookInstaller configures Windows PowerShell-safe Codex SEA commands, hooks=true, and deduplicated trusted_hash entries', async () => {
+  const { HookInstaller, computeCodexCommandHookHash } = await import('../src/hook-installer.mjs');
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'winmux-codex-trust-'));
+  const codexDir = path.join(tempHome, '.codex');
+  const codexHooksPath = path.join(codexDir, 'hooks.json');
+  const codexConfigPath = path.join(codexDir, 'config.toml');
+  const seaPath = 'E:\\Program Files (x86)\\dubhe_0.1.0_windows_x64\\dubhe-0.1.0\\bridge\\dubhe-bridge.exe';
+
+  try {
+    fs.mkdirSync(codexDir, { recursive: true });
+    // Seed a broken legacy Dubhe hook (leading double quote, missing SessionEnd, no trusted_hash) plus an existing user hook.
+    fs.writeFileSync(
+      codexHooksPath,
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            { hooks: [{ type: 'command', command: 'powershell.exe -NoProfile -File "C:\\user\\stop.ps1"', timeout: 10000 }] },
+            { hooks: [{ type: 'command', command: `"${seaPath}" hook codex-hook Stop`, timeout: 10 }] },
+          ],
+          PermissionRequest: [
+            { hooks: [{ type: 'command', command: 'powershell.exe -NoProfile -File "C:\\user\\perm.ps1"', timeout: 10000 }], matcher: '' },
+          ],
+          SessionStart: [
+            { hooks: [{ type: 'command', command: `"${seaPath}" hook codex-hook SessionStart`, timeout: 10 }] },
+          ],
+        },
+      }, null, 2),
+      'utf8'
+    );
+
+    const existingSessionKey = `${path.resolve(codexHooksPath)}:session_start:0:0`;
+    fs.writeFileSync(
+      codexConfigPath,
+      [
+        'model = "gpt-5.4"',
+        'notify = ["C:\\\\Tools\\\\existing-notify.exe", "turn-ended"]',
+        '',
+        '[features]',
+        'js_repl = false',
+        '',
+        `[hooks.state.'${existingSessionKey}']`,
+        'trusted_hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"',
+        '',
+      ].join('\n'),
+      'utf8'
+    );
+
+    const installer = new HookInstaller({
+      homeDir: tempHome,
+      hookScriptPath: seaPath,
+      platform: 'win32',
+    });
+
+    // Legacy broken hook + missing trust must be detected as NOT installed.
+    assert.equal(installer.getStatus().codexSessionInstalled, false);
+
+    const status = installer.installSessionHooks({ claude: false, codex: true, agy: false, onlyExistingDirs: true });
+    assert.equal(status.codexSessionInstalled, true);
+
+    const hooksDoc = JSON.parse(fs.readFileSync(codexHooksPath, 'utf8'));
+    assert.equal(hooksDoc.hooks.Stop.length, 2);
+    assert.equal(hooksDoc.hooks.PermissionRequest.length, 2);
+    assert.equal(hooksDoc.hooks.SessionStart.length, 1);
+    assert.equal(hooksDoc.hooks.UserPromptSubmit.length, 1);
+    assert.equal(hooksDoc.hooks.SessionEnd.length, 1);
+
+    const sessionCmd = hooksDoc.hooks.SessionStart[0].hooks[0].command;
+    const stopCmd = hooksDoc.hooks.Stop[1].hooks[0].command;
+    const permCmd = hooksDoc.hooks.PermissionRequest[1].hooks[0].command;
+    assert.equal(sessionCmd, `& '${seaPath}' hook codex-hook SessionStart`);
+    assert.equal(stopCmd, `& '${seaPath}' hook codex-hook Stop`);
+    assert.equal(permCmd, `& '${seaPath}' hook codex-hook PermissionRequest`);
+
+    const toml = fs.readFileSync(codexConfigPath, 'utf8');
+    assert.match(toml, /existing-notify\.exe/);
+    assert.match(toml, /\[features\]\r?\nhooks = true\r?\njs_repl = false/);
+
+    // Existing [hooks.state.'...:session_start:0:0'] must be updated in-place without emitting a duplicate table header.
+    const sessionHeaderCount = (toml.match(/session_start:0:0/g) || []).length;
+    assert.equal(sessionHeaderCount, 1);
+    const expectedSessionHash = computeCodexCommandHookHash({
+      eventLabel: 'session_start',
+      matcher: undefined,
+      command: sessionCmd,
+      timeout: 10,
+    });
+    const expectedStopHash = computeCodexCommandHookHash({
+      eventLabel: 'stop',
+      matcher: undefined,
+      command: stopCmd,
+      timeout: 10,
+    });
+    const expectedPermHash = computeCodexCommandHookHash({
+      eventLabel: 'permission_request',
+      matcher: '',
+      command: permCmd,
+      timeout: 10,
+    });
+    assert.ok(toml.includes(`trusted_hash = "${expectedSessionHash}"`));
+    assert.ok(toml.includes(`trusted_hash = "${expectedStopHash}"`));
+    assert.ok(toml.includes(`trusted_hash = "${expectedPermHash}"`));
+
+    // Running installSessionHooks a second time must be completely idempotent.
+    const status2 = installer.installSessionHooks({ claude: false, codex: true, agy: false, onlyExistingDirs: true });
+    assert.equal(status2.codexSessionInstalled, true);
+    assert.equal(fs.readFileSync(codexConfigPath, 'utf8'), toml);
+
+    // Tampering with trusted_hash must flip codexSessionInstalled back to false.
+    fs.writeFileSync(codexConfigPath, toml.replace(expectedStopHash, 'sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'), 'utf8');
+    assert.equal(installer.getStatus().codexSessionInstalled, false);
   } finally {
     fs.rmSync(tempHome, { recursive: true, force: true });
   }
@@ -1499,11 +1639,12 @@ test('winmux-hook pushes real-time agent.state transitions over WT_WORKSPACE_PIP
     assert.equal((await runHook(['claude-hook', 'Stop'], { session_id: '550e8400-e29b-41d4-a716-446655440000', last_assistant_message: 'Build fixed.' }, paneClaude)).status, 0);
     assert.equal((await runHook(['claude-hook', 'SessionEnd'], { session_id: '550e8400-e29b-41d4-a716-446655440000' }, paneClaude)).status, 0);
 
-    // Codex lifecycle: SessionStart(idle) -> UserPromptSubmit(thinking) -> PermissionRequest(waiting_approval) -> Stop(completed)
+    // Codex lifecycle: SessionStart(idle) -> UserPromptSubmit(thinking) -> PermissionRequest(waiting_approval) -> Stop(completed) -> SessionEnd(ended)
     assert.equal((await runHook(['codex-hook', 'SessionStart'], { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87' }, paneCodex)).status, 0);
     assert.equal((await runHook(['codex-hook', 'UserPromptSubmit'], { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87', prompt: 'Refactor' }, paneCodex)).status, 0);
     assert.equal((await runHook(['codex-hook', 'PermissionRequest'], { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87', tool_name: 'shell', tool_input: { command: 'git push' } }, paneCodex)).status, 0);
     assert.equal((await runHook(['codex-hook', 'Stop'], { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87', last_assistant_message: 'Refactored.' }, paneCodex)).status, 0);
+    assert.equal((await runHook(['codex-hook', 'SessionEnd'], { session_id: '01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87' }, paneCodex)).status, 0);
 
     // Antigravity lifecycle: SessionStart(idle) -> PreInvocation(thinking) -> Stop(completed)
     const agyStart = await runHook(['agy-hook', 'SessionStart'], { conversationId: '09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87' }, paneAgy);
@@ -1527,6 +1668,7 @@ test('winmux-hook pushes real-time agent.state transitions over WT_WORKSPACE_PIP
       ['agent.state', 'codex', 'thinking', paneCodex],
       ['agent.state', 'codex', 'waiting_approval', paneCodex],
       ['agent.state', 'codex', 'completed', paneCodex],
+      ['agent.state', 'codex', 'ended', paneCodex],
       ['agent.state', 'agy', 'idle', paneAgy],
       ['agent.state', 'agy', 'thinking', paneAgy],
       ['agent.state', 'agy', 'completed', paneAgy],
@@ -1985,6 +2127,116 @@ test('agent-inspector enforces VibeBar dedup, >1MB streaming, fork filtering, la
     // DeepSeek pricing sanity check: 1M in ($0.28) + 1M cr ($0.028) + 1M out ($0.42) = $0.728
     const dsCost = estimateTokenCostUsd('claude', 'deepseek-chat', { input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 });
     assert.ok(Math.abs(dsCost - 0.728) < 1e-6, `Expected DeepSeek cost ~0.728, got ${dsCost}`);
+  } finally {
+    fs.rmSync(tempHome, { recursive: true, force: true });
+  }
+});
+
+test('AgentInspector parses DeepSeek Harness multi-frame zstd logs and session_projcache fallback without double counting', async () => {
+  const zlib = await import('node:zlib');
+  const { AgentInspector, estimateTokenCostUsd } = await import('../src/agent-inspector.mjs');
+  const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'winmux-dsh-usage-'));
+  try {
+    const now = Date.now();
+    const t1 = now - 2 * 3600 * 1000;
+    const t2 = now - 30 * 60 * 1000;
+
+    // Session 1: multi-frame concatenated session.v4.jsonl.zstd + matching session_projcache JSON (zstd must win, no double count!)
+    const sid1 = '2b0eb3a5-ebc3-4326-8585-5176a3d9e790';
+    const sess1Dir = path.join(tempHome, '.dsh', 'sessions', '--F-repo--', sid1);
+    const projDir = path.join(tempHome, '.dsh', 'storages', 'session_projcache', 'sessions');
+    fs.mkdirSync(sess1Dir, { recursive: true });
+    fs.mkdirSync(projDir, { recursive: true });
+
+    const frame1 = zlib.zstdCompressSync(Buffer.from(
+      JSON.stringify({ type: 'session', version: 4, id: sid1, time: t1 }) + '\n',
+      'utf8'
+    ));
+    const frame2 = zlib.zstdCompressSync(Buffer.from(
+      JSON.stringify({
+        type: 'assistant/message',
+        time: t1,
+        data: {
+          turn: 1,
+          step: 1,
+          message: { source: { provider: 'deepseek-official', model: 'deepseek-flash' } },
+          usage: { inputTokens: 8000, outputTokens: 500, cacheReadTokens: 2000, cacheWriteTokens: 0, totalTokens: 10500 },
+        },
+      }) + '\n',
+      'utf8'
+    ));
+    const frame3 = zlib.zstdCompressSync(Buffer.from(
+      JSON.stringify({
+        type: 'assistant/message',
+        time: t2,
+        data: {
+          turn: 2,
+          step: 1,
+          message: { source: { provider: 'deepseek-official', model: 'deepseek-v4-pro' } },
+          usage: { inputTokens: 2000, outputTokens: 500, cacheReadTokens: 18000, cacheWriteTokens: 0, totalTokens: 20500 },
+        },
+      }) + '\n',
+      'utf8'
+    ));
+    fs.writeFileSync(path.join(sess1Dir, 'session.v4.jsonl.zstd'), Buffer.concat([frame1, frame2, frame3]));
+    // Matching projcache for sid1 with inflated sentinel totals -> must be ignored because zstd succeeded!
+    fs.writeFileSync(
+      path.join(projDir, `${sid1}.json`),
+      JSON.stringify({
+        version: 7,
+        record: {
+          identity: { createdAt: t1 },
+          rows: {
+            sessionListMetadata: { val: { lastPromptAt: t2 } },
+            turnBoundary: { val: { lastTurn: 99 } },
+            modelSelection: { val: { lastUsed: { model: 'deepseek-flash' } } },
+            tokenUsage: { val: { totals: { uncachedInputTokens: 999999, outputTokens: 999, cacheReadTokens: 0, cacheWriteTokens: 0 } } },
+          },
+        },
+      })
+    );
+
+    // Session 2: ONLY session_projcache JSON (no zstd file) -> fallback must count it!
+    const sid2 = '6dc5fc86-4f4c-4e3a-97b5-c09e1310d653';
+    fs.writeFileSync(
+      path.join(projDir, `${sid2}.json`),
+      JSON.stringify({
+        version: 7,
+        record: {
+          identity: { createdAt: t2 },
+          rows: {
+            sessionListMetadata: { val: { lastPromptAt: t2 } },
+            turnBoundary: { val: { lastTurn: 3 } },
+            modelSelection: { val: { lastUsed: { model: 'deepseek-flash' } } },
+            tokenUsage: { val: { totals: { uncachedInputTokens: 5000, outputTokens: 1000, cacheReadTokens: 15000, cacheWriteTokens: 0 } } },
+          },
+        },
+      })
+    );
+
+    const inspector = new AgentInspector({ homeDir: tempHome, usageCacheTtlMs: 0 });
+    const asyncSummary = await inspector.getUsageSummaryAsync({ force: true });
+    const syncSummary = inspector.getUsageSummary({ force: true });
+
+    // Expected totals:
+    // sid1 (zstd): 10500 + 20500 = 31000 (10000 in, 20000 cr, 1000 out, 2 turns)
+    // sid2 (projcache): 5000 + 15000 + 1000 = 21000 (5000 in, 15000 cr, 1000 out, 3 turns)
+    // combined: 52000 tokens (15000 in, 35000 cr, 2000 out, 5 turns, 2 sessions, 70% cache hit)
+    assert.equal(asyncSummary.dsh.week.totalTokens, 52_000);
+    assert.equal(asyncSummary.dsh.week.inputTokens, 15_000);
+    assert.equal(asyncSummary.dsh.week.cacheReadTokens, 35_000);
+    assert.equal(asyncSummary.dsh.week.outputTokens, 2_000);
+    assert.equal(asyncSummary.dsh.turns7d, 5);
+    assert.equal(asyncSummary.dsh.sessions7d, 2);
+    assert.equal(asyncSummary.dsh.cacheHitPercent, 70);
+    assert.equal(asyncSummary.totals.weekTokens, 52_000);
+    assert.equal(asyncSummary.totals.last24hTokens, 52_000);
+    assert.equal(syncSummary.dsh.week.totalTokens, asyncSummary.dsh.week.totalTokens);
+    assert.ok(asyncSummary.models7d.some((m) => m.provider === 'dsh' && m.model === 'deepseek-flash'));
+    assert.ok(asyncSummary.models7d.some((m) => m.provider === 'dsh' && m.model === 'deepseek-v4-pro'));
+
+    const dshCost = estimateTokenCostUsd('dsh', 'deepseek-flash', { input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 });
+    assert.ok(Math.abs(dshCost - 0.728) < 1e-6, `Expected DSH cost ~0.728, got ${dshCost}`);
   } finally {
     fs.rmSync(tempHome, { recursive: true, force: true });
   }

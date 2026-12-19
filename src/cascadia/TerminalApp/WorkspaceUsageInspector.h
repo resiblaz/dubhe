@@ -21,10 +21,11 @@ namespace winrt::TerminalApp::implementation
         uint64_t ClaudeTokens{ 0 };
         uint64_t CodexTokens{ 0 };
         uint64_t AgyTokens{ 0 };
+        uint64_t DshTokens{ 0 };
 
         uint64_t TotalTokens() const noexcept
         {
-            return ClaudeTokens + CodexTokens + AgyTokens;
+            return ClaudeTokens + CodexTokens + AgyTokens + DshTokens;
         }
 
         uint64_t TokensForProvider(const std::wstring_view provider) const noexcept
@@ -40,6 +41,10 @@ namespace winrt::TerminalApp::implementation
             if (provider == L"agy")
             {
                 return AgyTokens;
+            }
+            if (provider == L"dsh")
+            {
+                return DshTokens;
             }
             return TotalTokens();
         }
@@ -167,6 +172,7 @@ namespace winrt::TerminalApp::implementation
         UsageProviderSummary Claude{ L"claude" };
         UsageProviderSummary Codex{ L"codex" };
         UsageProviderSummary Agy{ L"agy" };
+        UsageProviderSummary Dsh{ L"dsh" };
         std::array<UsageTimeBucket, 24> Buckets24h{};
         std::array<UsageTimeBucket, 7> Buckets7d{};
         std::array<UsageTimeBucket, 30> Buckets30d{};
@@ -210,10 +216,15 @@ namespace winrt::TerminalApp::implementation
             {
                 return pickRange(Agy);
             }
+            if (provider == L"dsh")
+            {
+                return pickRange(Dsh);
+            }
             UsageTokenBreakdown sum{};
             sum.Add(pickRange(Claude));
             sum.Add(pickRange(Codex));
             sum.Add(pickRange(Agy));
+            sum.Add(pickRange(Dsh));
             return sum;
         }
     };

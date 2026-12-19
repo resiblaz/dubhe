@@ -166,6 +166,12 @@ namespace winrt::TerminalApp::implementation
         {
             return SidebarIconKind::Agy;
         }
+        if (containsWord(lowered, L"dsh") ||
+            containsWord(lowered, L"dsht") ||
+            containsWord(lowered, L"deepseek"))
+        {
+            return SidebarIconKind::Dsh;
+        }
         return SidebarIconKind::Terminal;
     }
 
@@ -407,6 +413,7 @@ namespace winrt::TerminalApp::implementation
             uint32_t wsAgyCount = 0;
             uint32_t wsClaudeCount = 0;
             uint32_t wsCodexCount = 0;
+            uint32_t wsDshCount = 0;
             uint32_t wsPlainTerminalCount = 0;
 
             const auto countIcon = [&](const SidebarIconKind icon) noexcept {
@@ -420,6 +427,9 @@ namespace winrt::TerminalApp::implementation
                     break;
                 case SidebarIconKind::Codex:
                     ++wsCodexCount;
+                    break;
+                case SidebarIconKind::Dsh:
+                    ++wsDshCount;
                     break;
                 case SidebarIconKind::Terminal:
                 default:
@@ -522,6 +532,7 @@ namespace winrt::TerminalApp::implementation
             wsNode.AgyCount = wsAgyCount;
             wsNode.ClaudeCount = wsClaudeCount;
             wsNode.CodexCount = wsCodexCount;
+            wsNode.DshCount = wsDshCount;
             wsNode.PlainTerminalCount = wsPlainTerminalCount;
             result.Nodes.push_back(wsNode);
 

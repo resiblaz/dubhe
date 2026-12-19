@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { StringDecoder } from 'node:string_decoder';
+import zlib from 'node:zlib';
 
 const MAX_SANE_TOKENS = 1_000_000_000;
 
@@ -239,7 +240,7 @@ export function estimateTokenCostUsd(
   const p = String(provider || '').toLowerCase();
   const totalOutput = Number(output || 0) + Number(reasoning || 0);
 
-  if (m.includes('deepseek')) {
+  if (p === 'dsh' || m.includes('deepseek')) {
     const rates = { in: 0.28, cr: 0.028, cw: 0.28, out: 0.42 };
     return (input * rates.in + cacheRead * rates.cr + cacheWrite * rates.cw + totalOutput * rates.out) / 1e6;
   }
@@ -590,4 +591,163 @@ export function parseAgyTranscriptLines(lines, fallbackMtimeMs, fallbackModel = 
     entries.push(entry);
   }
   return { entries, sessionModel, sessionUpdatedAt };
+}
+
+const ZSTD_FRAME_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+const MAX_ZSTD_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
+
+export function decompressConcatenatedZstd(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4 || typeof zlib.zstdDecompressSync !== 'function') {
+    return null;
+  }
+  const offsets = [];
+  let pos = 0;
+  while ((pos = buffer.indexOf(ZSTD_FRAME_MAGIC, pos)) !== -1) {
+    offsets.push(pos);
+    pos += 4;
+  }
+  if (offsets.length === 0) {
+    return null;
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  let i = 0;
+  while (i < offsets.length) {
+    const start = offsets[i];
+    let decompressed = false;
+    for (let j = i + 1; j <= offsets.length; j += 1) {
+      const end = j < offsets.length ? offsets[j] : buffer.length;
+      try {
+        const chunk = zlib.zstdDecompressSync(buffer.subarray(start, end));
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_ZSTD_DECOMPRESSED_BYTES) {
+          return Buffer.concat(chunks);
+        }
+        chunks.push(chunk);
+        i = j;
+        decompressed = true;
+        break;
+      } catch {
+        // Either truncated frame or false-positive magic bytes inside compressed payload; try extending to next magic.
+      }
+    }
+    if (!decompressed) {
+      i += 1;
+    }
+  }
+  return chunks.length > 0 ? Buffer.concat(chunks) : null;
+}
+
+export function parseDshSessionLines(lines, fallbackMtimeMs, fallbackModel = '') {
+  const entries = [];
+  let sessionModel = fallbackModel || '';
+  let sessionUpdatedAt = 0;
+
+  for (const line of lines) {
+    if (!line || !line.includes('"assistant/message"') || !line.includes('"usage"')) continue;
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (obj?.type !== 'assistant/message') continue;
+    const usage = obj?.data?.usage;
+    if (!usage || typeof usage !== 'object') continue;
+
+    // In DeepSeek Harness logs, inputTokens is already uncached input (verified against session_projcache totals).
+    const input = saneTok(usage.inputTokens);
+    const cacheRead = saneTok(usage.cacheReadTokens);
+    const cacheWrite = saneTok(usage.cacheWriteTokens);
+    const rawOut = saneTok(usage.outputTokens);
+    const rawReasoning = saneTok(usage.reasoningTokens);
+    const reasoning = Math.min(rawReasoning, rawOut);
+    const output = rawOut - reasoning;
+    const total = input + cacheWrite + cacheRead + output + reasoning;
+    if (total <= 0) continue;
+
+    const rawModel = typeof obj?.data?.message?.source?.model === 'string' ? obj.data.message.source.model.trim() : '';
+    if (rawModel) sessionModel = rawModel;
+    const ts = parseTimestampMs(obj.time ?? obj.timestamp, fallbackMtimeMs);
+    if (ts > sessionUpdatedAt) sessionUpdatedAt = ts;
+
+    const turn = typeof obj?.data?.turn === 'number' && Number.isFinite(obj.data.turn) ? obj.data.turn : null;
+    entries.push({
+      model: rawModel || sessionModel || 'deepseek',
+      input,
+      output,
+      reasoning,
+      cacheRead,
+      cacheWrite,
+      total,
+      ts,
+      turn,
+      turns: 1,
+    });
+  }
+
+  return {
+    entries,
+    sessionModel: sessionModel || fallbackModel || '',
+    sessionUpdatedAt: sessionUpdatedAt || fallbackMtimeMs,
+  };
+}
+
+export function parseDshSessionZstdBuffer(buffer, fallbackMtimeMs, fallbackModel = '') {
+  const decompressed = decompressConcatenatedZstd(buffer);
+  if (!decompressed || decompressed.length === 0) {
+    return { entries: [], sessionModel: fallbackModel || '', sessionUpdatedAt: fallbackMtimeMs };
+  }
+  const text = decompressed.toString('utf8');
+  return parseDshSessionLines(text.split(/\r?\n/), fallbackMtimeMs, fallbackModel);
+}
+
+export function parseDshProjCacheJson(obj, fallbackMtimeMs, fallbackModel = '') {
+  const record = obj?.record;
+  const rows = record?.rows;
+  const totals = rows?.tokenUsage?.val?.totals;
+  if (!totals || typeof totals !== 'object') {
+    return { entries: [], sessionModel: fallbackModel || '', sessionUpdatedAt: fallbackMtimeMs };
+  }
+
+  const input = saneTok(totals.uncachedInputTokens);
+  const cacheWrite = saneTok(totals.cacheWriteTokens);
+  const cacheRead = saneTok(totals.cacheReadTokens);
+  const rawOut = saneTok(totals.outputTokens);
+  const rawReasoning = saneTok(totals.reasoningTokens);
+  const reasoning = Math.min(rawReasoning, rawOut);
+  const output = rawOut - reasoning;
+  const total = input + cacheWrite + cacheRead + output + reasoning;
+  if (total <= 0) {
+    return { entries: [], sessionModel: fallbackModel || '', sessionUpdatedAt: fallbackMtimeMs };
+  }
+
+  const lastPromptAt = parseTimestampMs(rows?.sessionListMetadata?.val?.lastPromptAt, 0);
+  const createdAt = parseTimestampMs(record?.identity?.createdAt, 0);
+  const ts = lastPromptAt || createdAt || fallbackMtimeMs;
+
+  const rawModel = typeof rows?.modelSelection?.val?.lastUsed?.model === 'string'
+    ? rows.modelSelection.val.lastUsed.model.trim()
+    : '';
+  const model = rawModel || fallbackModel || 'deepseek';
+  const lastTurn = Number(rows?.turnBoundary?.val?.lastTurn || 0);
+  const turns = Number.isFinite(lastTurn) && lastTurn > 0 && lastTurn <= 100000 ? Math.trunc(lastTurn) : 1;
+
+  return {
+    entries: [{
+      model,
+      input,
+      output,
+      reasoning,
+      cacheRead,
+      cacheWrite,
+      total,
+      ts,
+      turn: null,
+      turns,
+    }],
+    sessionModel: model,
+    sessionUpdatedAt: ts,
+  };
 }

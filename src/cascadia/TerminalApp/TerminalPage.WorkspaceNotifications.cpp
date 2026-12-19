@@ -107,6 +107,10 @@ namespace winrt::TerminalApp::implementation
             {
                 return L"Antigravity";
             }
+            if (prov == L"dsh")
+            {
+                return L"DeepSeek Harness";
+            }
             return L"Agent";
         };
 

@@ -28,6 +28,7 @@ namespace winrt::TerminalApp::implementation
             bool AllowsTitleFallbackWhenIdle{ false };
             std::wstring ActiveProcessName{};
             std::wstring ActiveCommandLine{};
+            std::vector<uint32_t> AgentProcessIds{};
 
             bool operator==(const ProcessActivity&) const noexcept = default;
         };
@@ -36,6 +37,13 @@ namespace winrt::TerminalApp::implementation
         using ProcessNamesByRoot = std::unordered_map<uint32_t, std::vector<std::wstring>>;
         using ProcessActivityByRoot = std::unordered_map<uint32_t, ProcessActivity>;
         using RunningAgentsByRoot = std::unordered_map<uint32_t, std::vector<std::wstring>>;
+        using RunningAgentPidsByRoot = std::unordered_map<uint32_t, std::vector<uint32_t>>;
+
+        struct RunningAgentsSnapshot
+        {
+            RunningAgentsByRoot Agents;
+            RunningAgentPidsByRoot AgentPids;
+        };
 
         struct Snapshot
         {
@@ -54,7 +62,10 @@ namespace winrt::TerminalApp::implementation
                                                                std::span<const ProcessRecord> processes);
         static RunningAgentsByRoot MapRunningAgentsToRoots(std::span<const uint32_t> rootProcessIds,
                                                            std::span<const ProcessRecord> processes);
+        static RunningAgentsSnapshot MapRunningAgentsWithPidsToRoots(std::span<const uint32_t> rootProcessIds,
+                                                                     std::span<const ProcessRecord> processes);
         static RunningAgentsByRoot QueryRunningAgents(std::span<const uint32_t> rootProcessIds) noexcept;
+        static RunningAgentsSnapshot QueryRunningAgentsWithPids(std::span<const uint32_t> rootProcessIds) noexcept;
         static Snapshot Query(std::span<const uint32_t> rootProcessIds) noexcept;
     };
 }

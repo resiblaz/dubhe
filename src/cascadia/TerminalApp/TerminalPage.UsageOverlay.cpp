@@ -234,7 +234,7 @@ namespace winrt::TerminalApp::implementation
                 const auto sidebarImpl = winrt::get_self<implementation::WorkspaceSidebar>(page->_workspaceSidebar);
                 if (page->_usageSnapshot.TotalLast24hTokens > 0)
                 {
-                    sidebarImpl->UpdateUsageFooterSummary(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_UsageFooterWithTokens", WorkspaceUsageInspector::FormatTokens(page->_usageSnapshot.TotalLast24hTokens)) });
+                    sidebarImpl->UpdateUsageFooterSummary(winrt::hstring{ RS_fmt(L"WorkspaceSidebar_UsageSummary24h", WorkspaceUsageInspector::FormatTokens(page->_usageSnapshot.TotalLast24hTokens)) });
                 }
                 else
                 {
@@ -352,6 +352,7 @@ namespace winrt::TerminalApp::implementation
         styleToggle(UsageFilterClaudeButton(), _usageProviderFilter == L"claude");
         styleToggle(UsageFilterCodexButton(), _usageProviderFilter == L"codex");
         styleToggle(UsageFilterAgyButton(), _usageProviderFilter == L"agy");
+        styleToggle(UsageFilterDshButton(), _usageProviderFilter == L"dsh");
 
         // Highlight active provider card cleanly
         const auto applyCardFocus = [&](const Border& card, const std::wstring_view cardProvider) {
@@ -361,15 +362,17 @@ namespace winrt::TerminalApp::implementation
         applyCardFocus(UsageClaudeCardBorder(), L"claude");
         applyCardFocus(UsageCodexCardBorder(), L"codex");
         applyCardFocus(UsageAgyCardBorder(), L"agy");
+        applyCardFocus(UsageDshCardBorder(), L"dsh");
 
         UsageTokensKickerText().Text(is30d ? RS_(L"UsageOverlay_TokensLast30d") :
                                      is7d  ? RS_(L"UsageOverlay_TokensLast7d") :
                                              RS_(L"UsageOverlay_TokensLast24h"));
 
         const auto activeBreakdown = snap.BreakdownFor(_usageRange, _usageProviderFilter);
-        const std::wstring scopeLabel = _usageProviderFilter == L"all"    ? L"3 agents" :
+        const std::wstring scopeLabel = _usageProviderFilter == L"all"    ? L"4 agents" :
                                         _usageProviderFilter == L"claude" ? L"CLAUDE" :
                                         _usageProviderFilter == L"codex"  ? L"CODEX" :
+                                        _usageProviderFilter == L"dsh"    ? L"DSH" :
                                                                             L"AGY";
         UsageScopeBadgeText().Text(winrt::hstring{ RS_fmt(L"UsageOverlay_ScopeWithCache", scopeLabel, activeBreakdown.CacheHitPercent()) });
 
@@ -488,12 +491,13 @@ namespace winrt::TerminalApp::implementation
             barSlot.Background(transparentBg);
             Grid::SetColumn(barSlot, gsl::narrow_cast<int32_t>(i));
 
-            const auto tipText = fmt::format(L"{} · {} tokens (Claude {} · Codex {} · AGY {})",
+            const auto tipText = fmt::format(L"{} · {} tokens (Claude {} · Codex {} · AGY {} · DSH {})",
                                              bucket.DateLabel.empty() ? bucket.Label : bucket.DateLabel,
                                              WorkspaceUsageInspector::FormatTokens(val),
                                              WorkspaceUsageInspector::FormatTokens(bucket.ClaudeTokens),
                                              WorkspaceUsageInspector::FormatTokens(bucket.CodexTokens),
-                                             WorkspaceUsageInspector::FormatTokens(bucket.AgyTokens));
+                                             WorkspaceUsageInspector::FormatTokens(bucket.AgyTokens),
+                                             WorkspaceUsageInspector::FormatTokens(bucket.DshTokens));
             ToolTipService::SetToolTip(barSlot, box_value(winrt::hstring{ tipText }));
 
             if (val == 0 || maxVal == 0)
@@ -602,6 +606,10 @@ namespace winrt::TerminalApp::implementation
                 else if (m.Provider == L"codex")
                 {
                     swatchColor = ColorHelper::FromArgb(0xFF, 0x3D, 0xDC, 0x97);
+                }
+                else if (m.Provider == L"dsh")
+                {
+                    swatchColor = ColorHelper::FromArgb(0xFF, 0x4B, 0x6F, 0xFF);
                 }
                 const auto swatchBrush = SolidColorBrush{ swatchColor };
 
@@ -939,6 +947,23 @@ namespace winrt::TerminalApp::implementation
                                               WorkspaceUsageInspector::FormatTokens(snap.Agy.Last24hTokens),
                                               WorkspaceUsageInspector::FormatTokens(snap.Agy.WeekTokens)));
 
+        // -----------------------------------------------------------------
+        // Bottom Card 4: DeepSeek Harness (DSH)
+        // -----------------------------------------------------------------
+        UsageDshBadgeText().Text(RS_(L"UsageOverlay_BadgeLocal"));
+        UsageDshUpdatedText().Text(WorkspaceUsageInspector::FormatRelativeAge(snap.Dsh.UpdatedAtMs, snap.GeneratedAtMs));
+        UsageDshCacheLabel().Text(RS_(L"UsageOverlay_CacheHit"));
+        setBarPct(UsageDshCacheFillCol(), UsageDshCacheRestCol(), static_cast<double>(snap.Dsh.CacheHitPercent));
+        UsageDshCachePctText().Text(fmt::format(L"{}%", snap.Dsh.CacheHitPercent));
+        UsageDshActivityLabel().Text(RS_(L"UsageOverlay_Activity7d"));
+        UsageDshActivityText().Text(winrt::hstring{ RS_fmt(L"UsageOverlay_ActivityFormat", snap.Dsh.Turns7d, snap.Dsh.Sessions7d) });
+        UsageDshCostLabel().Text(RS_(L"UsageOverlay_EstWeeklyCost"));
+        UsageDshCostText().Text(WorkspaceUsageInspector::FormatUsd(snap.Dsh.EstimatedCostWeekUsd));
+        UsageDshTokensLabel().Text(RS_(L"UsageOverlay_Tokens24h7d"));
+        UsageDshTokensText().Text(fmt::format(L"{} / {}",
+                                              WorkspaceUsageInspector::FormatTokens(snap.Dsh.Last24hTokens),
+                                              WorkspaceUsageInspector::FormatTokens(snap.Dsh.WeekTokens)));
+
         // Footer Strip
         const uint32_t totalScannedFiles = snap.CacheHitFiles + snap.ParsedFiles;
         if (totalScannedFiles > 0)
@@ -1030,6 +1055,12 @@ namespace winrt::TerminalApp::implementation
     void TerminalPage::_UsageFilterAgy_Click(const IInspectable&, const RoutedEventArgs&)
     {
         _usageProviderFilter = L"agy";
+        _RenderUsageOverlay();
+    }
+
+    void TerminalPage::_UsageFilterDsh_Click(const IInspectable&, const RoutedEventArgs&)
+    {
+        _usageProviderFilter = L"dsh";
         _RenderUsageOverlay();
     }
 

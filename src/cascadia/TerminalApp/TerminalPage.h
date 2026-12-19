@@ -571,6 +571,7 @@ namespace winrt::TerminalApp::implementation
         void _UsageFilterClaude_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageFilterCodex_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageFilterAgy_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
+        void _UsageFilterDsh_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _UsageAgySwitchAccount_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void _HandleAgentStateUpdate(const TerminalApp::WorkspaceItemViewModel& item,
                                      const winrt::com_ptr<Tab>& tab,

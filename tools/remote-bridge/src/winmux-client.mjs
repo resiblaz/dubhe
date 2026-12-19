@@ -448,6 +448,8 @@ export class WinmuxClient {
     } else if (normalizedAgent === 'agy' || normalizedAgent === 'antigravity') {
       const modelFlag = cleanModel ? ` --model ${escapePsSingle(cleanModel)}` : '';
       command = cleanPrompt ? `agy${modelFlag} ${escapePsSingle(cleanPrompt)}` : `agy${modelFlag}`;
+    } else if (normalizedAgent === 'dsh' || normalizedAgent === 'deepseek') {
+      command = cleanPrompt ? `dsh headless ${escapePsSingle(cleanPrompt)}` : 'dsh-tui';
     } else if (normalizedAgent === 'shell' || normalizedAgent === 'pwsh') {
       command = cleanPrompt;
     } else {

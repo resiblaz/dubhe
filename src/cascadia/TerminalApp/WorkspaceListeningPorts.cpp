@@ -215,6 +215,10 @@ namespace winrt::TerminalApp::implementation
             {
                 return L"agy";
             }
+            if (lowerBase == L"dsh" || lowerBase == L"dsh-tui" || lowerBase == L"dsht" || lowerBase == L"dst")
+            {
+                return L"dsh";
+            }
             return {};
         }
 
@@ -239,6 +243,13 @@ namespace winrt::TerminalApp::implementation
             if (lowered.find(L"antigravity-cli") != std::wstring::npos)
             {
                 return L"agy";
+            }
+            if (lowered.find(L"@deepseek-ai\\dsh") != std::wstring::npos ||
+                lowered.find(L"@deepseek-ai/dsh") != std::wstring::npos ||
+                lowered.find(L"@deepseek-harness-tui\\dsh-tui") != std::wstring::npos ||
+                lowered.find(L"@deepseek-harness-tui/dsh-tui") != std::wstring::npos)
+            {
+                return L"dsh";
             }
 
             // If this argument is a quoted subcommand (e.g. cmd /c "claude --resume"),
@@ -690,6 +701,7 @@ namespace winrt::TerminalApp::implementation
                         candidate.Tier = 3;
                         candidate.Name = std::wstring{ agent };
                         activity.HasActiveChild = true;
+                        activity.AgentProcessIds.push_back(process.ProcessId);
                     }
                     else if (match.Depth > 0 || !_isInteractiveShell(lowerBase))
                     {
@@ -733,11 +745,11 @@ namespace winrt::TerminalApp::implementation
             return result;
         }
 
-        WorkspaceListeningPorts::RunningAgentsByRoot _mapRunningAgentsWithLookup(
+        WorkspaceListeningPorts::RunningAgentsSnapshot _mapRunningAgentsWithLookup(
             ProcessTreeLookup& lookup,
             const std::span<const WorkspaceListeningPorts::ProcessRecord> processes)
         {
-            WorkspaceListeningPorts::RunningAgentsByRoot result;
+            WorkspaceListeningPorts::RunningAgentsSnapshot result;
             for (const auto& process : processes)
             {
                 if (process.ProcessId == 0 || process.ExecutableName.empty())
@@ -756,11 +768,16 @@ namespace winrt::TerminalApp::implementation
                 }
                 if (const auto agent = _detectAgentLabel(process.ExecutableName, process.CommandLine); !agent.empty())
                 {
-                    auto& list = result[match.RootPid];
+                    auto& list = result.Agents[match.RootPid];
                     const std::wstring agentName{ agent };
                     if (std::ranges::find(list, agentName) == list.end())
                     {
                         list.emplace_back(std::move(agentName));
+                    }
+                    auto& pids = result.AgentPids[match.RootPid];
+                    if (std::ranges::find(pids, process.ProcessId) == pids.end())
+                    {
+                        pids.push_back(process.ProcessId);
                     }
                 }
             }
@@ -809,11 +826,24 @@ namespace winrt::TerminalApp::implementation
         const std::span<const uint32_t> rootProcessIds,
         const std::span<const ProcessRecord> processes)
     {
+        return MapRunningAgentsWithPidsToRoots(rootProcessIds, processes).Agents;
+    }
+
+    WorkspaceListeningPorts::RunningAgentsSnapshot WorkspaceListeningPorts::MapRunningAgentsWithPidsToRoots(
+        const std::span<const uint32_t> rootProcessIds,
+        const std::span<const ProcessRecord> processes)
+    {
         ProcessTreeLookup lookup{ rootProcessIds, processes };
         return _mapRunningAgentsWithLookup(lookup, processes);
     }
 
     WorkspaceListeningPorts::RunningAgentsByRoot WorkspaceListeningPorts::QueryRunningAgents(
+        const std::span<const uint32_t> rootProcessIds) noexcept
+    {
+        return QueryRunningAgentsWithPids(rootProcessIds).Agents;
+    }
+
+    WorkspaceListeningPorts::RunningAgentsSnapshot WorkspaceListeningPorts::QueryRunningAgentsWithPids(
         const std::span<const uint32_t> rootProcessIds) noexcept
     try
     {

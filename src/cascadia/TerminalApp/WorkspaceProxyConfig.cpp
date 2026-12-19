@@ -27,10 +27,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceProxyConfig
             L"127.0.0.1",
             L"::1",
         };
-        constexpr std::array<std::wstring_view, 3> SupportedAgentProviders{
+        constexpr std::array<std::wstring_view, 4> SupportedAgentProviders{
             WorkspaceAgentResume::AgyProvider,
             WorkspaceAgentResume::CodexProvider,
             WorkspaceAgentResume::ClaudeProvider,
+            WorkspaceAgentResume::DshProvider,
         };
 
         std::mutex g_activeSettingsMutex;

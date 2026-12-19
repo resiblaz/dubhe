@@ -66,7 +66,7 @@ export class SystemMonitor {
       workingPanes: 0,
       waitingPanes: 0,
       idlePanes: 0,
-      byAgent: { claude: 0, codex: 0, agy: 0, terminal: 0 },
+      byAgent: { claude: 0, codex: 0, agy: 0, dsh: 0, terminal: 0 },
     };
 
     const enrichedWorkspaces = (snapshot.workspaces || []).map((ws) => {

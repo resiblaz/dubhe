@@ -1195,12 +1195,18 @@ namespace TerminalAppLocalTests
             VERIFY_IS_TRUE(agyDefault.NoProxy == L".corp.local,localhost,127.0.0.1,::1");
             VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::CodexProvider).HasProxy());
             VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::ClaudeProvider).HasProxy());
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::DshProvider).HasProxy());
 
-            // Explicit allowlist excludes claude (e.g. direct DeepSeek API)
+            // Explicit allowlist excludes claude and dsh (e.g. direct DeepSeek API)
             cfg.Agents = std::vector<std::wstring>{ L"agy", L"codex" };
             VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::AgyProvider).HasProxy());
             VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::CodexProvider).HasProxy());
             VERIFY_IS_FALSE(Proxy::ResolveForAgent(cfg, Resume::ClaudeProvider).HasProxy());
+            VERIFY_IS_FALSE(Proxy::ResolveForAgent(cfg, Resume::DshProvider).HasProxy());
+
+            cfg.Agents = std::vector<std::wstring>{ L"dsh" };
+            VERIFY_IS_TRUE(Proxy::ResolveForAgent(cfg, Resume::DshProvider).HasProxy());
+            VERIFY_IS_FALSE(Proxy::ResolveForAgent(cfg, Resume::AgyProvider).HasProxy());
 
             // Explicit empty allowlist disables all agents
             cfg.Agents = std::vector<std::wstring>{};
@@ -1450,6 +1456,173 @@ namespace TerminalAppLocalTests
             // 3. Third-party endpoint safety guard: MUST NOT query official Claude `/usage`
             const auto thirdPartySkipped = LiveQuota::RefreshClaudeLiveQuota(true, true);
             VERIFY_IS_FALSE(thirdPartySkipped.has_value());
+        }
+
+        TEST_METHOD(DeepSeekHarnessZeroInvasionResumeMountAndStatusStateMachine)
+        {
+            namespace Resume = winrt::TerminalApp::implementation::WorkspaceAgentResume;
+
+            const auto tempRoot = std::filesystem::temp_directory_path() /
+                                  (L"dubhe_dsh_resume_test_" + std::to_wstring(GetCurrentProcessId()));
+            const auto cleanup = wil::scope_exit([&]() noexcept {
+                std::error_code ec;
+                std::filesystem::remove_all(tempRoot, ec);
+            });
+            std::error_code ec;
+            std::filesystem::remove_all(tempRoot, ec);
+
+            const auto dshTuiDir = tempRoot / L".dsh-tui";
+            const auto dshHomeDir = tempRoot / L".dsh";
+            const auto projDir = dshHomeDir / L"storages" / L"session_projcache" / L"sessions";
+            std::filesystem::create_directories(dshTuiDir);
+            std::filesystem::create_directories(projDir);
+
+            // 1. Provider validation, env sanitization, and resume commandline generation
+            const std::wstring sid1 = L"2b0eb3a5-ebc3-4326-8585-5176a3d9e790";
+            const std::wstring sid2 = L"6dc5fc86-4f4c-4e3a-97b5-c09e1310d653";
+            VERIFY_IS_TRUE(Resume::IsSupportedAutoResumeProvider(Resume::DshProvider));
+            VERIFY_IS_TRUE(Resume::IsValidSessionId(Resume::DshProvider, sid1));
+            VERIFY_IS_FALSE(Resume::IsValidSessionId(Resume::DshProvider, L"not-a-uuid"));
+
+            const Resume::CapturedEnvironment rawEnv{
+                { L"DSH_HOME", L"C:\\Users\\dev\\.dsh-custom" },
+                { L"DEEPSEEK_BASE_URL", L"https://api.deepseek.com" },
+                { L"DEEPSEEK_API_KEY", L"sk-secret-must-never-be-captured" },
+                { L"HTTP_PROXY", L"http://127.0.0.1:7897" },
+            };
+            const auto safeEnv = Resume::SanitizeCapturedEnvironment(Resume::DshProvider, rawEnv);
+            VERIFY_ARE_EQUAL(3u, safeEnv.size());
+            VERIFY_IS_TRUE(safeEnv.contains(L"DSH_HOME"));
+            VERIFY_IS_TRUE(safeEnv.contains(L"DEEPSEEK_BASE_URL"));
+            VERIFY_IS_TRUE(safeEnv.contains(L"HTTP_PROXY"));
+            VERIFY_IS_FALSE(safeEnv.contains(L"DEEPSEEK_API_KEY"));
+
+            winrt::Microsoft::Terminal::Settings::Model::AgentResumeInfo info{};
+            info.Version = Resume::CurrentVersion;
+            info.WorkspaceId = winrt::guid{ 0x11111111, 0x2222, 0x3333, { 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb } };
+            info.PaneSessionId = winrt::guid{ 0xaaaaaaaa, 0xbbbb, 0xcccc, { 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44 } };
+            info.Provider = winrt::hstring{ Resume::DshProvider };
+            info.SessionId = winrt::hstring{ sid1 };
+            info.AutoResume = true;
+            VERIFY_IS_TRUE(Resume::IsSupportedAutoResume(info));
+
+            const auto pwshDshTui = std::wstring{ Resume::BuildAutoResumeCommandline(
+                info,
+                L"pwsh.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\dsh-tui.cmd",
+                safeEnv) };
+            VERIFY_IS_TRUE(pwshDshTui.find(L"& dsh-tui --resume " + sid1) != std::wstring::npos);
+            VERIFY_IS_TRUE(pwshDshTui.find(L"DSH_HOME") != std::wstring::npos);
+            VERIFY_IS_TRUE(pwshDshTui.find(L"DEEPSEEK_API_KEY") == std::wstring::npos);
+
+            const auto cmdDshLauncher = std::wstring{ Resume::BuildAutoResumeCommandline(
+                info,
+                L"cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\dsh.cmd") };
+            VERIFY_IS_TRUE(cmdDshLauncher.find(L"dsh.cmd\" tui --resume " + sid1) != std::wstring::npos);
+
+            // 2. Mount ledger + last-run + last-used resolution
+            {
+                std::ofstream out{ dshTuiDir / L"session-mounts.json", std::ios::binary };
+                out << R"({"version":1,"owners":[
+                    {"pid":4201,"startedAt":1000,"sessionIds":["2b0eb3a5-ebc3-4326-8585-5176a3d9e790"]},
+                    {"pid":4202,"startedAt":2000,"sessionIds":["2b0eb3a5-ebc3-4326-8585-5176a3d9e790","6dc5fc86-4f4c-4e3a-97b5-c09e1310d653"]},
+                    {"pid":4203,"startedAt":3000,"sessionIds":["2b0eb3a5-ebc3-4326-8585-5176a3d9e790"]}
+                ]})";
+            }
+            {
+                std::ofstream out{ dshTuiDir / L"last-used.json", std::ios::binary };
+                out << R"({"2b0eb3a5-ebc3-4326-8585-5176a3d9e790":100,"6dc5fc86-4f4c-4e3a-97b5-c09e1310d653":500})";
+            }
+            {
+                std::ofstream out{ dshTuiDir / L"last-run.json", std::ios::binary };
+                out << R"({"backendId":"claude","sessionId":"2b0eb3a5-ebc3-4326-8585-5176a3d9e790","cwd":"F:\\repo\\claude-via-dsh","pid":4203,"updatedAt":900})";
+            }
+            {
+                std::ofstream out{ projDir / (sid1 + L".json"), std::ios::binary };
+                out << R"({"version":7,"record":{"identity":{"cwd":"F:\\repo\\dubhe"},"rows":{
+                    "title":{"val":"Fix resume"},
+                    "turnBoundary":{"val":{"openTurnStartSeq":null,"lastTurn":2,"lastStepBoundary":{"kind":"end","seq":100}}},
+                    "userQuestions":{"val":{"questions":{"active":[],"settled":[]}}},
+                    "approvalState":{"val":{"policy":"never","turnOpen":false}}
+                }}})";
+            }
+
+            const auto mountState = Resume::LoadDshMountState(dshTuiDir);
+            VERIFY_ARE_EQUAL(3u, mountState.Owners.size());
+            const std::array<uint32_t, 2> pids1{ 4100u, 4201u };
+            VERIFY_ARE_EQUAL(sid1, Resume::ResolveDshSessionIdForPids(mountState, pids1));
+            // Multi-session owner disambiguated via last-used.json (sid2 has higher timestamp 500 > 100)
+            const std::array<uint32_t, 1> pids2{ 4202u };
+            VERIFY_ARE_EQUAL(sid2, Resume::ResolveDshSessionIdForPids(mountState, pids2));
+            // Owner running claude backend inside dsh-tui must NOT resolve as native DSH session
+            const std::array<uint32_t, 1> pids3{ 4203u };
+            VERIFY_IS_TRUE(Resume::ResolveDshSessionIdForPids(mountState, pids3).empty());
+
+            // CollectDshAutoResumeEntries populates WorkingDirectory from session_projcache
+            const std::vector<Resume::LivePaneInfo> livePanes{
+                { info.WorkspaceId, info.PaneSessionId, 9001u, L"C:\\fallback" },
+            };
+            const std::unordered_map<uint32_t, std::vector<uint32_t>> runningPids{
+                { 9001u, { 4100u, 4201u } },
+            };
+            const auto dshEntries = Resume::CollectDshAutoResumeEntries(livePanes, runningPids, mountState, dshHomeDir);
+            VERIFY_ARE_EQUAL(1u, dshEntries.size());
+            VERIFY_ARE_EQUAL(L"dsh", dshEntries[0].Provider);
+            VERIFY_ARE_EQUAL(sid1, std::wstring{ dshEntries[0].SessionId });
+            VERIFY_ARE_EQUAL(L"F:\\repo\\dubhe", std::wstring{ dshEntries[0].WorkingDirectory });
+
+            // 3. Zero-invasion session_projcache activity reader & poll state machine
+            auto act = Resume::ReadDshSessionActivity(dshHomeDir, sid1);
+            VERIFY_IS_TRUE(act.Valid);
+            VERIFY_ARE_EQUAL(std::wstring{ L"Fix resume" }, act.Title);
+            VERIFY_IS_FALSE(act.HasOpenTurn);
+            VERIFY_IS_FALSE(act.HasActiveQuestion);
+            VERIFY_ARE_EQUAL(2ull, act.LastTurn);
+
+            Resume::DshPollTracker tracker{};
+            // Initial poll of resumed completed session -> Idle (no false Completed notification!)
+            auto p1 = Resume::AdvanceDshPollTracker(tracker, act);
+            VERIFY_IS_TRUE(p1.has_value());
+            VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::Idle), static_cast<uint32_t>(*p1));
+            // Repeated idle poll -> no change
+            VERIFY_IS_FALSE(Resume::AdvanceDshPollTracker(tracker, act).has_value());
+
+            // Turn starts -> Thinking
+            act.HasOpenTurn = true;
+            auto p2 = Resume::AdvanceDshPollTracker(tracker, act);
+            VERIFY_IS_TRUE(p2.has_value());
+            VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::Thinking), static_cast<uint32_t>(*p2));
+
+            // User question active -> WaitingApproval
+            act.HasActiveQuestion = true;
+            auto p3 = Resume::AdvanceDshPollTracker(tracker, act);
+            VERIFY_IS_TRUE(p3.has_value());
+            VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::WaitingApproval), static_cast<uint32_t>(*p3));
+
+            // Question answered, still working -> Thinking
+            act.HasActiveQuestion = false;
+            auto p4 = Resume::AdvanceDshPollTracker(tracker, act);
+            VERIFY_IS_TRUE(p4.has_value());
+            VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::Thinking), static_cast<uint32_t>(*p4));
+
+            // Turn completes -> Completed once, then silent on repeat polls
+            act.HasOpenTurn = false;
+            act.LastTurn = 3;
+            act.LastStepSeq = 120;
+            act.LastStepEnded = true;
+            auto p5 = Resume::AdvanceDshPollTracker(tracker, act);
+            VERIFY_IS_TRUE(p5.has_value());
+            VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::Completed), static_cast<uint32_t>(*p5));
+            VERIFY_IS_FALSE(Resume::AdvanceDshPollTracker(tracker, act).has_value());
+
+            // Fast turn completing completely between two poll ticks -> Completed once!
+            act.LastTurn = 4;
+            act.LastStepSeq = 140;
+            auto p6 = Resume::AdvanceDshPollTracker(tracker, act);
+            VERIFY_IS_TRUE(p6.has_value());
+            VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::Completed), static_cast<uint32_t>(*p6));
+            VERIFY_IS_FALSE(Resume::AdvanceDshPollTracker(tracker, act).has_value());
         }
     };
 }

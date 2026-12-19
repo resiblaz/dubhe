@@ -50,6 +50,7 @@ namespace winrt::TerminalApp::implementation
         Claude = 1,
         Codex = 2,
         Agy = 3,
+        Dsh = 4,
     };
 
     struct SidebarPaneInput
@@ -124,6 +125,7 @@ namespace winrt::TerminalApp::implementation
         uint32_t AgyCount{};
         uint32_t ClaudeCount{};
         uint32_t CodexCount{};
+        uint32_t DshCount{};
         uint32_t PlainTerminalCount{};
     };
 

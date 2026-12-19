@@ -257,6 +257,40 @@ namespace winrt::TerminalApp::implementation
         const auto dispatcher = Dispatcher();
         co_await winrt::resume_background();
         const auto snapshot = WorkspaceListeningPorts::Query(rootProcessIds);
+        std::unordered_map<uint32_t, WorkspaceAgentResume::DshSessionActivity> dshActivitiesByRoot;
+        if (snapshot.Succeeded)
+        {
+            bool anyDshRunning = false;
+            for (const auto& [rootPid, activity] : snapshot.ProcessActivities)
+            {
+                if (activity.ActiveProcessName == WorkspaceAgentResume::DshProvider && !activity.AgentProcessIds.empty())
+                {
+                    anyDshRunning = true;
+                    break;
+                }
+            }
+            if (anyDshRunning)
+            {
+                const auto mountState = WorkspaceAgentResume::LoadDshMountState();
+                const auto dshHomeDir = WorkspaceAgentResume::DefaultDshHomeDir();
+                for (const auto& [rootPid, activity] : snapshot.ProcessActivities)
+                {
+                    if (activity.ActiveProcessName != WorkspaceAgentResume::DshProvider || activity.AgentProcessIds.empty())
+                    {
+                        continue;
+                    }
+                    const auto sessionId = WorkspaceAgentResume::ResolveDshSessionIdForPids(mountState, activity.AgentProcessIds);
+                    if (!sessionId.empty())
+                    {
+                        auto dshActivity = WorkspaceAgentResume::ReadDshSessionActivity(dshHomeDir, sessionId);
+                        if (dshActivity.Valid)
+                        {
+                            dshActivitiesByRoot.emplace(rootPid, std::move(dshActivity));
+                        }
+                    }
+                }
+            }
+        }
         co_await wil::resume_foreground(dispatcher);
 
         if (const auto page = weakThis.get())
@@ -290,6 +324,20 @@ namespace winrt::TerminalApp::implementation
                     }
                 }
 
+                // Prune DSH poll trackers for root processes that are no longer running DSH.
+                auto& dshTrackers = page->_SidebarController().DshPollTrackers;
+                for (auto it = dshTrackers.begin(); it != dshTrackers.end();)
+                {
+                    if (!dshActivitiesByRoot.contains(it->first))
+                    {
+                        it = dshTrackers.erase(it);
+                    }
+                    else
+                    {
+                        ++it;
+                    }
+                }
+
                 bool clearedStaleAgentPhase = false;
                 const auto nowTicks = winrt::clock::now().time_since_epoch().count();
                 constexpr int64_t AgentExitGraceTicks{ 2 * 10'000'000 };
@@ -300,11 +348,7 @@ namespace winrt::TerminalApp::implementation
                         if (const auto tab = page->_GetTabImpl(surface); tab && tab->GetRootPane())
                         {
                             tab->GetRootPane()->WalkTree([&](const auto& pane) {
-                                if (!pane || pane->AgentPhase() == AgentActivityPhase::None)
-                                {
-                                    return;
-                                }
-                                if (nowTicks - pane->AgentStateUpdatedAt() < AgentExitGraceTicks)
+                                if (!pane)
                                 {
                                     return;
                                 }
@@ -323,6 +367,52 @@ namespace winrt::TerminalApp::implementation
                                     }
                                 }
                                 if (rootPid == 0)
+                                {
+                                    return;
+                                }
+
+                                // Zero-invasion DeepSeek Harness live status polling via session_projcache.
+                                if (const auto dshIt = dshActivitiesByRoot.find(rootPid); dshIt != dshActivitiesByRoot.end())
+                                {
+                                    auto& tracker = dshTrackers[rootPid];
+                                    if (const auto derived = WorkspaceAgentResume::AdvanceDshPollTracker(tracker, dshIt->second);
+                                        derived.has_value())
+                                    {
+                                        AgentActivityPhase phase = AgentActivityPhase::Idle;
+                                        switch (*derived)
+                                        {
+                                        case WorkspaceAgentResume::DshDerivedPhase::WaitingApproval:
+                                            phase = AgentActivityPhase::WaitingApproval;
+                                            break;
+                                        case WorkspaceAgentResume::DshDerivedPhase::Thinking:
+                                            phase = AgentActivityPhase::Thinking;
+                                            break;
+                                        case WorkspaceAgentResume::DshDerivedPhase::Completed:
+                                            phase = AgentActivityPhase::Completed;
+                                            break;
+                                        case WorkspaceAgentResume::DshDerivedPhase::Idle:
+                                        case WorkspaceAgentResume::DshDerivedPhase::None:
+                                        default:
+                                            phase = AgentActivityPhase::Idle;
+                                            break;
+                                        }
+                                        page->_HandleAgentStateUpdate(
+                                            item,
+                                            tab,
+                                            pane,
+                                            winrt::hstring{ WorkspaceAgentResume::DshProvider },
+                                            phase,
+                                            {},
+                                            winrt::hstring{ dshIt->second.Title });
+                                    }
+                                    return;
+                                }
+
+                                if (pane->AgentPhase() == AgentActivityPhase::None)
+                                {
+                                    return;
+                                }
+                                if (nowTicks - pane->AgentStateUpdatedAt() < AgentExitGraceTicks)
                                 {
                                     return;
                                 }

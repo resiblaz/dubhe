@@ -618,6 +618,16 @@
                                                 Content="AGY"
                                                 CornerRadius="6"
                                                 FontSize="11" />
+                                        <Button x:Name="UsageFilterDshButton"
+                                                Height="22"
+                                                MinWidth="32"
+                                                Padding="8,0"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Click="_UsageFilterDsh_Click"
+                                                Content="DSH"
+                                                CornerRadius="6"
+                                                FontSize="11" />
                                     </StackPanel>
                                 </Border>
                                 <Button x:Name="UsageCloseButton"
@@ -753,16 +763,21 @@
                             </Border>
                         </Grid>
 
-                        <!-- Row 2: 3-Column Provider Cards -->
-                        <Grid ColumnSpacing="12">
+                        <!-- Row 2: 2x2 Provider Cards -->
+                        <Grid ColumnSpacing="12"
+                              RowSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
                             <!-- Claude Card (First-Party Live Quota or Third-Party Endpoint / Local Estimate) -->
                             <Border x:Name="UsageClaudeCardBorder"
+                                    Grid.Row="0"
                                     Grid.Column="0"
                                     Padding="14,12"
                                     Background="#12151E"
@@ -956,6 +971,7 @@
 
                             <!-- Codex Card (Live Quota + Local Cost) -->
                             <Border x:Name="UsageCodexCardBorder"
+                                    Grid.Row="0"
                                     Grid.Column="1"
                                     Padding="14,12"
                                     Background="#12151E"
@@ -1161,7 +1177,8 @@
 
                             <!-- Antigravity Card (Connected to AgyAccountStore Live Quota + Local SQLite) -->
                             <Border x:Name="UsageAgyCardBorder"
-                                    Grid.Column="2"
+                                    Grid.Row="1"
+                                    Grid.Column="0"
                                     Padding="14,12"
                                     Background="#12151E"
                                     BorderBrush="#13FFFFFF"
@@ -1394,6 +1411,138 @@
                                                    FontSize="10.5"
                                                    Foreground="#667085" />
                                         <TextBlock x:Name="UsageAgyTokensText"
+                                                   Grid.Column="1"
+                                                   FontFamily="Consolas"
+                                                   FontSize="10.5"
+                                                   Foreground="#667085" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- DeepSeek Harness Card (Local session_projcache JSON) -->
+                            <Border x:Name="UsageDshCardBorder"
+                                    Grid.Row="1"
+                                    Grid.Column="1"
+                                    Padding="14,12"
+                                    Background="#12151E"
+                                    BorderBrush="#13FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="12">
+                                <StackPanel Spacing="7">
+                                    <Grid Margin="0,0,0,1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal"
+                                                    Spacing="6">
+                                            <TextBlock VerticalAlignment="Center"
+                                                       CharacterSpacing="50"
+                                                       FontSize="11"
+                                                       FontWeight="Bold"
+                                                       Foreground="#EEF2F8"
+                                                       Text="DEEPSEEK" />
+                                            <Border x:Name="UsageDshBadgeBorder"
+                                                    Padding="5,1"
+                                                    VerticalAlignment="Center"
+                                                    Background="#294B6FFF"
+                                                    BorderBrush="#594B6FFF"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4">
+                                                <TextBlock x:Name="UsageDshBadgeText"
+                                                           FontFamily="Consolas"
+                                                           FontSize="9"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#8FA8FF" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="UsageDshUpdatedText"
+                                                   Grid.Column="1"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="9.5"
+                                                   Foreground="#667085" />
+                                    </Grid>
+
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageDshCacheLabel"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <Grid Grid.Column="1"
+                                              Height="5"
+                                              VerticalAlignment="Center"
+                                              Background="#12FFFFFF"
+                                              CornerRadius="2.5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="UsageDshCacheFillCol" Width="0*" />
+                                                <ColumnDefinition x:Name="UsageDshCacheRestCol" Width="100*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    CornerRadius="2.5">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Offset="0" Color="#4B6FFF" />
+                                                        <GradientStop Offset="1" Color="#8FA8FF" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock x:Name="UsageDshCachePctText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#EEF2F8" />
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageDshActivityLabel"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <TextBlock x:Name="UsageDshActivityText"
+                                                   Grid.Column="1"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#EEF2F8" />
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageDshCostLabel"
+                                                   FontSize="11"
+                                                   Foreground="#98A2B3" />
+                                        <TextBlock x:Name="UsageDshCostText"
+                                                   Grid.Column="1"
+                                                   FontFamily="Consolas"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#8FA8FF" />
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="UsageDshTokensLabel"
+                                                   FontSize="10.5"
+                                                   Foreground="#667085" />
+                                        <TextBlock x:Name="UsageDshTokensText"
                                                    Grid.Column="1"
                                                    FontFamily="Consolas"
                                                    FontSize="10.5"

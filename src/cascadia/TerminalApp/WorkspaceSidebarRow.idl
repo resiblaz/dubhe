@@ -52,6 +52,7 @@ namespace TerminalApp
         String AgyCountText { get; };
         String ClaudeCountText { get; };
         String CodexCountText { get; };
+        String DshCountText { get; };
         String PlainTerminalCountText { get; };
 
         Boolean IsPinned { get; };
@@ -71,6 +72,7 @@ namespace TerminalApp
         Boolean IsClaudeIcon { get; };
         Boolean IsCodexIcon { get; };
         Boolean IsAgyIcon { get; };
+        Boolean IsDshIcon { get; };
         Boolean ShowAgentStripSeparator { get; };
         Boolean HasAgentStrip { get; };
     }

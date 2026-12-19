@@ -63,7 +63,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
       --bg: #0f1117; --surface: #171b24; --elev: #202634; --border: #2b3242;
       --text: #f3f5f8; --muted: #9ba4b5; --accent: #4f8cff;
       --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
-      --claude: #d97757; --codex: #10a37f; --agy: #7fa3ff;
+      --claude: #d97757; --codex: #10a37f; --agy: #7fa3ff; --dsh: #4b6fff;
       --mono: ui-monospace, SFMono-Regular, Consolas, "Cascadia Mono", monospace;
     }
     * { box-sizing: border-box; }
@@ -111,6 +111,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
     .agent-claude { background: rgba(217,119,87,.2); color: var(--claude); }
     .agent-codex { background: rgba(16,163,127,.2); color: var(--codex); }
     .agent-agy { background: rgba(127,163,255,.2); color: var(--agy); }
+    .agent-dsh { background: rgba(75,111,255,.2); color: #8fa8ff; }
     .agent-terminal { background: rgba(155,164,181,.16); color: var(--muted); }
     .term-wrap { display: flex; flex-direction: column; height: 100%; }
     .term-screen { flex: 1; background: #0a0c10; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-family: var(--mono); font-size: 12px; line-height: 1.45; overflow: auto; white-space: pre-wrap; word-break: break-word; }
@@ -126,7 +127,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
     .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: flex-end; justify-content: center; z-index: 50; }
     .modal { width: 100%; max-width: 560px; background: var(--surface); border-top-left-radius: 16px; border-top-right-radius: 16px; border: 1px solid var(--border); padding: 16px; max-height: 85dvh; overflow-y: auto; }
     .usage-bento { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
-    @media (min-width: 680px) { .usage-bento-top { grid-template-columns: 1.05fr .95fr; } .usage-bento-providers { grid-template-columns: repeat(3, 1fr); } }
+    @media (min-width: 680px) { .usage-bento-top { grid-template-columns: 1.05fr .95fr; } .usage-bento-providers { grid-template-columns: repeat(2, 1fr); } }
     .usage-card { background: #12151e; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 13px 14px; }
     .usage-kicker { font-size: 10.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
     .usage-hero { font-size: 28px; font-weight: 700; letter-spacing: -.6px; font-variant-numeric: tabular-nums; margin-top: 6px; line-height: 1.1; }
@@ -179,6 +180,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
           <option value="claude">Claude</option>
           <option value="codex">Codex</option>
           <option value="agy">AGY</option>
+          <option value="dsh">DeepSeek (dsh)</option>
           <option value="pwsh">PowerShell</option>
         </select>
       </div>
@@ -804,6 +806,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
     const modelColor = (prov, idx) => {
       if (prov === 'claude') return idx === 0 ? '#e08256' : '#e7a34b';
       if (prov === 'codex') return '#3ddc97';
+      if (prov === 'dsh') return '#4b6fff';
       return '#7aa2f7';
     };
     const modelsHtml = modelsList.length
@@ -821,6 +824,7 @@ export const PWA_INDEX_HTML = `<!doctype html>
     const claude = u.claude || {};
     const codex = u.codex || {};
     const agy = u.agy || {};
+    const dsh = u.dsh || {};
     const totals = u.totals || {};
     const codexWk = codex.rateLimits?.secondary;
     const codex5h = codex.rateLimits?.primary;
@@ -830,14 +834,14 @@ export const PWA_INDEX_HTML = `<!doctype html>
       '<button type="button" class="pill' + (range === '1d' ? ' active' : '') + '" data-action="usage-range" data-range="1d">1d</button>' +
       '<button type="button" class="pill' + (range === '7d' ? ' active' : '') + '" data-action="usage-range" data-range="7d">7d</button></div>' +
       '<div class="row">' +
-      ['all', 'claude', 'codex', 'agy'].map((p) =>
+      ['all', 'claude', 'codex', 'agy', 'dsh'].map((p) =>
         '<button type="button" class="pill' + (provFilter === p ? ' active' : '') + '" data-action="usage-provider" data-provider="' + p + '">' + (p === 'all' ? '全部' : p.toUpperCase()) + '</button>'
       ).join('') + '</div></div>';
 
     const topBentoHtml = '<div class="usage-bento usage-bento-top">' +
       '<div class="usage-card">' +
       '<div class="row between"><span class="usage-kicker">' + (range === '7d' ? 'TOKENS · 近 7 天' : 'TOKENS · 近 24 小时') + '</span>' +
-      '<span class="mono muted" style="font-size:10.5px">' + (provFilter === 'all' ? '3 agents' : provFilter.toUpperCase()) + '</span></div>' +
+      '<span class="mono muted" style="font-size:10.5px">' + (provFilter === 'all' ? '4 agents' : provFilter.toUpperCase()) + '</span></div>' +
       '<div class="usage-hero">' + fmtTok(totalTokens) + '</div>' +
       '<div class="usage-sub">' + (range === '7d' ? '峰值日期' : '峰值时段') + ' · ' + esc(peakBucket.label || '--') + ' · ' + fmtTok(peakVal) + ' tokens</div>' +
       '<div class="usage-bars">' + (barsHtml || '<div class="muted">暂无数据</div>') + '</div>' +
@@ -869,6 +873,13 @@ export const PWA_INDEX_HTML = `<!doctype html>
       '<div class="row" style="margin-bottom:8px;font-size:11.5px"><span class="muted">缓存命中</span><div class="usage-track"><div class="usage-fill" style="width:' + Math.min(100, Number(agy.cacheHitPercent || 0)) + '%;background:linear-gradient(90deg,#6384e6,#93b4fa)"></div></div><span class="mono">' + Number(agy.cacheHitPercent || 0) + '%</span></div>' +
       '<div class="row between" style="margin-bottom:6px;font-size:11.5px"><span class="muted">7日活跃</span><span class="mono">' + Number(agy.turns7d || agy.week?.turns || 0) + ' 轮 · ' + Number(agy.sessions7d || 0) + ' 会话</span></div>' +
       '<div class="row between" style="font-size:11px"><span class="muted">24h / 7d</span><span class="mono muted">' + fmtTok(agy.last24h?.totalTokens ?? agy.today?.totalTokens) + ' / ' + fmtTok(agy.week?.totalTokens) + '</span></div></div>' +
+      // DeepSeek Harness card
+      '<div class="usage-card">' +
+      '<div class="row between" style="margin-bottom:10px"><div class="row" style="gap:6px"><strong style="font-size:12px">DEEPSEEK</strong><span class="usage-tier" style="background:rgba(75,111,255,.2);color:#8fa8ff">本地日志</span></div><span class="mono muted" style="font-size:10px">' + fmtAgo(dsh.updatedAt) + '</span></div>' +
+      '<div class="row" style="margin-bottom:8px;font-size:11.5px"><span class="muted">缓存命中</span><div class="usage-track"><div class="usage-fill" style="width:' + Math.min(100, Number(dsh.cacheHitPercent || 0)) + '%;background:linear-gradient(90deg,#4b6fff,#8fa8ff)"></div></div><span class="mono">' + Number(dsh.cacheHitPercent || 0) + '%</span></div>' +
+      '<div class="row between" style="margin-bottom:6px;font-size:11.5px"><span class="muted">7日活跃</span><span class="mono">' + Number(dsh.turns7d || dsh.week?.turns || 0) + ' 轮 · ' + Number(dsh.sessions7d || 0) + ' 会话</span></div>' +
+      '<div class="row between" style="margin-bottom:6px;font-size:11.5px"><span class="muted">估算周费用</span><strong class="mono" style="color:#8fa8ff">' + fmtUsd(dsh.estimatedCostWeekUsd) + '</strong></div>' +
+      '<div class="row between" style="font-size:11px"><span class="muted">24h / 7d</span><span class="mono muted">' + fmtTok(dsh.last24h?.totalTokens ?? dsh.today?.totalTokens) + ' / ' + fmtTok(dsh.week?.totalTokens) + '</span></div></div>' +
       '</div>';
 
     const footerLine = '<div class="row between muted" style="margin-bottom:14px;font-size:11px;padding:0 2px">' +

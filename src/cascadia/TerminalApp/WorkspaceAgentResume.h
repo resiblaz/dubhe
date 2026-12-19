@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -19,6 +21,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     inline constexpr std::wstring_view CodexProvider{ L"codex" };
     inline constexpr std::wstring_view ClaudeProvider{ L"claude" };
     inline constexpr std::wstring_view AgyProvider{ L"agy" };
+    inline constexpr std::wstring_view DshProvider{ L"dsh" };
 
     using CapturedEnvironment = std::map<std::wstring, std::wstring>;
 
@@ -39,6 +42,61 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         winrt::guid PaneSessionId{};
         uint32_t RootProcessId{ 0 };
         std::wstring WorkingDirectory;
+    };
+
+    struct DshMountedOwner
+    {
+        uint32_t Pid{ 0 };
+        int64_t StartedAtMs{ 0 };
+        std::vector<std::wstring> SessionIds;
+    };
+
+    struct DshLastRunInfo
+    {
+        std::wstring BackendId;
+        std::wstring SessionId;
+        std::wstring WorkingDirectory;
+        uint32_t Pid{ 0 };
+        int64_t UpdatedAtMs{ 0 };
+    };
+
+    struct DshMountState
+    {
+        std::vector<DshMountedOwner> Owners;
+        std::optional<DshLastRunInfo> LastRun;
+        std::unordered_map<std::wstring, int64_t> LastUsedBySessionId;
+    };
+
+    struct DshSessionActivity
+    {
+        bool Valid{ false };
+        std::wstring SessionId;
+        std::wstring WorkingDirectory;
+        std::wstring Title;
+        bool HasOpenTurn{ false };
+        bool HasActiveQuestion{ false };
+        bool ApprovalTurnOpen{ false };
+        uint64_t LastTurn{ 0 };
+        uint64_t LastStepSeq{ 0 };
+        bool LastStepEnded{ false };
+    };
+
+    enum class DshDerivedPhase : uint32_t
+    {
+        None = 0,
+        Idle = 1,
+        Thinking = 2,
+        WaitingApproval = 3,
+        Completed = 4,
+    };
+
+    struct DshPollTracker
+    {
+        std::wstring SessionId;
+        uint64_t LastTurn{ 0 };
+        uint64_t LastStepSeq{ 0 };
+        bool WasActive{ false };
+        DshDerivedPhase LastReportedPhase{ DshDerivedPhase::None };
     };
 
     bool IsValidCodexSessionId(std::wstring_view sessionId) noexcept;
@@ -96,4 +154,21 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         const std::vector<LivePaneInfo>& livePanes,
         const std::unordered_map<winrt::guid, TrackedAgentSession>& trackedSessions,
         const std::unordered_map<uint32_t, std::vector<std::wstring>>& runningAgentsByRootPid);
+
+    std::filesystem::path DefaultDshTuiDir() noexcept;
+    std::filesystem::path DefaultDshHomeDir() noexcept;
+    DshMountState LoadDshMountState(const std::filesystem::path& dshTuiDir) noexcept;
+    DshMountState LoadDshMountState() noexcept;
+    std::wstring ResolveDshSessionIdForPids(const DshMountState& mountState,
+                                            std::span<const uint32_t> candidatePids);
+    DshSessionActivity ReadDshSessionActivity(const std::filesystem::path& dshHomeDir,
+                                              std::wstring_view sessionId) noexcept;
+    DshSessionActivity ReadDshSessionActivity(std::wstring_view sessionId) noexcept;
+    std::optional<DshDerivedPhase> AdvanceDshPollTracker(DshPollTracker& tracker,
+                                                         const DshSessionActivity& current);
+    std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> CollectDshAutoResumeEntries(
+        const std::vector<LivePaneInfo>& livePanes,
+        const std::unordered_map<uint32_t, std::vector<uint32_t>>& runningAgentPidsByRootPid,
+        const DshMountState& mountState,
+        const std::filesystem::path& dshHomeDir = {});
 }

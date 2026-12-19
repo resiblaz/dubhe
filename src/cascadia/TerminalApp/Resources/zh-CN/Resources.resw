@@ -1447,6 +1447,18 @@
   <data name="WorkspaceSidebar_UsageFooterWithTokens" xml:space="preserve">
     <value>用量 {0}</value>
   </data>
+  <data name="WorkspaceSidebar_UsageSummaryDefault" xml:space="preserve">
+    <value>查看 Token 用量与配额</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageSummary24h" xml:space="preserve">
+    <value>近 24 小时 · {0} tokens</value>
+  </data>
+  <data name="WorkspaceSidebar_AccountsButtonTooltip" xml:space="preserve">
+    <value>账号</value>
+  </data>
+  <data name="WorkspaceSidebar_AccountsAndUsageButtonTooltip" xml:space="preserve">
+    <value>账号与用量</value>
+  </data>
   <data name="UsageOverlay_Title" xml:space="preserve">
     <value>用量</value>
   </data>
@@ -1535,7 +1547,7 @@
     <value>24h / 7d</value>
   </data>
   <data name="UsageOverlay_FooterSource" xml:space="preserve">
-    <value>纯本地离线统计 · 零外网请求 · ~/.claude · ~/.codex · ~/.gemini</value>
+    <value>纯本地离线统计 · 零外网请求 · ~/.claude · ~/.codex · ~/.gemini · ~/.dsh</value>
   </data>
   <data name="UsageOverlay_FooterTotal" xml:space="preserve">
     <value>估算周总费用 ~{0} · 综合缓存命中 {1}%</value>

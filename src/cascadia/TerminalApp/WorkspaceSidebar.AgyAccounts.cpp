@@ -61,6 +61,8 @@ namespace winrt::TerminalApp::implementation
     {
         if (_layoutElementsReady)
         {
+            _ApplyUsageEntryVisibility();
+            _ApplyUsageSummary();
             _RenderAgyQuickSwitchList();
         }
         _RefreshAgyAccountsAsync(true);
@@ -228,7 +230,9 @@ namespace winrt::TerminalApp::implementation
     void WorkspaceSidebar::_ApplyAgyFooterState()
     {
         using namespace ::TerminalApp::AgyAccounts;
-        if (!_layoutElementsReady)
+        const auto button = SidebarFooterAgyButton();
+        const auto attentionDot = SidebarFooterAgyAttentionDot();
+        if (!button || !attentionDot)
         {
             return;
         }
@@ -246,88 +250,21 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        const auto lookupLocal = [this](const wchar_t* key) -> Brush {
-            if (const auto brush = Resources().TryLookup(box_value(key)).try_as<Brush>())
-            {
-                return brush;
-            }
-            return Application::Current().Resources().TryLookup(box_value(key)).try_as<Brush>();
-        };
-
-        if (!active)
+        bool needsAttention = false;
+        if (active)
         {
-            SidebarFooterAgyText().Text(RS_(L"AgyAccounts_SidebarFallback"));
-            SidebarFooterAgyPill().Background(SolidColorBrush{ Windows::UI::Colors::Transparent() });
-            if (const auto border = lookupLocal(L"WorkspaceChromeDividerBrush"))
-            {
-                SidebarFooterAgyPill().BorderBrush(border);
-            }
-            if (const auto muted = lookupLocal(L"WorkspaceChromeTextTertiaryBrush"))
-            {
-                SidebarFooterAgyIcon().Foreground(muted);
-                SidebarFooterAgyText().Foreground(muted);
-            }
-            ToolTipService::SetToolTip(SidebarFooterAgyButton(), box_value(RS_(L"AgyAccounts_SidebarEmptyTooltip")));
-            Windows::UI::Xaml::Automation::AutomationProperties::SetName(SidebarFooterAgyButton(), RS_(L"AgyAccounts_QuickSwitchTitle"));
-            return;
+            const auto minQuota = AccountMinQuotaFraction(*active);
+            needsAttention = active->NeedsSignIn || (_agyAccounts && _agyAccounts->SwitchIncomplete) ||
+                             (minQuota.has_value() && *minQuota <= LowQuotaWarningThreshold);
         }
 
-        const auto displayName = active->Label.empty() ? active->Id : active->Label;
-        const auto compact = FormatCompactAccountLabel(displayName, 14);
-        const auto minQuota = AccountMinQuotaFraction(*active);
-        const bool needsAttention = active->NeedsSignIn || (_agyAccounts && _agyAccounts->SwitchIncomplete) ||
-                                    (minQuota.has_value() && *minQuota <= LowQuotaWarningThreshold);
+        attentionDot.Visibility(needsAttention ? Visibility::Visible : Visibility::Collapsed);
 
-        std::wstring pillLabel = compact.empty() ? std::wstring{ RS_(L"AgyAccounts_SidebarFallback") } : compact;
-        if (minQuota.has_value() && *minQuota <= LowQuotaWarningThreshold)
-        {
-            pillLabel += fmt::format(L" \u00B7 {}%", static_cast<int>(std::lround(*minQuota * 100.0)));
-        }
-        SidebarFooterAgyText().Text(pillLabel);
-
-        if (needsAttention)
-        {
-            if (const auto bg = lookupLocal(L"WorkspaceAgentApprovalBgBrush"))
-            {
-                SidebarFooterAgyPill().Background(bg);
-            }
-            if (const auto border = lookupLocal(L"WorkspaceAgentApprovalBorderBrush"))
-            {
-                SidebarFooterAgyPill().BorderBrush(border);
-            }
-            if (const auto fg = lookupLocal(L"WorkspaceAgentApprovalBrush"))
-            {
-                SidebarFooterAgyIcon().Foreground(fg);
-                SidebarFooterAgyText().Foreground(fg);
-            }
-        }
-        else
-        {
-            if (const auto bg = lookupLocal(L"WorkspaceAgentThinkingBgBrush"))
-            {
-                SidebarFooterAgyPill().Background(bg);
-            }
-            if (const auto border = lookupLocal(L"WorkspaceAgentThinkingBorderBrush"))
-            {
-                SidebarFooterAgyPill().BorderBrush(border);
-            }
-            if (const auto iconBrush = lookupLocal(L"WorkspaceIconAgyBrush"))
-            {
-                SidebarFooterAgyIcon().Foreground(iconBrush);
-            }
-            if (const auto textBrush = lookupLocal(L"WorkspaceFooterTunnelFgBrush"))
-            {
-                SidebarFooterAgyText().Foreground(textBrush);
-            }
-        }
-
-        std::wstring tooltip = std::wstring{ RS_fmt(L"AgyAccounts_SidebarTooltip", displayName) };
-        if (minQuota.has_value())
-        {
-            tooltip += fmt::format(L" ({}%)", static_cast<int>(std::lround(*minQuota * 100.0)));
-        }
-        ToolTipService::SetToolTip(SidebarFooterAgyButton(), box_value(tooltip));
-        Windows::UI::Xaml::Automation::AutomationProperties::SetName(SidebarFooterAgyButton(), tooltip);
+        const auto label = _usageEntryVisible ?
+                               RS_(L"WorkspaceSidebar_AccountsAndUsageButtonTooltip") :
+                               RS_(L"WorkspaceSidebar_AccountsButtonTooltip");
+        ToolTipService::SetToolTip(button, box_value(label));
+        Windows::UI::Xaml::Automation::AutomationProperties::SetName(button, label);
     }
 
     void WorkspaceSidebar::_RenderAgyQuickSwitchList(const winrt::hstring& feedbackMessage, const bool isWarning)

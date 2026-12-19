@@ -1168,6 +1168,12 @@
   <data name="AgyAccounts_SidebarEmptyTooltip" xml:space="preserve">
     <value>切換或管理 AGY 帳號</value>
   </data>
+  <data name="WorkspaceSidebarUsageButton.[using:Windows.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>用量懸浮窗 (Ctrl+Shift+Y)</value>
+  </data>
+  <data name="WorkspaceSidebarUsageButton.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>用量懸浮窗</value>
+  </data>
   <data name="WorkspaceSidebarUsageFooterLabel.Text" xml:space="preserve">
     <value>用量</value>
   </data>
@@ -1176,6 +1182,18 @@
   </data>
   <data name="WorkspaceSidebar_UsageFooterWithTokens" xml:space="preserve">
     <value>用量 {0}</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageSummaryDefault" xml:space="preserve">
+    <value>檢視 Token 用量與配額</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageSummary24h" xml:space="preserve">
+    <value>近 24 小時 · {0} tokens</value>
+  </data>
+  <data name="WorkspaceSidebar_AccountsButtonTooltip" xml:space="preserve">
+    <value>帳號</value>
+  </data>
+  <data name="WorkspaceSidebar_AccountsAndUsageButtonTooltip" xml:space="preserve">
+    <value>帳號與用量</value>
   </data>
   <data name="UsageOverlay_Title" xml:space="preserve">
     <value>用量</value>
@@ -1259,7 +1277,7 @@
     <value>24h / 7d</value>
   </data>
   <data name="UsageOverlay_FooterSource" xml:space="preserve">
-    <value>本機離線統計 · ~/.claude · ~/.codex · ~/.gemini</value>
+    <value>本機離線統計 · ~/.claude · ~/.codex · ~/.gemini · ~/.dsh</value>
   </data>
   <data name="UsageOverlay_FooterIndexStats" xml:space="preserve">
     <value>本機 SQLite/JSONL 增量索引 · 快取命中 {0}% ({1}ms)</value>

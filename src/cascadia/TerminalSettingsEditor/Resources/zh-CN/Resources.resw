@@ -517,6 +517,10 @@
     <value>Claude Code</value>
     <comment>Checkbox label for Claude Code proxy selection.</comment>
   </data>
+  <data name="Globals_ProxyAgentDsh.Content" xml:space="preserve">
+    <value>DeepSeek</value>
+    <comment>Checkbox label for DeepSeek Harness (dsh) proxy selection.</comment>
+  </data>
   <data name="Globals_ProxyUrlSetting.Text" xml:space="preserve">
     <value>代理地址</value>
     <comment>Label for the manual proxy URL input box.</comment>

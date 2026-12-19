@@ -232,6 +232,7 @@ namespace winrt::TerminalApp::implementation
                 });
                 self->_ApplyLayout();
                 self->_ApplyUsageEntryVisibility();
+                self->_ApplyUsageSummary();
                 self->_layoutAnimationsEnabled = true;
                 self->RefreshTree();
                 self->AgyQuickSwitchTitleText().Text(RS_(L"AgyAccounts_QuickSwitchTitle"));
@@ -753,6 +754,7 @@ namespace winrt::TerminalApp::implementation
             rowData.IsClaudeIcon = node.Icon == SidebarIconKind::Claude;
             rowData.IsCodexIcon = node.Icon == SidebarIconKind::Codex;
             rowData.IsAgyIcon = node.Icon == SidebarIconKind::Agy;
+            rowData.IsDshIcon = node.Icon == SidebarIconKind::Dsh;
 
             if (node.Kind == SidebarNodeKind::Workspace)
             {
@@ -798,8 +800,9 @@ namespace winrt::TerminalApp::implementation
                 rowData.AgyCountText = node.AgyCount > 0 ? winrt::to_hstring(node.AgyCount) : winrt::hstring{};
                 rowData.ClaudeCountText = node.ClaudeCount > 0 ? winrt::to_hstring(node.ClaudeCount) : winrt::hstring{};
                 rowData.CodexCountText = node.CodexCount > 0 ? winrt::to_hstring(node.CodexCount) : winrt::hstring{};
+                rowData.DshCountText = node.DshCount > 0 ? winrt::to_hstring(node.DshCount) : winrt::hstring{};
                 rowData.PlainTerminalCountText = node.PlainTerminalCount > 0 ? winrt::to_hstring(node.PlainTerminalCount) : winrt::hstring{};
-                const bool hasAiAgents = (node.AgyCount + node.ClaudeCount + node.CodexCount) > 0;
+                const bool hasAiAgents = (node.AgyCount + node.ClaudeCount + node.CodexCount + node.DshCount) > 0;
                 rowData.ShowAgentStripSeparator = hasAiAgents && node.PlainTerminalCount > 0;
                 rowData.HasAgentStrip = hasAiAgents || node.PlainTerminalCount > 0 || !rowData.ListeningPortsDisplay.empty() || !rowData.GitBranch.empty();
             }
@@ -1353,6 +1356,10 @@ namespace winrt::TerminalApp::implementation
         {
             return;
         }
+        if (_layoutElementsReady)
+        {
+            AgyQuickSwitchFlyout().Hide();
+        }
         ToggleUsageOverlayRequested.raise();
     }
 
@@ -1365,26 +1372,30 @@ namespace winrt::TerminalApp::implementation
     void WorkspaceSidebar::_ApplyUsageEntryVisibility()
     {
         const auto visibility = _usageEntryVisible ? Visibility::Visible : Visibility::Collapsed;
-        if (const auto headerButton = SidebarUsageButton())
+        if (const auto usageButton = AgyQuickSwitchUsageButton())
         {
-            headerButton.Visibility(visibility);
-            headerButton.IsEnabled(_usageEntryVisible);
-            headerButton.IsTabStop(_usageEntryVisible);
+            usageButton.Visibility(visibility);
+            usageButton.IsEnabled(_usageEntryVisible);
         }
-        if (const auto footerButton = SidebarFooterUsageButton())
+        if (const auto usageDivider = AgyQuickSwitchUsageDivider())
         {
-            footerButton.Visibility(visibility);
-            footerButton.IsEnabled(_usageEntryVisible);
+            usageDivider.Visibility(visibility);
         }
+        _ApplyAgyFooterState();
     }
 
     void WorkspaceSidebar::UpdateUsageFooterSummary(const winrt::hstring& text)
     {
-        if (!_layoutElementsReady)
+        _usageSummaryText = text;
+        _ApplyUsageSummary();
+    }
+
+    void WorkspaceSidebar::_ApplyUsageSummary()
+    {
+        if (const auto summaryText = AgyQuickSwitchUsageSummaryText())
         {
-            return;
+            summaryText.Text(_usageSummaryText.empty() ? RS_(L"WorkspaceSidebar_UsageSummaryDefault") : _usageSummaryText);
         }
-        SidebarFooterUsageText().Text(text.empty() ? RS_(L"WorkspaceSidebar_UsageFooterDefault") : text);
     }
 
     void WorkspaceSidebar::_ThinkingIndicator_Loaded(const IInspectable& sender, const RoutedEventArgs&)

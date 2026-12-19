@@ -19,6 +19,7 @@
  *   node winmux-hook.mjs codex-hook UserPromptSubmit     (pushes thinking state)
  *   node winmux-hook.mjs codex-hook PermissionRequest    (pushes waiting_approval state)
  *   node winmux-hook.mjs codex-hook Stop                 (pushes completed state)
+ *   node winmux-hook.mjs codex-hook SessionEnd           (marks Codex session ended + clears sidebar state)
  *   node winmux-hook.mjs codex-notify '<json>'           (reads Codex notify JSON from argv)
  *   node winmux-hook.mjs agy-hook SessionStart           (records Antigravity session + idle state, writes {})
  *   node winmux-hook.mjs agy-hook PreInvocation          (pushes thinking state, writes {})
@@ -608,6 +609,26 @@ if (cmd === 'claude-hook') {
   const cwd = String(payload.cwd || '').trim();
 
   try {
+    if (eventName === 'SessionEnd') {
+      recordTrackedAgentSession({
+        wtSessionId: common.wtSessionId,
+        workspaceId: common.workspaceId,
+        surfaceId: common.surfaceId,
+        provider: 'codex',
+        sessionId,
+        cwd,
+        transcriptPath,
+        active: false,
+      });
+      await sendPipeAgentState({
+        workspaceId: common.workspaceId,
+        wtSessionId: common.wtSessionId,
+        provider: 'codex',
+        phase: 'ended',
+      });
+      process.exit(0);
+    }
+
     if (sessionId) {
       recordTrackedAgentSession({
         wtSessionId: common.wtSessionId,

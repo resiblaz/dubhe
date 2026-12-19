@@ -47,6 +47,7 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring AgyCountText;
         winrt::hstring ClaudeCountText;
         winrt::hstring CodexCountText;
+        winrt::hstring DshCountText;
         winrt::hstring PlainTerminalCountText;
 
         bool IsPinned{};
@@ -65,6 +66,7 @@ namespace winrt::TerminalApp::implementation
         bool IsClaudeIcon{};
         bool IsCodexIcon{};
         bool IsAgyIcon{};
+        bool IsDshIcon{};
         bool ShowAgentStripSeparator{};
         bool HasAgentStrip{};
     };
@@ -110,6 +112,7 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring AgyCountText() const noexcept { return _agyCountText; }
         winrt::hstring ClaudeCountText() const noexcept { return _claudeCountText; }
         winrt::hstring CodexCountText() const noexcept { return _codexCountText; }
+        winrt::hstring DshCountText() const noexcept { return _dshCountText; }
         winrt::hstring PlainTerminalCountText() const noexcept { return _plainTerminalCountText; }
 
         bool IsPinned() const noexcept { return _isPinned; }
@@ -129,6 +132,7 @@ namespace winrt::TerminalApp::implementation
         bool IsClaudeIcon() const noexcept { return _isClaudeIcon; }
         bool IsCodexIcon() const noexcept { return _isCodexIcon; }
         bool IsAgyIcon() const noexcept { return _isAgyIcon; }
+        bool IsDshIcon() const noexcept { return _isDshIcon; }
         bool ShowAgentStripSeparator() const noexcept { return _showAgentStripSeparator; }
         bool HasAgentStrip() const noexcept { return _hasAgentStrip; }
 
@@ -187,6 +191,7 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring _agyCountText;
         winrt::hstring _claudeCountText;
         winrt::hstring _codexCountText;
+        winrt::hstring _dshCountText;
         winrt::hstring _plainTerminalCountText;
 
         bool _isPinned{};
@@ -205,6 +210,7 @@ namespace winrt::TerminalApp::implementation
         bool _isClaudeIcon{};
         bool _isCodexIcon{};
         bool _isAgyIcon{};
+        bool _isDshIcon{};
         bool _showAgentStripSeparator{};
         bool _hasAgentStrip{};
     };

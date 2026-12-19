@@ -1447,6 +1447,18 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="WorkspaceSidebar_UsageFooterWithTokens" xml:space="preserve">
     <value>Usage {0}</value>
   </data>
+  <data name="WorkspaceSidebar_UsageSummaryDefault" xml:space="preserve">
+    <value>View token usage &amp; quotas</value>
+  </data>
+  <data name="WorkspaceSidebar_UsageSummary24h" xml:space="preserve">
+    <value>Last 24h · {0} tokens</value>
+  </data>
+  <data name="WorkspaceSidebar_AccountsButtonTooltip" xml:space="preserve">
+    <value>Accounts</value>
+  </data>
+  <data name="WorkspaceSidebar_AccountsAndUsageButtonTooltip" xml:space="preserve">
+    <value>Accounts &amp; usage</value>
+  </data>
   <data name="UsageOverlay_Title" xml:space="preserve">
     <value>Usage</value>
   </data>
@@ -1535,7 +1547,7 @@ For all available options, run 'wt new-tab --help'.</value>
     <value>24h / 7d</value>
   </data>
   <data name="UsageOverlay_FooterSource" xml:space="preserve">
-    <value>100% local offline · zero network calls · ~/.claude · ~/.codex · ~/.gemini</value>
+    <value>100% local offline · zero network calls · ~/.claude · ~/.codex · ~/.gemini · ~/.dsh</value>
   </data>
   <data name="UsageOverlay_FooterTotal" xml:space="preserve">
     <value>Est. Weekly ~{0} · Avg Cache {1}%</value>

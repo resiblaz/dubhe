@@ -23,6 +23,7 @@ namespace TerminalAppUnitTests
         TEST_METHOD(MapsProcessNamesToNearestRoot);
         TEST_METHOD(ClassifiesIdleShellVsActiveChildAndIgnoresInfrastructure);
         TEST_METHOD(DetectsAgentsFromWrapperCommandLinesWithoutFalsePositives);
+        TEST_METHOD(DetectsDeepSeekHarnessAndMapsAgentPids);
         TEST_METHOD(QueriesLiveTcpListener);
     };
 
@@ -202,6 +203,46 @@ namespace TerminalAppUnitTests
         VERIFY_IS_FALSE(runningAgents.contains(500));
         VERIFY_IS_TRUE(runningAgents.contains(600));
         VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, runningAgents.at(600).front());
+    }
+
+    void WorkspaceListeningPortsTests::DetectsDeepSeekHarnessAndMapsAgentPids()
+    {
+        using Ports = winrt::TerminalApp::implementation::WorkspaceListeningPorts;
+
+        const std::vector<uint32_t> roots{ 100, 200, 300 };
+        const std::vector<Ports::ProcessRecord> processes{
+            // 100: dsh-tui launched via npm cmd -> node wrapper
+            { 100, 1, L"pwsh.exe" },
+            { 101, 100, L"cmd.exe", L"cmd.exe /d /s /c \"C:\\Users\\dev\\AppData\\Roaming\\npm\\dsh-tui.cmd\"" },
+            { 102, 101, L"node.exe", L"\"C:\\Program Files\\nodejs\\node.exe\" \"C:\\Users\\dev\\AppData\\Roaming\\npm\\node_modules\\@deepseek-harness-tui\\dsh-tui\\bin\\dsh-tui.js\"" },
+
+            // 200: dsh launcher via @deepseek-ai/dsh
+            { 200, 1, L"pwsh.exe" },
+            { 201, 200, L"node.exe", L"node.exe \"C:\\Users\\dev\\AppData\\Roaming\\npm\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js\" tui" },
+
+            // 300: Idle auto-resume pwsh after dsh-tui exited -> must NOT report ghost "dsh"
+            { 300, 1, L"pwsh.exe", LR"(pwsh.exe -NoExit -Command "if (Get-Command dsh-tui -ErrorAction SilentlyContinue) { & dsh-tui --resume 2b0eb3a5-ebc3-4326-8585-5176a3d9e790 }")" },
+        };
+
+        const auto mapped = Ports::MapProcessActivityToRoots(roots, processes);
+        VERIFY_IS_TRUE(mapped.at(100).HasActiveChild);
+        VERIFY_ARE_EQUAL(std::wstring{ L"dsh" }, mapped.at(100).ActiveProcessName);
+        VERIFY_IS_TRUE(std::ranges::find(mapped.at(100).AgentProcessIds, 102u) != mapped.at(100).AgentProcessIds.end());
+
+        VERIFY_IS_TRUE(mapped.at(200).HasActiveChild);
+        VERIFY_ARE_EQUAL(std::wstring{ L"dsh" }, mapped.at(200).ActiveProcessName);
+        VERIFY_IS_TRUE(std::ranges::find(mapped.at(200).AgentProcessIds, 201u) != mapped.at(200).AgentProcessIds.end());
+
+        VERIFY_IS_FALSE(mapped.at(300).HasActiveChild);
+        VERIFY_IS_TRUE(mapped.at(300).ActiveProcessName.empty());
+
+        const auto withPids = Ports::MapRunningAgentsWithPidsToRoots(roots, processes);
+        VERIFY_IS_TRUE(withPids.Agents.contains(100));
+        VERIFY_ARE_EQUAL(std::wstring{ L"dsh" }, withPids.Agents.at(100).front());
+        VERIFY_IS_TRUE(std::ranges::find(withPids.AgentPids.at(100), 102u) != withPids.AgentPids.at(100).end());
+        VERIFY_IS_TRUE(withPids.Agents.contains(200));
+        VERIFY_ARE_EQUAL(std::wstring{ L"dsh" }, withPids.Agents.at(200).front());
+        VERIFY_IS_FALSE(withPids.Agents.contains(300));
     }
 
     void WorkspaceListeningPortsTests::QueriesLiveTcpListener()

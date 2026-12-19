@@ -47,6 +47,7 @@ namespace Microsoft.Terminal.Settings.Editor
         Boolean ProxyAgentAgy { get; set; };
         Boolean ProxyAgentCodex { get; set; };
         Boolean ProxyAgentClaude { get; set; };
+        Boolean ProxyAgentDsh { get; set; };
         String ProxyCurrentValue { get; };
         Boolean IsProxyEnabled { get; };
         Boolean IsManualProxy { get; };

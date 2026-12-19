@@ -766,6 +766,7 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         auto agy = _isProxyAgentEnabled(L"agy");
         auto codex = _isProxyAgentEnabled(L"codex");
         auto claude = _isProxyAgentEnabled(L"claude");
+        auto dsh = _isProxyAgentEnabled(L"dsh");
 
         if (provider == L"agy")
         {
@@ -779,8 +780,12 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         {
             claude = enabled;
         }
+        else if (provider == L"dsh")
+        {
+            dsh = enabled;
+        }
 
-        if (agy && codex && claude)
+        if (agy && codex && claude && dsh)
         {
             _Settings.GlobalSettings().ClearProxyAgents();
         }
@@ -799,9 +804,13 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
             {
                 selected.emplace_back(L"claude");
             }
+            if (dsh)
+            {
+                selected.emplace_back(L"dsh");
+            }
             _Settings.GlobalSettings().ProxyAgents(winrt::single_threaded_vector<winrt::hstring>(std::move(selected)));
         }
-        _NotifyChanges(L"ProxyAgentAgy", L"ProxyAgentCodex", L"ProxyAgentClaude", L"ProxyCurrentValue");
+        _NotifyChanges(L"ProxyAgentAgy", L"ProxyAgentCodex", L"ProxyAgentClaude", L"ProxyAgentDsh", L"ProxyCurrentValue");
     }
 
     void LaunchViewModel::_notifyProxyUiChanged()
@@ -847,6 +856,16 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     void LaunchViewModel::ProxyAgentClaude(const bool enabled)
     {
         _setProxyAgentEnabled(L"claude", enabled);
+    }
+
+    bool LaunchViewModel::ProxyAgentDsh() const
+    {
+        return _isProxyAgentEnabled(L"dsh");
+    }
+
+    void LaunchViewModel::ProxyAgentDsh(const bool enabled)
+    {
+        _setProxyAgentEnabled(L"dsh", enabled);
     }
 
     winrt::hstring LaunchViewModel::ProxyCurrentValue()

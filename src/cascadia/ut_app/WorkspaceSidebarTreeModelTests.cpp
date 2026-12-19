@@ -34,6 +34,7 @@ namespace TerminalAppUnitTests
         TEST_METHOD(ProjectsFlatWorkspaceCardsWithAgentAndStatusCounts);
         TEST_METHOD(InspectsLocalClaudeCodexAndAgyUsageBucketsAndCosts);
         TEST_METHOD(InspectsVibeBarAccuracySqliteProtobufAndIncrementalCache);
+        TEST_METHOD(InspectsDeepSeekHarnessProjCacheAndIncrementalCache);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -256,6 +257,10 @@ namespace TerminalAppUnitTests
         VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Agy), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"agy")));
         VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Agy), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"agy.exe")));
         VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Agy), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"Antigravity CLI")));
+        VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Dsh), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"dsh")));
+        VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Dsh), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"dsh-tui")));
+        VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Dsh), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"dsht")));
+        VERIFY_ARE_EQUAL(static_cast<int>(SidebarIconKind::Dsh), static_cast<int>(WorkspaceSidebarTreeModel::DetectIconKind(L"DeepSeek Harness")));
     }
 
     void WorkspaceSidebarTreeModelTests::ExplicitIdleIconOverridesStaleAgentTitle()
@@ -887,5 +892,93 @@ namespace TerminalAppUnitTests
         VERIFY_ARE_EQUAL(1u, snap3.ParsedFiles);
         VERIFY_ARE_EQUAL(snap1.ParsedFiles - 1u, snap3.CacheHitFiles);
         VERIFY_ARE_EQUAL(snap1.Agy.WeekTokens + 1200ull, snap3.Agy.WeekTokens);
+    }
+
+    void WorkspaceSidebarTreeModelTests::InspectsDeepSeekHarnessProjCacheAndIncrementalCache()
+    {
+        const auto actualNowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::system_clock::now().time_since_epoch())
+                                     .count();
+        const int64_t scanNowMs = actualNowMs + 10'000ll;
+
+        const auto tempRoot = std::filesystem::temp_directory_path() /
+                              (L"dubhe_dsh_usage_test_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(actualNowMs));
+        const auto cleanup = wil::scope_exit([&]() noexcept {
+            std::error_code ec;
+            std::filesystem::remove_all(tempRoot, ec);
+        });
+
+        // Verify SidebarTreeModel counts DSH agents on workspace cards
+        {
+            WorkspaceSidebarTreeModel model;
+            SidebarWorkspaceInput ws{};
+            ws.WorkspaceId = _makeGuid(91);
+            ws.Title = L"DSH Workspace";
+            SidebarSurfaceInput sf{};
+            sf.SurfaceId = _makeGuid(911);
+            sf.Title = L"dsh-tui";
+            sf.Panes.push_back(SidebarPaneInput{ 0, L"dsh", true, false, true, SidebarIconKind::Dsh, true });
+            ws.Surfaces.push_back(std::move(sf));
+            const auto proj = model.Project({ ws });
+            VERIFY_ARE_EQUAL(size_t{ 1 }, proj.Nodes.size());
+            VERIFY_ARE_EQUAL(1u, proj.Nodes[0].DshCount);
+            VERIFY_ARE_EQUAL(0u, proj.Nodes[0].PlainTerminalCount);
+        }
+
+        // Write two DSH session_projcache files: one within 24h, one 15 days ago (30d only)
+        const auto dshSessionsDir = tempRoot / L".dsh" / L"storages" / L"session_projcache" / L"sessions";
+        std::filesystem::create_directories(dshSessionsDir);
+
+        const int64_t recentPromptMs = actualNowMs - 60'000ll;
+        const int64_t oldPromptMs = actualNowMs - 15ll * 86'400'000ll;
+
+        const auto recentPath = dshSessionsDir / L"2b0eb3a5-ebc3-4326-8585-5176a3d9e790.json";
+        {
+            std::ofstream out{ recentPath, std::ios::binary };
+            out << R"({"version":7,"record":{"identity":{"formatVersion":4,"createdAt":)" << (recentPromptMs - 30'000ll)
+                << R"(,"cwd":"F:\\repo\\dubhe"},"rows":{"sessionListMetadata":{"val":{"blank":false,"lastPromptAt":)" << recentPromptMs
+                << R"(}},"turnBoundary":{"val":{"openTurnStartSeq":null,"lastTurn":3}},"modelSelection":{"val":{"lastUsed":{"provider":"deepseek-official","model":"deepseek-flash"}}},"tokenUsage":{"val":{"totals":{"uncachedInputTokens":10000,"outputTokens":2000,"cacheReadTokens":40000,"cacheWriteTokens":0}}}}}})";
+        }
+
+        const auto oldPath = dshSessionsDir / L"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.json";
+        {
+            std::ofstream out{ oldPath, std::ios::binary };
+            out << R"({"version":7,"record":{"identity":{"formatVersion":4,"createdAt":)" << oldPromptMs
+                << R"(,"cwd":"F:\\repo\\old"},"rows":{"sessionListMetadata":{"val":{"blank":false,"lastPromptAt":)" << oldPromptMs
+                << R"(}},"turnBoundary":{"val":{"openTurnStartSeq":null,"lastTurn":2}},"modelSelection":{"val":{"lastUsed":{"provider":"deepseek-official","model":"deepseek-v4-pro"}}},"tokenUsage":{"val":{"totals":{"uncachedInputTokens":5000,"outputTokens":1000,"cacheReadTokens":14000,"cacheWriteTokens":0}}}}}})";
+        }
+
+        const auto cachePath = tempRoot / L"usage-index-v1.json";
+        const auto snap1 = WorkspaceUsageInspector::Inspect(tempRoot, scanNowMs, cachePath);
+
+        // Recent session: 10,000 uncached + 40,000 cacheRead + 2,000 output = 52,000 tokens (80% cache hit)
+        VERIFY_ARE_EQUAL(52'000ull, snap1.Dsh.Last24hTokens);
+        VERIFY_ARE_EQUAL(52'000ull, snap1.Dsh.WeekTokens);
+        VERIFY_ARE_EQUAL(72'000ull, snap1.Dsh.MonthTokens);
+        VERIFY_ARE_EQUAL(10'000ull, snap1.Dsh.Breakdown7d.InputTokens);
+        VERIFY_ARE_EQUAL(40'000ull, snap1.Dsh.Breakdown7d.CacheReadTokens);
+        VERIFY_ARE_EQUAL(2'000ull, snap1.Dsh.Breakdown7d.OutputTokens);
+        VERIFY_ARE_EQUAL(80u, snap1.Dsh.CacheHitPercent);
+        VERIFY_ARE_EQUAL(1u, snap1.Dsh.Sessions7d);
+        VERIFY_ARE_EQUAL(2u, snap1.Dsh.Sessions30d);
+        VERIFY_ARE_EQUAL(3u, snap1.Dsh.Turns7d);
+        VERIFY_ARE_EQUAL(5u, snap1.Dsh.Turns30d);
+        VERIFY_ARE_EQUAL(std::wstring{ L"deepseek-flash" }, snap1.Dsh.CurrentModel);
+        VERIFY_ARE_EQUAL(52'000ull, snap1.TotalWeekTokens);
+        VERIFY_ARE_EQUAL(72'000ull, snap1.TotalMonthTokens);
+        VERIFY_ARE_EQUAL(52'000ull, snap1.BreakdownFor(L"7d", L"dsh").TotalTokens);
+        VERIFY_ARE_EQUAL(52'000ull, snap1.BreakdownFor(L"7d", L"all").TotalTokens);
+
+        // Cost check for provider=dsh
+        const double dshCost = WorkspaceUsageInspector::EstimateCostUsd(L"dsh", L"deepseek-flash", 1'000'000ull, 1'000'000ull, 1'000'000ull, 0ull, 0ull);
+        VERIFY_IS_TRUE(std::abs(dshCost - 0.728) < 1e-6);
+
+        // Pass 2: 100% cache hit
+        VERIFY_ARE_EQUAL(2u, snap1.ParsedFiles);
+        const auto snap2 = WorkspaceUsageInspector::Inspect(tempRoot, scanNowMs, cachePath);
+        VERIFY_ARE_EQUAL(0u, snap2.ParsedFiles);
+        VERIFY_ARE_EQUAL(2u, snap2.CacheHitFiles);
+        VERIFY_ARE_EQUAL(snap1.Dsh.WeekTokens, snap2.Dsh.WeekTokens);
+        VERIFY_ARE_EQUAL(snap1.Dsh.MonthTokens, snap2.Dsh.MonthTokens);
     }
 }

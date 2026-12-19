@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "WorkspaceAgentResume.h"
 #include "WorkspaceItemViewModel.h"
 #include "WorkspaceNumberInput.h"
 
@@ -28,6 +29,7 @@ namespace winrt::TerminalApp::implementation
             Reordering = false;
             ReorderFrom.reset();
             ReorderItem = nullptr;
+            DshPollTrackers.clear();
         }
 
         bool Enabled{};
@@ -47,5 +49,6 @@ namespace winrt::TerminalApp::implementation
         bool Reordering{};
         std::optional<uint32_t> ReorderFrom;
         TerminalApp::WorkspaceItemViewModel ReorderItem{ nullptr };
+        std::unordered_map<uint32_t, WorkspaceAgentResume::DshPollTracker> DshPollTrackers;
     };
 }
