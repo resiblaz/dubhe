@@ -224,6 +224,10 @@ namespace winrt::TerminalApp::implementation
             if (const auto page = weakThis.get())
             {
                 page->_SidebarController().NumberInput.Cancel();
+                if (page->_SidebarController().SurfaceSwitchHintsVisible)
+                {
+                    page->_UpdateWorkspaceSurfaceSwitchHints(true);
+                }
             }
         } };
         Root().AddHandler(UIElement::PointerPressedEvent(), winrt::box_value(cancelNumber), true);

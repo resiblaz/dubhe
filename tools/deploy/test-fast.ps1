@@ -453,6 +453,7 @@ try
                 '*WorkspaceSidebar*',
                 '*AgyAccountsPage*',
                 '*WorkspaceSurfaceShortcutActions*',
+                '*WorkspaceSurfaceTabBar*',
                 '*WorkspaceQuickJumpPalette*',
                 '*VerifyCommandPaletteTabSwitcherOrder*',
                 '*WorkspaceSwitchShortcutActions*',

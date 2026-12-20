@@ -1684,6 +1684,7 @@ namespace winrt::TerminalApp::implementation
             {
                 winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar)->ShowSwitchHints(false);
             }
+            _UpdateWorkspaceSurfaceSwitchHints(false);
         }
         // Stash if we're activated. Use that when we reload
         // the settings, change active panes, etc.

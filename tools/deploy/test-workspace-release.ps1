@@ -653,6 +653,7 @@ try
                     '*WorkspaceSidebar*',
                     '*AgyAccountsPage*',
                     '*WorkspaceSurfaceShortcutActions*',
+                    '*WorkspaceSurfaceTabBar*',
                     '*WorkspaceSwitchShortcutActions*',
                     '*WorkspaceSwitchStartupActions*',
                     '*WorkspaceNumber*',

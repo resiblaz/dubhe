@@ -6,6 +6,7 @@
 #include <bitset>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace winrt::TerminalApp::implementation
 {
@@ -32,6 +33,15 @@ namespace winrt::TerminalApp::implementation
         std::optional<Target> PendingTarget() const noexcept
         {
             return _target;
+        }
+
+        std::wstring PendingPrefixText(const Target target) const
+        {
+            if (_target == target && !_cancelled && _digitCount > 0 && _number > 0)
+            {
+                return std::to_wstring(_number);
+            }
+            return {};
         }
 
         bool IsDigitHeld(const uint32_t digit) const noexcept

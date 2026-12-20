@@ -156,6 +156,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceNumberInputRecognizesOrdinals);
         TEST_METHOD(WorkspaceNumberShortcutActions);
         TEST_METHOD(WorkspaceNumberShortcutTiming);
+        TEST_METHOD(WorkspaceSurfaceTabBarShowsAltSwitchHintsAndMultiDigitPrefix);
         TEST_METHOD(WorkspaceAutomationRequiresSurfaceId);
         TEST_METHOD(WorkspaceAutomationTargetsExactSurface);
         TEST_METHOD(WorkspaceNamesSurviveSurfaceChangesAndRestore);
@@ -1770,8 +1771,11 @@ namespace TerminalAppLocalTests
 
         NumberInput input;
         input.PressDigit(Target::Surface, 1);
+        VERIFY_ARE_EQUAL(std::wstring{ L"1" }, input.PendingPrefixText(Target::Surface));
+        VERIFY_IS_TRUE(input.PendingPrefixText(Target::Workspace).empty());
         VERIFY_IS_FALSE(input.Finish(Target::Workspace).has_value());
         VERIFY_IS_TRUE(input.Escape(true));
+        VERIFY_IS_TRUE(input.PendingPrefixText(Target::Surface).empty());
         VERIFY_IS_FALSE(input.Finish(Target::Surface).has_value());
         VERIFY_IS_TRUE(input.Escape(true));
         VERIFY_IS_TRUE(input.Escape(false));
@@ -1921,6 +1925,101 @@ namespace TerminalAppLocalTests
             page->_SidebarController().Enabled = false;
             VERIFY_IS_FALSE(send('2', true, ctrl));
             VERIFY_IS_FALSE(send('2', true, alt));
+        });
+    }
+
+    void TabTests::WorkspaceSurfaceTabBarShowsAltSwitchHintsAndMultiDigitPrefix()
+    {
+        using Modifiers = ::Microsoft::Terminal::Core::ControlKeyStates;
+        const auto page = _commonSetup();
+        TestOnUIThread([&]() {
+            const auto bindings = CascadiaSettings::LoadDefaults().ActionMap().KeyBindings();
+            for (const auto& binding : bindings)
+            {
+                page->_settings.ActionMap().AddAction(binding.Value(), binding.Key());
+            }
+            page->_SidebarController().Enabled = true;
+
+            const auto ws1 = page->_WorkspaceItems().GetAt(0);
+            for (uint32_t i = 1; i < 12; ++i)
+            {
+                page->_OpenNewTab(NewTerminalArgs{ 1 });
+            }
+            page->_OpenNewWorkspace();
+            const auto ws2 = page->_WorkspaceItems().GetAt(1);
+            page->_SelectWorkspace(ws1);
+            const auto activeTab = ws1.Surfaces().GetAt(0);
+            page->_SetFocusedTab(activeTab);
+            page->_SyncWorkspaceSelection(activeTab);
+
+            VERIFY_ARE_EQUAL(12u, ws1.SurfaceCount());
+            VERIFY_IS_FALSE(activeTab.TabStatus().IsSurfaceSwitchHintVisible());
+            VERIFY_IS_TRUE(activeTab.TabStatus().SurfaceSwitchHintText().empty());
+            VERIFY_ARE_EQUAL(1.0, activeTab.TabStatus().SurfaceSwitchTabOpacity());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, page->_workspaceSurfaceNewTabButton.Opacity());
+
+            const Modifiers alt{ Modifiers::LeftAltPressed };
+            const auto send = [&](const uint32_t key, const bool down, const Modifiers modifiers) {
+                return page->_TryHandleWorkspaceNumberKey(key, static_cast<uint8_t>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)), down, modifiers);
+            };
+
+            // Hold Alt -> all 12 tabs in active workspace show 1..12 in-place badges, ws2 stays hidden, '+' shows 'N'
+            VERIFY_IS_FALSE(send(VK_MENU, true, alt));
+            for (uint32_t i = 0; i < 12; ++i)
+            {
+                const auto status = ws1.Surfaces().GetAt(i).TabStatus();
+                VERIFY_IS_TRUE(status.IsSurfaceSwitchHintVisible());
+                VERIFY_ARE_EQUAL(winrt::to_hstring(i + 1), status.SurfaceSwitchHintText());
+                VERIFY_ARE_EQUAL(i == 0, status.IsSurfaceSwitchHintActiveTab());
+                VERIFY_IS_FALSE(status.IsSurfaceSwitchHintHighlighted());
+                VERIFY_ARE_EQUAL(1.0, status.SurfaceSwitchTabOpacity());
+            }
+            VERIFY_IS_FALSE(ws2.Surfaces().GetAt(0).TabStatus().IsSurfaceSwitchHintVisible());
+            VERIFY_ARE_EQUAL(Visibility::Visible, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(0.0, page->_workspaceSurfaceNewTabButton.Opacity());
+            VERIFY_ARE_EQUAL(L"\uE756", winrt::unbox_value<winrt::hstring>(page->_workspaceSurfaceNewTabButton.Content()));
+
+            // Press '1' while holding Alt -> tabs 1, 10, 11, 12 highlight; 2..9 dim to 0.35
+            VERIFY_IS_TRUE(send('1', true, alt));
+            VERIFY_IS_TRUE(send('1', false, alt));
+            for (uint32_t i = 0; i < 12; ++i)
+            {
+                const auto status = ws1.Surfaces().GetAt(i).TabStatus();
+                const bool expectedMatch = (i == 0 || i == 9 || i == 10 || i == 11);
+                VERIFY_ARE_EQUAL(expectedMatch, status.IsSurfaceSwitchHintHighlighted());
+                VERIFY_ARE_EQUAL(expectedMatch ? 1.0 : 0.35, status.SurfaceSwitchTabOpacity());
+            }
+
+            // Press '2' -> only tab 12 matches
+            VERIFY_IS_TRUE(send('2', true, alt));
+            VERIFY_IS_TRUE(send('2', false, alt));
+            VERIFY_IS_FALSE(ws1.Surfaces().GetAt(0).TabStatus().IsSurfaceSwitchHintHighlighted());
+            VERIFY_ARE_EQUAL(0.35, ws1.Surfaces().GetAt(0).TabStatus().SurfaceSwitchTabOpacity());
+            VERIFY_IS_TRUE(ws1.Surfaces().GetAt(11).TabStatus().IsSurfaceSwitchHintHighlighted());
+            VERIFY_ARE_EQUAL(1.0, ws1.Surfaces().GetAt(11).TabStatus().SurfaceSwitchTabOpacity());
+
+            // Release Alt -> switches to tab 12 and clears all hints cleanly
+            VERIFY_IS_FALSE(send(VK_MENU, false, {}));
+            VERIFY_ARE_EQUAL(ws1.Surfaces().GetAt(11), page->_GetFocusedTab());
+            for (uint32_t i = 0; i < 12; ++i)
+            {
+                const auto status = ws1.Surfaces().GetAt(i).TabStatus();
+                VERIFY_IS_FALSE(status.IsSurfaceSwitchHintVisible());
+                VERIFY_IS_TRUE(status.SurfaceSwitchHintText().empty());
+                VERIFY_IS_FALSE(status.IsSurfaceSwitchHintHighlighted());
+                VERIFY_ARE_EQUAL(1.0, status.SurfaceSwitchTabOpacity());
+            }
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, page->_workspaceSurfaceNewTabButton.Opacity());
+
+            // Window deactivation (e.g. Windows Alt+Tab) must also clear hints immediately
+            VERIFY_IS_FALSE(send(VK_MENU, true, alt));
+            VERIFY_IS_TRUE(ws1.Surfaces().GetAt(11).TabStatus().IsSurfaceSwitchHintVisible());
+            page->WindowActivated(false);
+            VERIFY_IS_FALSE(ws1.Surfaces().GetAt(11).TabStatus().IsSurfaceSwitchHintVisible());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, page->_workspaceSurfaceNewTabButton.Opacity());
         });
     }
 

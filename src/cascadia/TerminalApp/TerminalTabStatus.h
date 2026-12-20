@@ -24,6 +24,11 @@ namespace winrt::TerminalApp::implementation
         WINRT_OBSERVABLE_PROPERTY(uint32_t, ProgressValue, PropertyChanged.raise);
         WINRT_OBSERVABLE_PROPERTY(bool, IsInputBroadcastActive, PropertyChanged.raise);
         WINRT_OBSERVABLE_PROPERTY(winrt::Windows::UI::Color, TabColorIndicator, PropertyChanged.raise);
+        WINRT_OBSERVABLE_PROPERTY(winrt::hstring, SurfaceSwitchHintText, PropertyChanged.raise, L"");
+        WINRT_OBSERVABLE_PROPERTY(bool, IsSurfaceSwitchHintVisible, PropertyChanged.raise, false);
+        WINRT_OBSERVABLE_PROPERTY(bool, IsSurfaceSwitchHintActiveTab, PropertyChanged.raise, false);
+        WINRT_OBSERVABLE_PROPERTY(bool, IsSurfaceSwitchHintHighlighted, PropertyChanged.raise, false);
+        WINRT_OBSERVABLE_PROPERTY(double, SurfaceSwitchTabOpacity, PropertyChanged.raise, 1.0);
     };
 }
 

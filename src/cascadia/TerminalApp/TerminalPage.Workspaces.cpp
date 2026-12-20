@@ -130,6 +130,7 @@ namespace winrt::TerminalApp::implementation
         if (!_SidebarController().Enabled)
         {
             winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar)->ShowSwitchHints(false);
+            _UpdateWorkspaceSurfaceSwitchHints(false);
             return;
         }
 
@@ -148,6 +149,152 @@ namespace winrt::TerminalApp::implementation
         const auto notificationName = RS_(L"WorkspaceSidebar_NotificationCenterAutomationName");
         Automation::AutomationProperties::SetName(_workspaceNotificationButton, notificationName);
         ToolTipService::SetToolTip(_workspaceNotificationButton, box_value(notificationName));
+    }
+
+    void TerminalPage::_UpdateWorkspaceSurfaceSwitchHints(const bool show)
+    {
+        if (!_workspaceFeatures)
+        {
+            return;
+        }
+
+        const bool visible = show && _SidebarController().Enabled && !_surfaceTabInlineRename.Active;
+        _SidebarController().SurfaceSwitchHintsVisible = visible;
+
+        const auto setTabHintState = [](const TerminalApp::Tab& targetTab,
+                                        const winrt::hstring& text,
+                                        const bool isVisible,
+                                        const bool isActiveTab,
+                                        const bool isHighlighted,
+                                        const double opacity) {
+            if (!targetTab)
+            {
+                return;
+            }
+            const auto status = targetTab.TabStatus();
+            if (!status)
+            {
+                return;
+            }
+            if (status.SurfaceSwitchHintText() != text)
+            {
+                status.SurfaceSwitchHintText(text);
+            }
+            if (status.IsSurfaceSwitchHintVisible() != isVisible)
+            {
+                status.IsSurfaceSwitchHintVisible(isVisible);
+            }
+            if (status.IsSurfaceSwitchHintActiveTab() != isActiveTab)
+            {
+                status.IsSurfaceSwitchHintActiveTab(isActiveTab);
+            }
+            if (status.IsSurfaceSwitchHintHighlighted() != isHighlighted)
+            {
+                status.IsSurfaceSwitchHintHighlighted(isHighlighted);
+            }
+            if (status.SurfaceSwitchTabOpacity() != opacity)
+            {
+                status.SurfaceSwitchTabOpacity(opacity);
+            }
+        };
+
+        const auto focusedTab = _GetFocusedTab();
+        const auto activeWorkspace = visible ? _WorkspaceItemForTab(focusedTab) : TerminalApp::WorkspaceItemViewModel{ nullptr };
+        const auto surfaces = activeWorkspace ? activeWorkspace.Surfaces() : nullptr;
+
+        std::unordered_set<void*> activeSurfacePtrs;
+        if (visible && surfaces)
+        {
+            const auto count = surfaces.Size();
+            const auto pendingPrefix = count >= 10 ?
+                                           _SidebarController().NumberInput.PendingPrefixText(WorkspaceNumberInput::Target::Surface) :
+                                           std::wstring{};
+            const auto actionMap = _settings ? _settings.ActionMap() : nullptr;
+
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                const auto surface = surfaces.GetAt(i);
+                if (!surface)
+                {
+                    continue;
+                }
+                activeSurfacePtrs.insert(winrt::get_abi(surface));
+
+                const uint32_t ordinal = i + 1;
+                if (ordinal > WorkspaceNumberInput::MaximumNumber)
+                {
+                    setTabHintState(surface, {}, false, false, false, pendingPrefix.empty() ? 1.0 : 0.35);
+                    continue;
+                }
+
+                const auto numStr = std::to_wstring(ordinal);
+                const auto firstDigit = static_cast<int32_t>(numStr.front() - L'0');
+                const bool explicitlyUnbound = actionMap &&
+                                               actionMap.IsKeyChordExplicitlyUnbound(KeyChord{ false, true, false, false, '0' + firstDigit, 0 });
+                if (explicitlyUnbound)
+                {
+                    setTabHintState(surface, {}, false, false, false, pendingPrefix.empty() ? 1.0 : 0.35);
+                    continue;
+                }
+
+                const bool hasPrefix = !pendingPrefix.empty();
+                const bool prefixMatches = hasPrefix && numStr.starts_with(pendingPrefix);
+                const bool isActiveTab = (surface == focusedTab) && !prefixMatches;
+                const double opacity = (hasPrefix && !prefixMatches) ? 0.35 : 1.0;
+                setTabHintState(surface, winrt::hstring{ numStr }, true, isActiveTab, prefixMatches, opacity);
+            }
+        }
+
+        // Clear any tabs not in the active workspace's shown hint set (or all tabs when hiding).
+        for (const auto& tab : _tabs)
+        {
+            if (!visible || !activeSurfacePtrs.contains(winrt::get_abi(tab)))
+            {
+                setTabHintState(tab, {}, false, false, false, 1.0);
+            }
+        }
+
+        // In-place 'N' hint over the new-tab button when Alt+N is bound to NewTab.
+        bool showNewTabHint = false;
+        if (visible && _settings)
+        {
+            if (const auto actionMap = _settings.ActionMap())
+            {
+                if (const auto cmd = actionMap.GetActionByKeyChord(KeyChord{ false, true, false, false, 'N', 0 }))
+                {
+                    if (cmd.ActionAndArgs().Action() == ShortcutAction::NewTab)
+                    {
+                        showNewTabHint = true;
+                    }
+                }
+            }
+        }
+        if (_workspaceSurfaceNewTabButton)
+        {
+            _workspaceSurfaceNewTabButton.Opacity(showNewTabHint ? 0.0 : 1.0);
+        }
+        if (const auto badge = WorkspaceSurfaceNewTabHintBadge())
+        {
+            badge.Visibility(showNewTabHint ? Visibility::Visible : Visibility::Collapsed);
+        }
+
+        // Subtle highlight on Quick Jump's Alt+J keycap when Alt is held.
+        if (const auto keycap = WorkspaceQuickJumpKeycap())
+        {
+            const std::wstring_view qjText{ WorkspaceQuickJumpKey().Text() };
+            const bool isAltQuickJump = visible &&
+                                        qjText.size() >= 4 &&
+                                        (qjText[0] == L'a' || qjText[0] == L'A') &&
+                                        (qjText[1] == L'l' || qjText[1] == L'L') &&
+                                        (qjText[2] == L't' || qjText[2] == L'T') &&
+                                        qjText[3] == L'+';
+            keycap.Background(Media::SolidColorBrush{
+                isAltQuickJump ? Windows::UI::ColorHelper::FromArgb(0x47, 0x7A, 0xA2, 0xF7) :
+                                 Windows::UI::ColorHelper::FromArgb(0x0C, 0xFF, 0xFF, 0xFF) });
+            keycap.BorderBrush(Media::SolidColorBrush{
+                isAltQuickJump ? Windows::UI::ColorHelper::FromArgb(0xBF, 0x93, 0xB4, 0xFA) :
+                                 Windows::UI::ColorHelper::FromArgb(0x21, 0xFF, 0xFF, 0xFF) });
+        }
     }
 
     void TerminalPage::_UpdateWorkspaceListeningPortsTimer()
@@ -519,6 +666,10 @@ namespace winrt::TerminalApp::implementation
         if (selectionChanged)
         {
             _workspaceSurfaceTabs.SelectedItem(tab);
+        }
+        if (_SidebarController().SurfaceSwitchHintsVisible)
+        {
+            _UpdateWorkspaceSurfaceSwitchHints(true);
         }
 
         const auto tabImpl = _GetTabImpl(tab);

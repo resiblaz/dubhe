@@ -506,6 +506,7 @@ namespace winrt::TerminalApp::implementation
         void _UpdateTabWidthMode();
         void _UpdateWorkspaceSidebar();
         void _UpdateWorkspaceTitleBar();
+        void _UpdateWorkspaceSurfaceSwitchHints(bool show);
         void _UpdateWorkspaceListeningPortsTimer();
         void _RefreshWorkspaceListeningPorts();
         struct WorkspaceProcessRoots

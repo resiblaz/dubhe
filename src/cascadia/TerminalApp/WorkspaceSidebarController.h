@@ -20,6 +20,7 @@ namespace winrt::TerminalApp::implementation
             NumberInput.Reset();
             CtrlNavActive = false;
             CtrlNavHeldKey = 0;
+            SurfaceSwitchHintsVisible = false;
             ListeningPortsRefreshInFlight = false;
             ListeningPortsRefreshPending = false;
             ++ListeningPortsGeneration;
@@ -38,6 +39,7 @@ namespace winrt::TerminalApp::implementation
         winrt::guid NumberInputWorkspaceId{};
         bool CtrlNavActive{};
         uint32_t CtrlNavHeldKey{};
+        bool SurfaceSwitchHintsVisible{};
         bool LayoutInitialized{};
         SafeDispatcherTimer ListeningPortsTimer;
         bool ListeningPortsRefreshInFlight{};

@@ -273,6 +273,7 @@ namespace winrt::TerminalApp::implementation
         {
             winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar)->ShowSwitchHints(false);
         }
+        _UpdateWorkspaceSurfaceSwitchHints(false);
     }
 
     void TerminalPage::_WorkspaceNumberLostFocusHandler(const IInspectable&, const RoutedEventArgs&)
@@ -430,6 +431,7 @@ namespace winrt::TerminalApp::implementation
             }
             if (input.Escape(down))
             {
+                _UpdateWorkspaceSurfaceSwitchHints(modifiers.IsAltPressed());
                 return true;
             }
         }
@@ -438,6 +440,7 @@ namespace winrt::TerminalApp::implementation
             input.Reset();
             sidebar.CtrlNavActive = false;
             sidebar.CtrlNavHeldKey = 0;
+            _UpdateWorkspaceSurfaceSwitchHints(false);
             return false;
         }
 
@@ -445,19 +448,6 @@ namespace winrt::TerminalApp::implementation
         const auto altKey = vkey == VK_MENU || vkey == VK_LMENU || vkey == VK_RMENU;
         if (ctrlKey || altKey)
         {
-            if (_workspaceSidebar)
-            {
-                const auto sidebarImpl = winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar);
-                if (ctrlKey)
-                {
-                    sidebarImpl->ShowSwitchHints(down || modifiers.IsCtrlPressed(), false);
-                }
-                else
-                {
-                    sidebarImpl->ShowSwitchHints(down || modifiers.IsAltPressed(), true);
-                }
-            }
-
             const auto target = ctrlKey ? Target::Workspace : Target::Surface;
             if (down && input.PendingTarget() && input.PendingTarget() != target)
             {
@@ -472,6 +462,24 @@ namespace winrt::TerminalApp::implementation
                     sidebar.CtrlNavHeldKey = 0;
                 }
             }
+
+            if (_workspaceSidebar)
+            {
+                const auto sidebarImpl = winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar);
+                if (ctrlKey)
+                {
+                    sidebarImpl->ShowSwitchHints(down || modifiers.IsCtrlPressed(), false);
+                }
+                else
+                {
+                    sidebarImpl->ShowSwitchHints(down || modifiers.IsAltPressed(), true);
+                }
+            }
+            if (altKey)
+            {
+                _UpdateWorkspaceSurfaceSwitchHints(down || modifiers.IsAltPressed());
+            }
+
             // Preserve the normal modifier release path for terminal input.
             return false;
         }
@@ -503,6 +511,10 @@ namespace winrt::TerminalApp::implementation
             input.Cancel();
             sidebar.CtrlNavActive = false;
             sidebar.CtrlNavHeldKey = 0;
+            if (sidebar.SurfaceSwitchHintsVisible)
+            {
+                _UpdateWorkspaceSurfaceSwitchHints(modifiers.IsAltPressed());
+            }
             return false;
         }
 
@@ -529,6 +541,10 @@ namespace winrt::TerminalApp::implementation
                 // focus, but retain the held key until its release is consumed.
                 finishNumber(target);
             }
+        }
+        if (target == Target::Surface && sidebar.SurfaceSwitchHintsVisible)
+        {
+            _UpdateWorkspaceSurfaceSwitchHints(modifiers.IsAltPressed());
         }
         return true;
     }
