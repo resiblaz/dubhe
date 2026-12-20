@@ -17,12 +17,65 @@ namespace winrt::TerminalApp::implementation
     {
         constexpr std::array<std::wstring_view, 3> ranges{ L"24h", L"7d", L"30d" };
 
-        void selectButton(const StackPanel& panel, const uint32_t selected)
+        using Color = Windows::UI::Color;
+        using Brush = Media::SolidColorBrush;
+        constexpr Color blue{ 255, 142, 190, 255 };
+        constexpr Color purple{ 255, 184, 159, 255 };
+        constexpr Color mint{ 255, 105, 220, 182 };
+        constexpr Color amber{ 255, 245, 189, 114 };
+        constexpr Color muted{ 255, 154, 167, 191 };
+
+        Color providerColor(const std::wstring_view name) noexcept
+        {
+            if (name == L"codex")
+            {
+                return mint;
+            }
+            if (name == L"claude")
+            {
+                return { 255, 243, 161, 119 };
+            }
+            return name == L"dsh" ? purple : blue;
+        }
+
+        TextBlock label(const hstring& text, double size, Color color = muted)
+        {
+            TextBlock block;
+            block.Text(text);
+            block.FontSize(size);
+            block.Foreground(Brush{ color });
+            block.VerticalAlignment(VerticalAlignment::Center);
+            block.TextTrimming(TextTrimming::CharacterEllipsis);
+            return block;
+        }
+
+        FontIcon symbol(const hstring& glyph, double size)
+        {
+            FontIcon icon;
+            icon.FontFamily(Media::FontFamily{ L"Segoe Fluent Icons, Segoe MDL2 Assets" });
+            icon.Glyph(glyph);
+            icon.FontSize(size);
+            return icon;
+        }
+
+        void column(const Grid& grid, double width = 1, GridUnitType unit = GridUnitType::Star)
+        {
+            ColumnDefinition col;
+            col.Width(GridLengthHelper::FromValueAndType(width, unit));
+            grid.ColumnDefinitions().Append(col);
+        }
+
+        void selectButton(const Panel& panel, const uint32_t selected, const bool period = false)
         {
             const auto children = panel.Children();
             for (uint32_t i = 0; i < children.Size(); ++i)
             {
-                children.GetAt(i).as<Primitives::ToggleButton>().IsChecked(i == selected);
+                const auto button = children.GetAt(i).as<Primitives::ToggleButton>();
+                const bool active = i == selected;
+                button.IsChecked(active);
+                button.Foreground(Brush{ active ? Color{ 255, 200, 221, 255 } : muted });
+                button.Background(Brush{ !active ? Color{} : period ? Color{ 255, 48, 58, 76 } : Color{ 255, 30, 52, 84 } });
+                button.BorderBrush(Brush{ !active ? Color{} : period ? Color{ 255, 62, 73, 94 } : Color{ 255, 54, 86, 135 } });
             }
         }
 
@@ -34,6 +87,152 @@ namespace winrt::TerminalApp::implementation
             }
             return nullptr;
         }
+
+        // Keep only short-lived identities in this window, never commands, tabs
+        // or references to history records. Resolve them against each fresh list.
+        hstring jumpKey(const winrt::TerminalApp::FilteredCommand& row)
+        {
+            if (const auto entry = jumpEntry(row))
+            {
+                if (entry->Scope == JumpScope::History)
+                {
+                    return {};
+                }
+            const auto identity = entry->Identity.empty() ? entry->Name + L"\n" + entry->Subtitle : entry->Identity;
+            return to_hstring(static_cast<int>(entry->Scope)) + L":" + identity;
+            }
+            return winrt::get_self<ActionPaletteItem>(row.Item())->Command().ID();
+        }
+    }
+
+    hstring FilteredCommand::JumpGlyph() const
+    {
+        if (_Item.Type() == PaletteItemType::QuickJump)
+        {
+            const auto& entry = winrt::get_self<QuickJumpItem>(_Item)->Entry;
+            if (entry.Scope == JumpScope::Terminals)
+            {
+                return L"\xE756";
+            }
+            if (entry.Directory)
+            {
+                return L"\xE8B7";
+            }
+            return entry.Icon;
+        }
+        if (_Item.Type() != PaletteItemType::Action)
+        {
+            return L"\xE756";
+        }
+        const auto cmd = winrt::get_self<ActionPaletteItem>(_Item)->Command();
+        if (cmd.HasNestedCommands())
+        {
+            return L"\xE8B3";
+        }
+        const auto id = cmd.ID();
+        if (id == L"Terminal.OpenSettingsUI")
+        {
+            return L"\xE713";
+        }
+        if (id == L"Terminal.OpenWorkspaceNotificationCenter" || id == L"Terminal.FocusLatestNotification")
+        {
+            return L"\xEA8F";
+        }
+        if (cmd.ActionAndArgs().Action() == ShortcutAction::SplitPane)
+        {
+            return L"\xE7C4";
+        }
+        const auto glyph = _Item.Icon();
+        return glyph.size() == 1 ? glyph : hstring{ L"\xE945" };
+    }
+
+    Color FilteredCommand::JumpAccent() const
+    {
+        if (_Item.Type() != PaletteItemType::QuickJump)
+        {
+            return JumpGlyph() == L"\xEA8F" ? amber : purple;
+        }
+        const auto& entry = winrt::get_self<QuickJumpItem>(_Item)->Entry;
+        switch (entry.Scope)
+        {
+        case JumpScope::Usage:
+            return providerColor(entry.Provider);
+        case JumpScope::Terminals:
+            return mint;
+        case JumpScope::Directories:
+            return amber;
+        case JumpScope::History:
+            return purple;
+        default:
+            return blue;
+        }
+    }
+
+    hstring FilteredCommand::JumpBadge() const
+    {
+        if (_Item.Type() == PaletteItemType::QuickJump)
+        {
+            const auto& entry = winrt::get_self<QuickJumpItem>(_Item)->Entry;
+            if (entry.Scope == JumpScope::Terminals && !entry.Hint.empty() && entry.Hint[0] >= L'0' && entry.Hint[0] <= L'9')
+            {
+                return L":" + entry.Hint;
+            }
+            if (entry.Hint.empty())
+            {
+                switch (entry.Scope)
+                {
+                case JumpScope::Workspaces:
+                    return RS_(L"QuickJumpWorkspaces");
+                case JumpScope::Usage:
+                    return RS_(L"UsageOverlay_Title");
+                case JumpScope::History:
+                    return RS_(L"QuickJumpHistory");
+                case JumpScope::Terminals:
+                    return RS_(L"QuickJumpTerminals");
+                default:
+                    return {};
+                }
+            }
+        }
+        const auto chord = _Item.KeyChordText();
+        if (_Item.Type() != PaletteItemType::Action || chord.empty())
+        {
+            return chord;
+        }
+        // The action map serializes chords for settings.json (e.g. ctrl+comma).
+        // Format the visible badge without changing the user's binding.
+        std::wstring_view remaining{ chord };
+        std::wstring display;
+        while (!remaining.empty())
+        {
+            const auto end = remaining.find(L'+');
+            const auto part = remaining.substr(0, end);
+            if (part == L"comma")
+            {
+                display.push_back(L',');
+            }
+            else if (part == L"period")
+            {
+                display.push_back(L'.');
+            }
+            else if (!part.empty())
+            {
+                display.push_back(static_cast<wchar_t>(std::towupper(part.front())));
+                display.append(part.substr(1));
+            }
+            if (end == std::wstring_view::npos)
+            {
+                break;
+            }
+            display.push_back(L'+');
+            remaining.remove_prefix(end + 1);
+        }
+        return hstring{ display };
+    }
+
+    TextBox CommandPalette::_searchBox()
+    {
+        return _currentMode == CommandPaletteMode::QuickJumpMode ? _jumpSearchBox() : _standardSearchBox();
     }
 
     void CommandPalette::_setupQuickJump(const bool enabled)
@@ -41,27 +240,57 @@ namespace winrt::TerminalApp::implementation
         _jumpItems.clear();
         _jumpScope = JumpScope::All;
         _jumpRange = ranges[0];
+        _jumpShowPreview = false;
+        // Span the sidebar as well as the terminal, then restore the original
+        // bounds before entering action search, command line or the tab switcher.
+        Grid::SetColumn(*this, enabled ? 0 : 1);
+        Grid::SetColumnSpan(*this, enabled ? 2 : 1);
         Grid::SetColumn(_backdrop(), enabled ? 0 : 1);
         Grid::SetColumnSpan(_backdrop(), enabled ? 3 : 1);
-        _backdrop().MaxWidth(enabled ? 920.0 : std::numeric_limits<double>::infinity());
+        Grid::SetRowSpan(_backdrop(), enabled ? 2 : 1);
+        _backdrop().RequestedTheme(enabled ? ElementTheme::Dark : ElementTheme::Default);
+        VisualStateManager::GoToState(*this, enabled ? L"QuickJumpPalette" : L"StandardPalette", false);
         _jumpScopeBar().Visibility(enabled ? Visibility::Visible : Visibility::Collapsed);
-        _jumpFooter().Visibility(enabled ? Visibility::Visible : Visibility::Collapsed);
         _jumpPreview().Visibility(Visibility::Collapsed);
         _noMatchesText().Visibility(Visibility::Collapsed);
+        _filteredActionsView().Visibility(Visibility::Visible);
         if (!enabled)
         {
+            _backdrop().ClearValue(FrameworkElement::MaxWidthProperty());
+            _backdrop().ClearValue(FrameworkElement::MaxHeightProperty());
             return;
         }
 
         if (_jumpScopes().Children().Size() == 0)
         {
-            const auto add = [this](const StackPanel& panel, const hstring& name, int tag) {
+            const auto style = Resources().Lookup(box_value(L"JumpSegment")).as<Windows::UI::Xaml::Style>();
+            const auto add = [&](const Panel& panel, const hstring& name, const hstring& glyph, int tag) {
                 Primitives::ToggleButton button;
-                button.Content(box_value(name));
+                button.Style(style);
                 button.Tag(box_value(tag));
-                button.MinWidth(0);
-                button.Padding({ 10, 4, 10, 4 });
-                button.FontSize(12);
+                Automation::AutomationProperties::SetName(button, name);
+                ToolTipService::SetToolTip(button, box_value(name));
+                if (glyph.empty())
+                {
+                    button.Content(box_value(name));
+                    button.FontFamily(Media::FontFamily{ L"Consolas" });
+                    button.MinWidth(36);
+                    button.FontSize(11.5);
+                }
+                else
+                {
+                    column(_jumpScopes());
+                    Grid::SetColumn(button, tag);
+                    StackPanel content;
+                    content.Orientation(Orientation::Horizontal);
+                    content.Spacing(7);
+                    content.Children().Append(symbol(glyph, 13));
+                    TextBlock text;
+                    text.Text(name);
+                    text.VerticalAlignment(VerticalAlignment::Center);
+                    content.Children().Append(text);
+                    button.Content(content);
+                }
                 button.Click({ get_weak(), &CommandPalette::_quickJumpClick });
                 panel.Children().Append(button);
             };
@@ -69,22 +298,53 @@ namespace winrt::TerminalApp::implementation
                 RS_(L"QuickJumpAll"), RS_(L"QuickJumpActions"), RS_(L"QuickJumpWorkspaces"),
                 RS_(L"QuickJumpTerminals"), RS_(L"QuickJumpDirectories"), RS_(L"UsageOverlay_Title"), RS_(L"QuickJumpHistory")
             };
+            constexpr std::array glyphs{ L"\xECA5", L"\xE945", L"\xE7F4", L"\xE756", L"\xE8B7", L"\xE9D9", L"\xE81C" };
             int index = 0;
-            for (const auto& label : labels)
+            for (const auto& name : labels)
             {
-                add(_jumpScopes(), label, index++);
+                add(_jumpScopes(), name, glyphs[index], index);
+                ++index;
             }
             for (const auto range : ranges)
             {
-                add(_jumpPeriods(), hstring{ range }, index++);
+                add(_jumpPeriods(), hstring{ range }, {}, index++);
             }
+
+            const auto keys = _jumpKeys().Children();
+            const auto key = [&](const hstring& value) {
+                Border cap;
+                cap.Style(Resources().Lookup(box_value(L"JumpKey")).as<Windows::UI::Xaml::Style>());
+                cap.Child(label(value, 11, { 255, 191, 203, 223 }));
+                keys.Append(cap);
+            };
+            const auto hint = [&](const hstring& value) {
+                const auto text = label(value, 12);
+                text.Margin({ 0, 0, 10, 0 });
+                keys.Append(text);
+            };
+            _jumpNewTab().Content(box_value(L"Ctrl ↵  " + RS_(L"QuickJumpOpenTab")));
+            _jumpNewWorkspace().Content(box_value(L"Shift ↵  " + RS_(L"QuickJumpOpenWork")));
+            key(L"↑");
+            key(L"↓");
+            hint(RS_(L"QuickJumpSelect"));
+            key(L"Tab");
+            hint(RS_(L"QuickJumpFilter"));
+            key(L"Esc");
+            hint(RS_(L"QuickJumpDismiss"));
+            Automation::AutomationProperties::SetName(_jumpDensity(), RS_(L"QuickJumpCompact"));
+            ToolTipService::SetToolTip(_jumpDensity(), box_value(RS_(L"QuickJumpCompact")));
+            Automation::AutomationProperties::SetName(_jumpClose(), RS_(L"QuickJumpDismiss"));
+
             _backdrop().SizeChanged([weak = get_weak()](auto&&, const auto& e) {
                 if (const auto self = weak.get(); self && self->_currentMode == CommandPaletteMode::QuickJumpMode)
                 {
-                    self->_jumpPreview().Visibility(e.NewSize().Width >= 670 ? Visibility::Visible : Visibility::Collapsed);
+                    self->_layoutQuickJump(e.NewSize().Width, e.NewSize().Height);
                 }
             });
         }
+        _backdrop().MaxHeight(_jumpCompact ? 540 : 616);
+        _backdrop().MaxWidth(_jumpCompact ? 815 : 930);
+        _layoutQuickJump(_backdrop().ActualWidth(), _backdrop().ActualHeight());
         if (QuickJumpSource)
         {
             for (auto& entry : QuickJumpSource())
@@ -92,6 +352,49 @@ namespace winrt::TerminalApp::implementation
                 _jumpItems.emplace_back(winrt::make<FilteredCommand>(winrt::make<QuickJumpItem>(std::move(entry))));
             }
         }
+    }
+
+    void CommandPalette::_layoutQuickJump(const double width, const double height)
+    {
+        _jumpNarrow = width < 670;
+        const bool compact = _jumpCompact || height < 575;
+        const auto rowHeight = compact ? 44.0 : 56.0;
+        if (_jumpRowHeight != rowHeight)
+        {
+            _jumpRowHeight = rowHeight;
+            for (const auto& item : _filteredActions)
+            {
+                winrt::get_self<FilteredCommand>(item)->JumpRowHeight(rowHeight);
+            }
+        }
+        _jumpSearchRow().Margin(compact ? Thickness{ 13, 12, 13, 9 } : Thickness{ 17, 16, 17, 13 });
+        _jumpSearchRow().Height(compact ? 45 : 52);
+        _jumpDensity().Visibility(width < 500 ? Visibility::Collapsed : Visibility::Visible);
+        _jumpDensityGlyph().Glyph(_jumpCompact ? L"\xE740" : L"\xE73F");
+        _jumpScopeBar().Padding(compact ? Thickness{ 13, 0, 13, 10 } : Thickness{ 17, 0, 17, 14 });
+        // Keep short labels in narrow windows. Longer translations switch to
+        // the icon with its accessible name and tooltip.
+        const auto iconOnly = width < 340 || (width < 595 && RS_(L"QuickJumpWorkspaces").size() > 5);
+        for (const auto& child : _jumpScopes().Children())
+        {
+            const auto button = child.as<Primitives::ToggleButton>();
+            const auto content = button.Content().as<StackPanel>();
+            const auto caption = content.Children().GetAt(1).as<TextBlock>();
+            content.Children().GetAt(0).Visibility(width >= 750 || iconOnly ? Visibility::Visible : Visibility::Collapsed);
+            caption.Visibility(iconOnly ? Visibility::Collapsed : Visibility::Visible);
+            button.Padding(width < 600 ? Thickness{ 2, 0, 2, 0 } : Thickness{ 7, 1, 7, 1 });
+            button.FontSize(width < 480 ? 11 : 12.5);
+        }
+        _jumpPreview().Width(_jumpNarrow ? std::numeric_limits<double>::quiet_NaN() : width * 0.47);
+        Grid::SetColumn(_jumpPreview(), _jumpNarrow ? 0 : 1);
+        _jumpPreview().Margin(_jumpNarrow ? Thickness{ 12, 10, 12, 10 } : Thickness{ 2, 12, 15, 13 });
+        _jumpPreview().Padding(compact || width < 800 ? Thickness{ 14, 12, 14, 12 } : Thickness{ 20, 17, 20, 17 });
+        _jumpChart().Height(compact ? 60 : 77);
+        _jumpMetrics().Margin({ 0, compact ? 8.0 : 13.0, 0, 0 });
+        _jumpMetrics().Padding({ 0, compact ? 5.0 : 10.0, 0, 0 });
+        _jumpMetrics().Spacing(compact ? 0.0 : 2.0);
+        _jumpFooter().Padding(_jumpNarrow ? Thickness{ 8, 6, 8, 6 } : Thickness{ 18, 9, 16, 9 });
+        RefreshQuickJumpPreview();
     }
 
     void CommandPalette::AppendQuickJumpHistory(std::vector<JumpEntry> entries)
@@ -120,6 +423,7 @@ namespace winrt::TerminalApp::implementation
     void CommandPalette::_selectQuickJumpScope(const JumpScope scope)
     {
         _jumpScope = scope;
+        _jumpShowPreview = false;
         const auto text = _getTrimmedInput();
         if (!text.empty() && std::wstring_view{ L">@#/?~" }.find(text.front()) != std::wstring_view::npos)
         {
@@ -133,13 +437,43 @@ namespace winrt::TerminalApp::implementation
     void CommandPalette::_quickJumpClick(const IInspectable& sender, const RoutedEventArgs&)
     {
         const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>();
-        if (sender == _jumpOpen())
+        if (sender == _jumpClose())
+        {
+            _dismissPalette();
+        }
+        else if (sender == _jumpDensity())
+        {
+            _jumpCompact = !_jumpCompact;
+            _backdrop().MaxWidth(_jumpCompact ? 815 : 930);
+            _backdrop().MaxHeight(_jumpCompact ? 540 : 616);
+            _layoutQuickJump(_backdrop().ActualWidth(), _backdrop().ActualHeight());
+            _searchBox().Focus(FocusState::Programmatic);
+        }
+        else if (sender == _jumpPeek())
+        {
+            _jumpShowPreview = !_jumpShowPreview;
+            RefreshQuickJumpPreview();
+            _searchBox().Focus(FocusState::Programmatic);
+        }
+        else if (sender == _jumpNewTab() || sender == _jumpNewWorkspace())
+        {
+            _invokeQuickJump(row, sender == _jumpNewTab() ? JumpIntent::NewTab : JumpIntent::NewWorkspace);
+        }
+        else if (sender == _jumpOpen())
         {
             _dispatchCommand(row);
         }
         else if (sender == _jumpEdit() || sender == _jumpRemove())
         {
             _invokeQuickJump(row, sender == _jumpEdit() ? JumpIntent::Edit : JumpIntent::Remove);
+        }
+        else if (const auto button = sender.try_as<Button>())
+        {
+            const auto provider = unbox_value<hstring>(button.Tag());
+            _jumpScope = JumpScope::Usage;
+            _searchBox().Text(provider);
+            _searchBox().SelectAll();
+            _searchBox().Focus(FocusState::Programmatic);
         }
         else
         {
@@ -176,9 +510,12 @@ namespace winrt::TerminalApp::implementation
         NoMatchesText(scope == JumpScope::History && parsed.Text.empty() ? RS_(L"QuickJumpNoHistory") : RS_(L"CommandPalette_NoMatchesText/Text"));
         const hstring text{ (scope == JumpScope::Actions || scope == JumpScope::All) && parsed.Text == L"分屏" ? L"split" : parsed.Text };
         const auto pattern = std::make_shared<fzf::matcher::Pattern>(fzf::matcher::ParsePattern(text));
-        const auto append = [&](const winrt::TerminalApp::FilteredCommand& row) {
+        const auto append = [&](const winrt::TerminalApp::FilteredCommand& row, const hstring& alias = {}) {
             auto impl = winrt::get_self<FilteredCommand>(row);
             impl->UpdateFilter(pattern);
+            impl->JumpGroup({});
+            impl->JumpGroupGlyph(L"\xE721");
+            impl->JumpRowHeight(_jumpRowHeight);
             if (!text.empty())
             {
                 if (const auto entry = jumpEntry(row))
@@ -193,6 +530,13 @@ namespace winrt::TerminalApp::implementation
                         {
                             impl->Weight(std::max(row.Weight(), match->Score));
                         }
+                    }
+                }
+                else if (!alias.empty())
+                {
+                    if (const auto match = fzf::matcher::Match(alias, *pattern))
+                    {
+                        impl->Weight(std::max(row.Weight(), match->Score));
                     }
                 }
             }
@@ -227,12 +571,237 @@ namespace winrt::TerminalApp::implementation
                 {
                     continue;
                 }
+                // Localized descriptions for the common actions. Keep the original
+                // command and English search alias, including user key bindings.
+                if (!nested && !command.HasName() && !command.HasNestedCommands())
+                {
+                    const auto id = command.ID();
+                    if (const auto cached = _jumpLabels.find(id); cached != _jumpLabels.end())
+                    {
+                        append(cached->second, action.Item().Subtitle());
+                        continue;
+                    }
+                    const auto title = id == L"Terminal.SplitPaneRight" ? RS_(L"SplitPaneRightText") :
+                                       id == L"Terminal.SplitPaneLeft" ? RS_(L"SplitPaneLeftText") :
+                                       id == L"Terminal.SplitPaneUp" ? RS_(L"SplitPaneUpText") :
+                                       id == L"Terminal.SplitPaneDown" ? RS_(L"SplitPaneDownText") : hstring{};
+                    const auto description = !title.empty() ? RS_(L"QuickJumpSplitDescription") :
+                                             id == L"Terminal.OpenSettingsUI" ? RS_(L"QuickJumpSettingsDescription") :
+                                             id == L"Terminal.OpenWorkspaceNotificationCenter" ? RS_(L"QuickJumpAlertsDescription") : hstring{};
+                    if (!description.empty())
+                    {
+                        const auto item = winrt::make<ActionPaletteItem>(command, action.Item().KeyChordText(), title, description);
+                        const auto localized = winrt::make<FilteredCommand>(item);
+                        _jumpLabels.emplace(id, localized);
+                        append(localized, action.Item().Subtitle());
+                        continue;
+                    }
+                }
                 append(action);
             }
         }
         if (!text.empty())
         {
             std::stable_sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.Weight() > b.Weight(); });
+        }
+        if (!nested && scope == JumpScope::All && text.empty())
+        {
+            _orderJumpHome(results);
+        }
+        else if (!results.empty() && !nested)
+        {
+            winrt::get_self<FilteredCommand>(results.front())->JumpGroup(RS_(L"QuickJumpResults") + L" · " + to_hstring(results.size()));
+        }
+    }
+
+    void CommandPalette::_rememberJump(const winrt::TerminalApp::FilteredCommand& row)
+    {
+        const auto key = jumpKey(row);
+        if (!key.empty())
+        {
+            std::erase(_recentJumps, key);
+            _recentJumps.insert(_recentJumps.begin(), key);
+            if (_recentJumps.size() > 3)
+            {
+                _recentJumps.pop_back();
+            }
+        }
+    }
+
+    void CommandPalette::_orderJumpHome(std::vector<winrt::TerminalApp::FilteredCommand>& rows)
+    {
+        size_t next = 0;
+        const auto promote = [&](const auto& matches) {
+            auto start = rows.begin() + next;
+            const auto found = std::find_if(start, rows.end(), matches);
+            if (found != rows.end())
+            {
+                std::rotate(start, found, found + 1);
+                ++next;
+            }
+        };
+        for (const auto& key : _recentJumps)
+        {
+            promote([&](const auto& row) { return jumpKey(row) == key; });
+        }
+        const auto recent = next != 0;
+        if (!recent)
+        {
+            promote([](const auto& row) { const auto e = jumpEntry(row); return e && e->Provider == L"all"; });
+            const auto before = next;
+            promote([](const auto& row) { const auto e = jumpEntry(row); return e && e->Scope == JumpScope::Terminals && e->Icon == L"\xE968"; });
+            if (before == next)
+            {
+                promote([](const auto& row) { const auto e = jumpEntry(row); return e && e->Scope == JumpScope::Terminals; });
+            }
+            promote([](const auto& row) { const auto e = jumpEntry(row); return e && e->Directory; });
+        }
+        const auto commonStart = next;
+        for (const auto id : { L"Terminal.SplitPaneRight", L"Terminal.OpenWorkspaceNotificationCenter", L"Terminal.OpenSettingsUI",
+                               L"Terminal.OpenNewTab", L"Terminal.OpenNewWorkspace", L"Terminal.ToggleWorkspaceSidebar" })
+        {
+            promote([&](const auto& row) { return row.Item().Type() == PaletteItemType::Action && jumpKey(row) == id; });
+        }
+        const auto heading = [&](size_t i, const hstring& text, const hstring& glyph) {
+            if (i < rows.size())
+            {
+                const auto item = winrt::get_self<FilteredCommand>(rows[i]);
+                item->JumpGroupGlyph(glyph);
+                item->JumpGroup(text);
+            }
+        };
+        if (commonStart)
+        {
+            heading(0, recent ? RS_(L"QuickJumpRecent") : RS_(L"QuickJumpAccess"), recent ? L"\xE81C" : L"\xE734");
+        }
+        if (next > commonStart)
+        {
+            heading(commonStart, RS_(L"QuickJumpCommon"), L"\xE945");
+        }
+        heading(next, RS_(L"QuickJumpMore"), L"\xE8FD");
+    }
+
+    void CommandPalette::_renderJumpMetrics(const JumpPreview& preview)
+    {
+        const auto chart = _jumpChart();
+        const auto ticks = _jumpTicks();
+        const auto metrics = _jumpMetrics();
+        chart.Children().Clear();
+        chart.ColumnDefinitions().Clear();
+        ticks.Children().Clear();
+        ticks.ColumnDefinitions().Clear();
+        metrics.Children().Clear();
+        _jumpTrend().Visibility(preview.Trend.empty() ? Visibility::Collapsed : Visibility::Visible);
+        metrics.Visibility(preview.Metrics.empty() ? Visibility::Collapsed : Visibility::Visible);
+        if (preview.Trend.empty())
+        {
+            return;
+        }
+
+        const auto peak = *std::max_element(preview.Trend.begin(), preview.Trend.end());
+        const auto normalBrush = Resources().Lookup(box_value(L"JumpBar")).as<Media::Brush>();
+        const auto peakBrush = Resources().Lookup(box_value(L"JumpPeak")).as<Media::Brush>();
+        int index = 0;
+        for (const auto value : preview.Trend)
+        {
+            column(chart);
+            Border bar;
+            bar.Background(value == peak ? peakBrush : normalBrush);
+            bar.CornerRadius({ 3, 3, 0, 0 });
+            bar.VerticalAlignment(VerticalAlignment::Bottom);
+            bar.Height(peak ? (chart.Height() - 2) * static_cast<double>(value) / static_cast<double>(peak) : 0);
+            ToolTipService::SetToolTip(bar, box_value(to_hstring(value) + L" tokens"));
+            Grid::SetColumn(bar, index++);
+            chart.Children().Append(bar);
+        }
+        const auto hourly = _jumpRange == L"24h";
+        const int intervals = hourly ? 4 : 3;
+        for (int i = 0; i <= intervals; ++i)
+        {
+            column(ticks);
+            const auto offset = static_cast<int>(preview.Trend.size()) * (intervals - i) / intervals;
+            const auto text = label(i == intervals ? RS_(L"QuickJumpNow") : L"−" + to_hstring(offset) + (hourly ? L"h" : L"d"), 11);
+            text.HorizontalAlignment(i == 0 ? HorizontalAlignment::Left : i == intervals ? HorizontalAlignment::Right : HorizontalAlignment::Center);
+            Grid::SetColumn(text, i);
+            ticks.Children().Append(text);
+        }
+
+        const auto metricHeight = _jumpRowHeight < 50 ? 25.0 : 31.0;
+        const auto addRow = [&](const JumpMetric& metric, bool header) {
+            Grid line;
+            line.ColumnSpacing(8);
+            line.Height(header ? 21 : metricHeight);
+            column(line, metric.Provider.empty() && !header ? 118 : 76, GridUnitType::Pixel);
+            column(line);
+            column(line, metric.Value.empty() ? 0 : 55, GridUnitType::Pixel);
+            column(line, 46, GridUnitType::Pixel);
+            const auto color = metric.Provider.empty() ? mint : providerColor(metric.Provider);
+            const auto name = label(metric.Label, header ? 11.5 : 12.5, header ? muted : Color{ 255, 218, 227, 245 });
+            if (!header)
+            {
+                if (!metric.Provider.empty())
+                {
+                    name.Margin({ 14, 0, 0, 0 });
+                    Border dot;
+                    dot.Width(8);
+                    dot.Height(8);
+                    dot.CornerRadius({ 3, 3, 3, 3 });
+                    dot.HorizontalAlignment(HorizontalAlignment::Left);
+                    dot.Background(Brush{ color });
+                    line.Children().Append(dot);
+                }
+                Grid track;
+                track.Height(5);
+                track.Background(Brush{ Color{ 255, 34, 41, 56 } });
+                track.CornerRadius({ 3, 3, 3, 3 });
+                const auto percent = std::clamp(metric.Percent, 0.0, 100.0);
+                column(track, percent);
+                column(track, 100.0 - percent);
+                Border fill;
+                fill.CornerRadius({ 3, 3, 3, 3 });
+                fill.Background(Brush{ color });
+                track.Children().Append(fill);
+                Grid::SetColumn(track, 1);
+                line.Children().Append(track);
+            }
+            line.Children().Append(name);
+            const auto tokens = label(metric.Value, 12, header ? muted : Color{ 255, 218, 227, 245 });
+            const auto share = label(header ? RS_(L"QuickJumpShare") : hstring{ fmt::format(L"{:.1f}%", metric.Percent) }, 12);
+            tokens.HorizontalAlignment(HorizontalAlignment::Right);
+            share.HorizontalAlignment(HorizontalAlignment::Right);
+            Grid::SetColumn(tokens, 2);
+            Grid::SetColumn(share, 3);
+            line.Children().Append(tokens);
+            line.Children().Append(share);
+            if (!metric.Provider.empty())
+            {
+                Button button;
+                button.Style(Resources().Lookup(box_value(L"JumpButton")).as<Windows::UI::Xaml::Style>());
+                button.Height(metricHeight);
+                button.Padding({ 0, 0, 0, 0 });
+                button.BorderThickness({ 0, 0, 0, 0 });
+                button.Background(Brush{ Color{} });
+                button.HorizontalAlignment(HorizontalAlignment::Stretch);
+                button.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+                button.Content(line);
+                button.Tag(box_value(metric.Provider));
+                button.Click({ get_weak(), &CommandPalette::_quickJumpClick });
+                Automation::AutomationProperties::SetName(button, metric.Label + L" " + metric.Value + L" tokens");
+                metrics.Children().Append(button);
+            }
+            else
+            {
+                metrics.Children().Append(line);
+            }
+        };
+
+        if (!preview.Metrics.empty() && !preview.Metrics.front().Provider.empty())
+        {
+            addRow({ RS_(L"QuickJumpTools"), L"Tokens", 0, {} }, true);
+        }
+        for (const auto& metric : preview.Metrics)
+        {
+            addRow(metric, false);
         }
     }
 
@@ -242,20 +811,33 @@ namespace winrt::TerminalApp::implementation
         {
             return;
         }
-        const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>();
+        const auto list = _filteredActionsView();
+        const auto row = list.SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>();
         const auto entry = jumpEntry(row);
         const auto directory = entry && entry->Directory;
         const auto usage = entry && entry->Scope == JumpScope::Usage;
+        const auto showDetail = row && (!_jumpNarrow || _jumpShowPreview);
+        list.Visibility(showDetail && _jumpNarrow ? Visibility::Collapsed : Visibility::Visible);
+        _jumpPreview().Visibility(showDetail ? Visibility::Visible : Visibility::Collapsed);
+        _jumpPeek().Visibility(row && _jumpNarrow ? Visibility::Visible : Visibility::Collapsed);
+        _jumpPeek().Content(box_value(_jumpShowPreview ? RS_(L"QuickJumpBack") : RS_(L"QuickJumpPreview")));
         _jumpEdit().Visibility(directory ? Visibility::Visible : Visibility::Collapsed);
         _jumpRemove().Visibility(directory && entry->Favorite ? Visibility::Visible : Visibility::Collapsed);
         _jumpEdit().Content(box_value(entry && entry->Favorite ? RS_(L"QuickJumpEdit") : RS_(L"QuickJumpBookmark")));
         _jumpRemove().Content(box_value(RS_(L"QuickJumpRemove")));
-        _jumpOpen().Content(box_value(usage ? RS_(L"QuickJumpDetails") : RS_(L"QuickJumpOpen")));
+        const auto action = usage ? RS_(L"QuickJumpSee") :
+                            directory ? RS_(L"QuickJumpJump") :
+                            entry && (entry->Scope == JumpScope::Workspaces || entry->Scope == JumpScope::Terminals) ? RS_(L"QuickJumpFocus") :
+                            !entry ? RS_(L"QuickJumpExecute") : RS_(L"QuickJumpOpen");
+        _jumpOpen().Content(box_value(action));
         _jumpOpen().IsEnabled(row != nullptr);
-        _jumpHint().Text(directory ? RS_(L"QuickJumpDirectoryHint") : RS_(L"QuickJumpHint"));
-        _jumpPreview().Visibility(_backdrop().ActualWidth() >= 670 ? Visibility::Visible : Visibility::Collapsed);
-        _jumpPeriods().Visibility(usage ? Visibility::Visible : Visibility::Collapsed);
-        _jumpTitle().Text(row ? row.Item().Name() : hstring{});
+        _jumpCount().Visibility(_jumpNarrow && directory ? Visibility::Collapsed : Visibility::Visible);
+        _jumpCount().Text(hstring{ fmt::format(L"{} / {}", list.SelectedIndex() + 1, _filteredActions.Size()) });
+        _jumpKeys().Visibility(_jumpNarrow || directory ? Visibility::Collapsed : Visibility::Visible);
+        _jumpDirectoryKeys().Visibility(directory && !_jumpNarrow ? Visibility::Visible : Visibility::Collapsed);
+        _jumpPeriodBar().Visibility(usage ? Visibility::Visible : Visibility::Collapsed);
+        _jumpTitle().Text(entry && entry->Provider == L"all" ? RS_(L"QuickJumpTrend") : row ? row.Item().Name() : hstring{});
+        _jumpPreviewIcon().Glyph(usage ? L"\xE9D9" : row ? row.JumpGlyph() : hstring{});
         JumpPreview preview;
         if (entry && entry->Preview)
         {
@@ -264,38 +846,20 @@ namespace winrt::TerminalApp::implementation
         else if (row)
         {
             preview.Details = row.Item().Subtitle();
-            preview.Summary = row.Item().KeyChordText();
+            preview.Summary = row.JumpBadge();
         }
         _jumpSummary().Text(preview.Summary);
+        _jumpSummary().FontSize(usage ? 31 : 18);
         _jumpSummary().Visibility(preview.Summary.empty() ? Visibility::Collapsed : Visibility::Visible);
         _jumpDetails().Text(preview.Details);
-        _jumpChart().Visibility(preview.Trend.empty() ? Visibility::Collapsed : Visibility::Visible);
+        _jumpDetails().Visibility(preview.Details.empty() ? Visibility::Collapsed : Visibility::Visible);
+        _jumpUnit().Text(usage && !preview.Summary.empty() ? L"tokens" : L"");
+        _jumpEstimate().Text(preview.Estimate.empty() ? hstring{} : RS_(L"QuickJumpEstimate") + L" " + preview.Estimate);
         if (usage)
         {
-            selectButton(_jumpPeriods(), _jumpRange == L"30d" ? 2u : _jumpRange == L"7d" ? 1u : 0u);
+            selectButton(_jumpPeriods(), _jumpRange == L"30d" ? 2u : _jumpRange == L"7d" ? 1u : 0u, true);
         }
-        if (!preview.Trend.empty())
-        {
-            const auto chart = _jumpChart();
-            chart.Children().Clear();
-            chart.ColumnDefinitions().Clear();
-            const auto peak = *std::max_element(preview.Trend.begin(), preview.Trend.end());
-            const Media::SolidColorBrush brush{ Windows::UI::ColorHelper::FromArgb(255, 92, 178, 219) };
-            int index = 0;
-            for (const auto value : preview.Trend)
-            {
-                ColumnDefinition col;
-                col.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
-                chart.ColumnDefinitions().Append(col);
-                Border bar;
-                bar.Background(brush);
-                bar.CornerRadius({ 2, 2, 0, 0 });
-                bar.VerticalAlignment(VerticalAlignment::Bottom);
-                bar.Height(peak ? 64.0 * static_cast<double>(value) / static_cast<double>(peak) : 0);
-                Grid::SetColumn(bar, index++);
-                chart.Children().Append(bar);
-            }
-        }
+        _renderJumpMetrics(preview);
     }
 
     void CommandPalette::_invokeQuickJump(const winrt::TerminalApp::FilteredCommand& row, const JumpIntent intent)
@@ -306,6 +870,10 @@ namespace winrt::TerminalApp::implementation
             const auto invoke = entry->Invoke;
             const auto range = _jumpRange;
             const auto target = entry->Directory ? intent : JumpIntent::Open;
+            if (intent != JumpIntent::Remove && intent != JumpIntent::Edit)
+            {
+                _rememberJump(row);
+            }
             _close();
             invoke(target, range);
         }

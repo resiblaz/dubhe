@@ -30,7 +30,11 @@ Replace it with `"tabLayout": "workspaceSidebar"`. If both keys exist, `tabLayou
 
 ## Quick jump
 
-Press `Alt+J` or choose **Quick jump** in the new tab menu. Type a search, use the arrow keys to preview a result and press `Enter` to open it. `Esc` dismisses the palette. `Tab` and `Shift+Tab` cycle through categories. The standard command palette remains available on `Ctrl+Shift+P`.
+Press `Alt+J`, click **Quick jump** on the workspace tab bar or choose it from the new tab menu. Type a search, use the arrow keys to preview a result and press `Enter` to open it. `Tab` and `Shift+Tab` cycle through categories. The standard command palette remains available on `Ctrl+Shift+P`.
+
+The button beside the search box switches between standard and compact layouts. In a narrow window, select **Preview** to inspect a result and press `Esc` to return to the list. Press `Esc` again to dismiss the palette. Recently used shortcuts are scoped to the window. Notifications and session titles stay out of the initial list.
+
+Select a time range in the usage preview to switch the chart and tool breakdown together. Select a tool to inspect its available quota windows, then press `Enter` for the full usage view.
 
 | Search | Result |
 | --- | --- |

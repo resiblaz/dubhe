@@ -1819,4 +1819,79 @@
   <data name="QuickJumpNoHistory" xml:space="preserve">
     <value>未找到可用的 Codex 会话索引。</value>
   </data>
+  <data name="QuickJumpAccess" xml:space="preserve">
+    <value>快捷访问</value>
+  </data>
+  <data name="QuickJumpRecent" xml:space="preserve">
+    <value>最近使用</value>
+  </data>
+  <data name="QuickJumpCommon" xml:space="preserve">
+    <value>常用功能</value>
+  </data>
+  <data name="QuickJumpMore" xml:space="preserve">
+    <value>更多结果</value>
+  </data>
+  <data name="QuickJumpResults" xml:space="preserve">
+    <value>搜索结果</value>
+  </data>
+  <data name="QuickJumpCompact" xml:space="preserve">
+    <value>切换紧凑布局</value>
+  </data>
+  <data name="QuickJumpSelect" xml:space="preserve">
+    <value>选择</value>
+  </data>
+  <data name="QuickJumpFilter" xml:space="preserve">
+    <value>切换分类</value>
+  </data>
+  <data name="QuickJumpDismiss" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="QuickJumpPreview" xml:space="preserve">
+    <value>预览</value>
+  </data>
+  <data name="QuickJumpBack" xml:space="preserve">
+    <value>返回</value>
+  </data>
+  <data name="QuickJumpTrend" xml:space="preserve">
+    <value>用量趋势</value>
+  </data>
+  <data name="QuickJumpTools" xml:space="preserve">
+    <value>工具分布</value>
+  </data>
+  <data name="QuickJumpShare" xml:space="preserve">
+    <value>占比</value>
+  </data>
+  <data name="QuickJumpNow" xml:space="preserve">
+    <value>现在</value>
+  </data>
+  <data name="QuickJumpOpenTab" xml:space="preserve">
+    <value>新终端</value>
+  </data>
+  <data name="QuickJumpOpenWork" xml:space="preserve">
+    <value>新工作区</value>
+  </data>
+  <data name="QuickJumpJump" xml:space="preserve">
+    <value>跳转目录  ↵</value>
+  </data>
+  <data name="QuickJumpFocus" xml:space="preserve">
+    <value>切换  ↵</value>
+  </data>
+  <data name="QuickJumpSee" xml:space="preserve">
+    <value>查看明细  ↵</value>
+  </data>
+  <data name="QuickJumpLaunch" xml:space="preserve">
+    <value>快捷面板</value>
+  </data>
+  <data name="QuickJumpExecute" xml:space="preserve">
+    <value>执行  ↵</value>
+  </data>
+  <data name="QuickJumpSplitDescription" xml:space="preserve">
+    <value>在当前终端创建分屏</value>
+  </data>
+  <data name="QuickJumpSettingsDescription" xml:space="preserve">
+    <value>管理外观、配置文件和快捷键</value>
+  </data>
+  <data name="QuickJumpAlertsDescription" xml:space="preserve">
+    <value>查看通知并跳到来源终端</value>
+  </data>
 </root>

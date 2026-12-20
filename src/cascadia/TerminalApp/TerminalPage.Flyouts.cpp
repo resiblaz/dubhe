@@ -289,9 +289,14 @@ namespace winrt::TerminalApp::implementation
                 }
             });
             newTabFlyout.Items().Append(quickJump);
-            if (const auto chord = actionMap.GetKeyBindingForAction(L"Terminal.QuickJump"))
+            const auto quickJumpChord = actionMap.GetKeyBindingForAction(L"Terminal.QuickJump");
+            const auto quickJumpKey = KeyChordSerialization::ToString(quickJumpChord);
+            WorkspaceQuickJumpKey().Text(quickJumpKey);
+            WorkspaceQuickJumpKeycap().Visibility(!quickJumpKey.empty() && _workspaceSurfaceTabBar.ActualWidth() >= 520 ? Visibility::Visible : Visibility::Collapsed);
+            ToolTipService::SetToolTip(WorkspaceQuickJumpButton(), box_value(quickJump.Text() + L"  " + quickJumpKey));
+            if (quickJumpChord)
             {
-                _SetAcceleratorForMenuItem(quickJump, chord);
+                _SetAcceleratorForMenuItem(quickJump, quickJumpChord);
             }
 
             // Create the command palette button.

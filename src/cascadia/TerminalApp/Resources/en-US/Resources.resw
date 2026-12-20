@@ -1888,4 +1888,79 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="QuickJumpNoHistory" xml:space="preserve">
     <value>No indexed Codex sessions were found.</value>
   </data>
+  <data name="QuickJumpAccess" xml:space="preserve">
+    <value>Quick access</value>
+  </data>
+  <data name="QuickJumpRecent" xml:space="preserve">
+    <value>Recently used</value>
+  </data>
+  <data name="QuickJumpCommon" xml:space="preserve">
+    <value>Common actions</value>
+  </data>
+  <data name="QuickJumpMore" xml:space="preserve">
+    <value>More results</value>
+  </data>
+  <data name="QuickJumpResults" xml:space="preserve">
+    <value>Search results</value>
+  </data>
+  <data name="QuickJumpCompact" xml:space="preserve">
+    <value>Toggle compact layout</value>
+  </data>
+  <data name="QuickJumpSelect" xml:space="preserve">
+    <value>Select</value>
+  </data>
+  <data name="QuickJumpFilter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="QuickJumpDismiss" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="QuickJumpPreview" xml:space="preserve">
+    <value>Preview</value>
+  </data>
+  <data name="QuickJumpBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="QuickJumpTrend" xml:space="preserve">
+    <value>Usage trend</value>
+  </data>
+  <data name="QuickJumpTools" xml:space="preserve">
+    <value>By tool</value>
+  </data>
+  <data name="QuickJumpShare" xml:space="preserve">
+    <value>Share</value>
+  </data>
+  <data name="QuickJumpNow" xml:space="preserve">
+    <value>Now</value>
+  </data>
+  <data name="QuickJumpOpenTab" xml:space="preserve">
+    <value>New terminal</value>
+  </data>
+  <data name="QuickJumpOpenWork" xml:space="preserve">
+    <value>New workspace</value>
+  </data>
+  <data name="QuickJumpJump" xml:space="preserve">
+    <value>Go to folder  ↵</value>
+  </data>
+  <data name="QuickJumpFocus" xml:space="preserve">
+    <value>Switch  ↵</value>
+  </data>
+  <data name="QuickJumpSee" xml:space="preserve">
+    <value>Details  ↵</value>
+  </data>
+  <data name="QuickJumpLaunch" xml:space="preserve">
+    <value>Quick jump</value>
+  </data>
+  <data name="QuickJumpExecute" xml:space="preserve">
+    <value>Run  ↵</value>
+  </data>
+  <data name="QuickJumpSplitDescription" xml:space="preserve">
+    <value>Open a new pane beside the active one</value>
+  </data>
+  <data name="QuickJumpSettingsDescription" xml:space="preserve">
+    <value>Appearance, profiles and key bindings</value>
+  </data>
+  <data name="QuickJumpAlertsDescription" xml:space="preserve">
+    <value>View notifications and go to their source</value>
+  </data>
 </root>

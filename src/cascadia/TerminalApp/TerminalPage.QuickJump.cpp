@@ -217,42 +217,38 @@ namespace winrt::TerminalApp::implementation
         {
             fill(snapshot.Buckets24h);
         }
-        preview.Summary = hstring{ WorkspaceUsageInspector::FormatTokens(breakdown.TotalTokens) } + L" tokens";
-        std::wstring details = fmt::format(L"{}  ~{}\n{}  {}%\n", RS_(L"QuickJumpEstimate"),
-                                           WorkspaceUsageInspector::FormatUsd(breakdown.EstimatedCostUsd),
-                                           RS_(L"QuickJumpCache"), breakdown.CacheHitPercent());
-        const auto add = [&](const UsageProviderSummary& agent, std::wstring_view name) {
+        preview.Summary = hstring{ WorkspaceUsageInspector::FormatTokens(breakdown.TotalTokens) };
+        preview.Estimate = hstring{ WorkspaceUsageInspector::FormatUsd(breakdown.EstimatedCostUsd) };
+        const auto add = [&](const UsageProviderSummary& agent, const hstring& name) {
             if (provider == L"all")
             {
-                details.append(fmt::format(L"\n{}   {}", name, WorkspaceUsageInspector::FormatTokens(snapshot.BreakdownFor(range, agent.Provider).TotalTokens)));
-                if (agent.PrimaryLimit.Valid && !agent.IsThirdPartyEndpoint)
-                {
-                    details.append(fmt::format(L"  ·  {} {:.0f}%", RS_(L"QuickJumpQuota"), std::clamp(100.0 - agent.PrimaryLimit.UsedPercent, 0.0, 100.0)));
-                }
+                const auto tokens = snapshot.BreakdownFor(range, agent.Provider).TotalTokens;
+                const auto percent = breakdown.TotalTokens ? 100.0 * static_cast<double>(tokens) / static_cast<double>(breakdown.TotalTokens) : 0.0;
+                preview.Metrics.push_back({ name, hstring{ WorkspaceUsageInspector::FormatTokens(tokens) }, percent, hstring{ agent.Provider } });
             }
             else if (provider == agent.Provider)
             {
                 if (agent.IsThirdPartyEndpoint || (!agent.PrimaryLimit.Valid && !agent.SecondaryLimit.Valid))
                 {
-                    details.append(L"\n").append(RS_(L"QuickJumpNoQuota"));
+                    preview.Details = RS_(L"QuickJumpNoQuota");
                     return;
                 }
                 for (const auto& limit : { agent.PrimaryLimit, agent.SecondaryLimit })
                 {
                     if (limit.Valid)
                     {
-                        details.append(fmt::format(L"\n{}  {}   {:.0f}%", RS_(L"QuickJumpQuota"),
-                                                   limit.WindowMinutes % 60 ? fmt::format(L"{}m", limit.WindowMinutes) : fmt::format(L"{}h", limit.WindowMinutes / 60),
-                                                   std::clamp(100.0 - limit.UsedPercent, 0.0, 100.0)));
+                        const auto remaining = std::clamp(100.0 - limit.UsedPercent, 0.0, 100.0);
+                        const auto window = limit.WindowMinutes % 60 ? fmt::format(L"{}m", limit.WindowMinutes) : fmt::format(L"{}h", limit.WindowMinutes / 60);
+                        preview.Metrics.push_back({ hstring{ window } + L" " + RS_(L"QuickJumpQuota"), {}, remaining, {} });
                     }
                 }
+                preview.Details = RS_(L"QuickJumpCache") + L"  " + to_hstring(breakdown.CacheHitPercent()) + L"%";
             }
         };
         add(snapshot.Codex, L"Codex");
         add(snapshot.Claude, L"Claude");
         add(snapshot.Agy, L"AGY");
         add(snapshot.Dsh, L"DSH");
-        preview.Details = hstring{ details };
         return preview;
     }
 
@@ -288,7 +284,8 @@ namespace winrt::TerminalApp::implementation
                             return page->_QuickJumpUsage(provider, range);
                         }
                         return JumpPreview{};
-                    }
+                    },
+                    .Provider = provider
                 });
             };
             addUsage(L"all", RS_(L"QuickJumpUsage"));
@@ -332,7 +329,8 @@ namespace winrt::TerminalApp::implementation
                     return JumpPreview{ {}, path + L"\n\n" + (page && page->_CanJumpInPlace() ? RS_(L"QuickJumpInPlace") : RS_(L"QuickJumpNewTab")), {} };
                 },
                 .Directory = true,
-                .Favorite = favorite
+                .Favorite = favorite,
+                .Identity = path
             });
         };
         const auto state = ApplicationState::SharedInstance();
@@ -387,7 +385,8 @@ namespace winrt::TerminalApp::implementation
                     {
                         page->OpenWorkspaceSnapshot(id, false);
                     }
-                }
+                },
+                .Identity = L"snapshot:" + to_hstring(snapshot.Id())
             });
         }
 
@@ -409,7 +408,8 @@ namespace winrt::TerminalApp::implementation
                 },
                 .Preview = [workspace](auto) {
                     return JumpPreview{ workspace.GitBranch(), workspace.WorkingDirectory() + L"\n" + workspace.ListeningPortsTooltip(), {} };
-                }
+                },
+                .Identity = to_hstring(workspace.WorkspaceId())
             });
             for (const auto& note : workspace.Notifications())
             {
@@ -434,6 +434,8 @@ namespace winrt::TerminalApp::implementation
         {
             const auto workspace = _WorkspaceItemForTab(tab);
             const auto title = workspace ? workspace.Title() : hstring{};
+            const auto surfaceId = workspace ? winrt::get_self<WorkspaceItemViewModel>(workspace)->SurfaceIdForTab(tab) : guid{};
+            const auto surfaceKey = surfaceId != guid{} ? to_hstring(surfaceId) : hstring{};
             const auto subtitle = title.empty() ? tab.WorkingDirectory() : title + L" · " + tab.WorkingDirectory();
             const auto select = [weak, target = winrt::make_weak(tab)](auto, auto) {
                 if (const auto page = weak.get())
@@ -451,7 +453,8 @@ namespace winrt::TerminalApp::implementation
                 .Icon = L"\xE756",
                 .Keywords = RS_(L"QuickJumpTerminals") + L" terminal tab " + title + L" " + tab.Title(),
                 .Hint = tab.SwitchShortcutText(),
-                .Invoke = select
+                .Invoke = select,
+                .Identity = surfaceKey
             });
             addDirectory(tab.WorkingDirectory(), false);
 
@@ -483,7 +486,8 @@ namespace winrt::TerminalApp::implementation
                                             _GetTabImpl(surface)->FocusPane(*paneId);
                                         }
                                     }
-                                }
+                                },
+                                .Identity = surfaceKey + L":" + to_hstring(port)
                             });
                         }
                     }

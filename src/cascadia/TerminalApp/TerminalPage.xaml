@@ -274,6 +274,21 @@
                             Content="&#xE756;"
                             FontFamily="{ThemeResource SymbolThemeFontFamily}"
                             FontSize="13" />
+                    <Button x:Name="WorkspaceQuickJumpButton" Grid.Column="2"
+                            Height="28" MinHeight="0" MinWidth="0"
+                            Margin="2,3,10,3" Padding="9,0"
+                            Background="#1E2C43" BorderBrush="#384F72"
+                            BorderThickness="1" CornerRadius="7" Foreground="#BFDAFF">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="13" Glyph="&#xE721;" />
+                            <TextBlock x:Name="WorkspaceQuickJumpLabel" FontSize="12" VerticalAlignment="Center" />
+                            <Border x:Name="WorkspaceQuickJumpKeycap" Padding="5,0"
+                                    Background="#0CFFFFFF" BorderBrush="#21FFFFFF" BorderThickness="1"
+                                    CornerRadius="4" Height="19" VerticalAlignment="Center">
+                                <TextBlock x:Name="WorkspaceQuickJumpKey" FontSize="11" VerticalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Border>
 

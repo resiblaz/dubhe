@@ -26,6 +26,7 @@ namespace winrt::TerminalApp::implementation
 
         _itemTemplateSelector = Resources().Lookup(winrt::box_value(L"PaletteItemTemplateSelector")).try_as<PaletteItemTemplateSelector>();
         _listItemTemplate = Resources().Lookup(winrt::box_value(L"ListItemTemplate")).try_as<DataTemplate>();
+        _jumpItemTemplate = Resources().Lookup(winrt::box_value(L"JumpItemTemplate")).as<DataTemplate>();
 
         _filteredActions = winrt::single_threaded_observable_vector<winrt::TerminalApp::FilteredCommand>();
         _nestedActionStack = winrt::single_threaded_vector<winrt::TerminalApp::FilteredCommand>();
@@ -58,6 +59,10 @@ namespace winrt::TerminalApp::implementation
                 else
                 {
                     _filteredActionsView().SelectedIndex(0);
+                    if (_currentMode == CommandPaletteMode::QuickJumpMode)
+                    {
+                        RefreshQuickJumpPreview();
+                    }
                     _searchBox().Focus(FocusState::Programmatic);
                 }
 
@@ -356,6 +361,14 @@ namespace winrt::TerminalApp::implementation
         }
         else if (key == VirtualKey::Escape)
         {
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpNarrow && _jumpShowPreview)
+            {
+                _jumpShowPreview = false;
+                RefreshQuickJumpPreview();
+                _searchBox().Focus(FocusState::Programmatic);
+                e.Handled(true);
+                return;
+            }
             // Dismiss the palette if the text is empty; otherwise, clear the
             // search string.
             if (_searchBox().Text().empty() || _currentMode == CommandPaletteMode::QuickJumpMode)
@@ -544,6 +557,13 @@ namespace winrt::TerminalApp::implementation
         const auto selectedCommand = e.ClickedItem();
         if (const auto filteredCommand = selectedCommand.try_as<winrt::TerminalApp::FilteredCommand>())
         {
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpNarrow)
+            {
+                _filteredActionsView().SelectedItem(filteredCommand);
+                _jumpShowPreview = true;
+                RefreshQuickJumpPreview();
+                return;
+            }
             _dispatchCommand(filteredCommand);
         }
     }
@@ -626,6 +646,17 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::_listItemSelectionChanged(const Windows::Foundation::IInspectable& /*sender*/, const Windows::UI::Xaml::Controls::SelectionChangedEventArgs& e)
     {
+        if (_currentMode == CommandPaletteMode::QuickJumpMode)
+        {
+            for (const auto& item : e.RemovedItems())
+            {
+                winrt::get_self<FilteredCommand>(item.as<winrt::TerminalApp::FilteredCommand>())->JumpSelected(false);
+            }
+            for (const auto& item : e.AddedItems())
+            {
+                winrt::get_self<FilteredCommand>(item.as<winrt::TerminalApp::FilteredCommand>())->JumpSelected(true);
+            }
+        }
         // We don't care about...
         // - CommandlineMode: it doesn't have any selectable items in the list view
         // - TabSwitchMode: focus and selected item are in sync
@@ -805,6 +836,10 @@ namespace winrt::TerminalApp::implementation
                 {
                     // First stash the search text length, because _close will clear this.
                     const auto searchTextLength = _searchBox().Text().size();
+                    if (_currentMode == CommandPaletteMode::QuickJumpMode && !_nestedActionStack.Size())
+                    {
+                        _rememberJump(filteredCommand);
+                    }
 
                     // An action from the root command list has depth=0
                     const auto nestedCommandDepth = _nestedActionStack.Size();
@@ -949,7 +984,7 @@ namespace winrt::TerminalApp::implementation
     // - <unused>
     // Return Value:
     // - <none>
-    void CommandPalette::_filterTextChanged(const IInspectable& /*sender*/,
+    void CommandPalette::_filterTextChanged(const IInspectable& sender,
                                             const Windows::UI::Xaml::RoutedEventArgs& /*args*/)
     {
         // GH#18737: Only respond to this change if we are visible:
@@ -971,6 +1006,15 @@ namespace winrt::TerminalApp::implementation
         if (_currentMode == CommandPaletteMode::TabSwitchMode)
         {
             return;
+        }
+
+        if (sender && sender != _searchBox())
+        {
+            return;
+        }
+        if (sender && _currentMode == CommandPaletteMode::QuickJumpMode && _jumpNarrow)
+        {
+            _jumpShowPreview = false;
         }
 
         if (_currentMode == CommandPaletteMode::CommandlineMode)
@@ -1079,6 +1123,7 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::_populateCommands()
     {
+        _jumpLabels.clear();
         _allCommands.Clear();
         if (_actionMap)
         {
@@ -1406,7 +1451,7 @@ namespace winrt::TerminalApp::implementation
         const Windows::UI::Xaml::Controls::ListViewBase& /*sender*/,
         const Windows::UI::Xaml::Controls::ChoosingItemContainerEventArgs& args)
     {
-        const auto dataTemplate = _itemTemplateSelector.SelectTemplate(args.Item());
+        const auto dataTemplate = _currentMode == CommandPaletteMode::QuickJumpMode ? _jumpItemTemplate : _itemTemplateSelector.SelectTemplate(args.Item());
         const auto itemContainer = args.ItemContainer();
         if (itemContainer && itemContainer.ContentTemplate() == dataTemplate)
         {
@@ -1431,6 +1476,19 @@ namespace winrt::TerminalApp::implementation
                 ElementFactoryGetArgs factoryArgs{};
                 const auto listViewItem = _listItemTemplate.GetElement(factoryArgs).try_as<Controls::ListViewItem>();
                 listViewItem.ContentTemplate(dataTemplate);
+                if (dataTemplate == _jumpItemTemplate)
+                {
+                    listViewItem.Style(Resources().Lookup(box_value(L"JumpContainerStyle")).as<Windows::UI::Xaml::Style>());
+                    // PointerMoved avoids changing the keyboard selection when the list
+                    // is scrolled or filtered underneath a stationary mouse pointer.
+                    listViewItem.PointerMoved([weak = get_weak()](const IInspectable& sender, const Input::PointerRoutedEventArgs& e) {
+                        if (const auto self = weak.get(); self && self->_currentMode == CommandPaletteMode::QuickJumpMode &&
+                            e.Pointer().PointerDeviceType() == Windows::Devices::Input::PointerDeviceType::Mouse)
+                        {
+                            self->_filteredActionsView().SelectedItem(sender.as<ListViewItem>().Content());
+                        }
+                    });
+                }
 
                 if (dataTemplate == _itemTemplateSelector.NestedItemTemplate())
                 {

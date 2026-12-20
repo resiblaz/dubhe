@@ -16,5 +16,12 @@ namespace TerminalApp
         IVector<HighlightedRun> SubtitleHighlights { get; };
         Boolean HasSubtitle { get; };
         Int32 Weight;
+        String JumpGroup { get; };
+        String JumpGroupGlyph { get; };
+        Double JumpRowHeight { get; };
+        String JumpGlyph { get; };
+        String JumpBadge { get; };
+        Windows.UI.Color JumpAccent { get; };
+        Boolean JumpSelected { get; };
     }
 }

@@ -28,9 +28,15 @@ namespace winrt::TerminalApp::implementation
         public winrt::implements<ActionPaletteItem, IPaletteItem, winrt::Windows::UI::Xaml::Data::INotifyPropertyChanged>,
         BasePaletteItem<ActionPaletteItem, winrt::TerminalApp::PaletteItemType::Action>
     {
-        ActionPaletteItem(const Microsoft::Terminal::Settings::Model::Command& command, const winrt::hstring keyChordText) :
-            _Command{ command }, _name{ command.Name() }, _keyChordText{ keyChordText }
+        ActionPaletteItem(const Microsoft::Terminal::Settings::Model::Command& command, const winrt::hstring keyChordText,
+                          const winrt::hstring& displayName = {}, const winrt::hstring& description = {}) :
+            _Command{ command }, _name{ displayName.empty() ? command.Name() : displayName }, _keyChordText{ keyChordText }
         {
+            if (!description.empty())
+            {
+                _subtitle = description;
+                return;
+            }
             static bool shouldShowSubtitles = [] {
                 try
                 {

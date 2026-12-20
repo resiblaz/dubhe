@@ -98,11 +98,21 @@ namespace winrt::TerminalApp::implementation
         }
     };
 
+    struct JumpMetric
+    {
+        winrt::hstring Label;
+        winrt::hstring Value;
+        double Percent{};
+        winrt::hstring Provider;
+    };
+
     struct JumpPreview
     {
         winrt::hstring Summary;
         winrt::hstring Details;
         std::vector<uint64_t> Trend;
+        winrt::hstring Estimate;
+        std::vector<JumpMetric> Metrics;
     };
 
     struct JumpEntry
@@ -117,6 +127,8 @@ namespace winrt::TerminalApp::implementation
         std::function<JumpPreview(std::wstring_view)> Preview;
         bool Directory{};
         bool Favorite{};
+        winrt::hstring Provider;
+        winrt::hstring Identity;
     };
 
     struct JumpDirectory

@@ -90,8 +90,19 @@ namespace winrt::TerminalApp::implementation
         void _populateCommands();
 
         std::vector<winrt::TerminalApp::FilteredCommand> _jumpItems;
+        std::unordered_map<winrt::hstring, winrt::TerminalApp::FilteredCommand> _jumpLabels;
         JumpScope _jumpScope{ JumpScope::All };
         std::wstring_view _jumpRange{ L"24h" };
+        std::vector<winrt::hstring> _recentJumps;
+        bool _jumpCompact{};
+        bool _jumpShowPreview{};
+        bool _jumpNarrow{};
+        double _jumpRowHeight{ 55.0 };
+        Windows::UI::Xaml::Controls::TextBox _searchBox();
+        void _layoutQuickJump(double width, double height);
+        void _renderJumpMetrics(const JumpPreview& preview);
+        void _orderJumpHome(std::vector<winrt::TerminalApp::FilteredCommand>& rows);
+        void _rememberJump(const winrt::TerminalApp::FilteredCommand& row);
         void _setupQuickJump(bool enabled);
         void _selectQuickJumpScope(JumpScope scope);
         void _quickJumpClick(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs&);
@@ -174,6 +185,7 @@ namespace winrt::TerminalApp::implementation
         winrt::TerminalApp::PaletteItemTemplateSelector _itemTemplateSelector{ nullptr };
         std::unordered_map<Windows::UI::Xaml::DataTemplate, std::unordered_set<Windows::UI::Xaml::Controls::Primitives::SelectorItem, winrt_object_hash>, winrt_object_hash> _listViewItemsCache;
         Windows::UI::Xaml::DataTemplate _listItemTemplate;
+        Windows::UI::Xaml::DataTemplate _jumpItemTemplate{ nullptr };
 
         friend class TerminalAppLocalTests::TabTests;
     };

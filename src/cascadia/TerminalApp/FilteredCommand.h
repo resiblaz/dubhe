@@ -26,11 +26,19 @@ namespace winrt::TerminalApp::implementation
 
         bool HasSubtitle();
 
+        winrt::hstring JumpGlyph() const;
+        winrt::hstring JumpBadge() const;
+        Windows::UI::Color JumpAccent() const;
+
         til::property_changed_event PropertyChanged;
         WINRT_OBSERVABLE_PROPERTY(winrt::TerminalApp::IPaletteItem, Item, PropertyChanged.raise, nullptr);
         WINRT_OBSERVABLE_PROPERTY(winrt::Windows::Foundation::Collections::IVector<winrt::TerminalApp::HighlightedRun>, NameHighlights, PropertyChanged.raise);
         WINRT_OBSERVABLE_PROPERTY(winrt::Windows::Foundation::Collections::IVector<winrt::TerminalApp::HighlightedRun>, SubtitleHighlights, PropertyChanged.raise);
         WINRT_OBSERVABLE_PROPERTY(int, Weight, PropertyChanged.raise);
+        WINRT_OBSERVABLE_PROPERTY(winrt::hstring, JumpGroup, PropertyChanged.raise);
+        WINRT_OBSERVABLE_PROPERTY(winrt::hstring, JumpGroupGlyph, PropertyChanged.raise, L"\xE721");
+        WINRT_OBSERVABLE_PROPERTY(double, JumpRowHeight, PropertyChanged.raise, 55.0);
+        WINRT_OBSERVABLE_PROPERTY(bool, JumpSelected, PropertyChanged.raise, false);
 
     private:
         std::shared_ptr<fzf::matcher::Pattern> _pattern;

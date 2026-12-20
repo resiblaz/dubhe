@@ -57,6 +57,196 @@
                               AutomationProperties.Name="{x:Bind Item.Name, Mode=OneWay}" />
             </DataTemplate>
 
+            <!-- Quick jump gets its own row template. General, nested and tab items
+                 keep their original templates in the other palette modes. -->
+            <SolidColorBrush x:Key="JumpText" Color="#E6ECF8" />
+            <SolidColorBrush x:Key="JumpMuted" Color="#9AA7BF" />
+            <SolidColorBrush x:Key="JumpBlue" Color="#93BCFF" />
+            <SolidColorBrush x:Key="JumpLine" Color="#1FFFFFFF" />
+            <LinearGradientBrush x:Key="JumpBar" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#86ADFF" />
+                <GradientStop Offset="0.56" Color="#618AE9" />
+                <GradientStop Offset="1" Color="#395AD1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="JumpPeak" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#C5DDFF" />
+                <GradientStop Offset="0.28" Color="#81B5FF" />
+                <GradientStop Offset="1" Color="#5275ED" />
+            </LinearGradientBrush>
+            <Style x:Key="JumpContainerStyle" TargetType="ListViewItem">
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListViewItem">
+                            <Grid Background="Transparent">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Hover.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Hover.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Selected" />
+                                        <VisualState x:Name="PointerOverSelected" />
+                                        <VisualState x:Name="PressedSelected" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Hover" Background="#0CFFFFFF" CornerRadius="9" Opacity="0" />
+                                <ContentPresenter HorizontalContentAlignment="Stretch"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="JumpNameStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource JumpText}" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="JumpSubtitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{StaticResource JumpMuted}" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="JumpMatchStyle" TargetType="Run">
+                <Setter Property="Foreground" Value="{StaticResource JumpBlue}" />
+                <Setter Property="FontWeight" Value="Bold" />
+            </Style>
+            <Style x:Key="JumpKey" TargetType="Border">
+                <Setter Property="Padding" Value="6,1" />
+                <Setter Property="MinHeight" Value="21" />
+                <Setter Property="Background" Value="#0AFFFFFF" />
+                <Setter Property="BorderBrush" Value="{StaticResource JumpLine}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="5" />
+            </Style>
+            <Style x:Key="JumpKeyText" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Foreground" Value="#C2D3ED" />
+            </Style>
+            <Style x:Key="JumpButton" TargetType="Button">
+                <Setter Property="Background" Value="#0CFFFFFF" />
+                <Setter Property="Foreground" Value="{StaticResource JumpText}" />
+                <Setter Property="BorderBrush" Value="{StaticResource JumpLine}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="7" />
+                <Setter Property="Height" Value="31" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Padding" Value="10,2" />
+            </Style>
+            <Style x:Key="JumpSegment" TargetType="ToggleButton">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource JumpMuted}" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="Padding" Value="7,1" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Border x:Name="Segment"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Segment.Background" Value="#12FFFFFF" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Segment.Background" Value="#24FFFFFF" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Checked" />
+                                        <VisualState x:Name="CheckedPointerOver" />
+                                        <VisualState x:Name="CheckedPressed" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                                  Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <DataTemplate x:Key="JumpItemTemplate" x:DataType="local:FilteredCommand">
+                <StackPanel HorizontalAlignment="Stretch">
+                    <StackPanel Margin="10,7,0,5" Spacing="6" Orientation="Horizontal"
+                                Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(JumpGroup), Mode=OneWay}">
+                        <FontIcon Glyph="{x:Bind JumpGroupGlyph, Mode=OneWay}" FontSize="12"
+                                  FontFamily="{ThemeResource SymbolThemeFontFamily}" Foreground="{StaticResource JumpMuted}" />
+                        <TextBlock FontSize="11.5" Foreground="{StaticResource JumpMuted}" Text="{x:Bind JumpGroup, Mode=OneWay}" />
+                    </StackPanel>
+                    <Grid MinHeight="{x:Bind JumpRowHeight, Mode=OneWay}" Margin="0,1">
+                        <Border BorderBrush="#35588B" BorderThickness="1" CornerRadius="9"
+                                Visibility="{x:Bind JumpSelected, Mode=OneWay}">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="#1C3354" />
+                                    <GradientStop Offset="1" Color="#172A46" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border Width="3" Height="25" Margin="-1,0,0,0" HorizontalAlignment="Left"
+                                    VerticalAlignment="Center" Background="#7FAEFB" CornerRadius="2" />
+                        </Border>
+                        <Grid Padding="12,2" ColumnSpacing="11">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="33" Height="33" VerticalAlignment="Center">
+                                <Border Background="{x:Bind mtu:Converters.ColorToBrush(JumpAccent)}"
+                                        Opacity="0.13" CornerRadius="9" />
+                                <Border BorderBrush="{x:Bind mtu:Converters.ColorToBrush(JumpAccent)}"
+                                        BorderThickness="1" Opacity="0.21" CornerRadius="9" />
+                                <FontIcon Glyph="{x:Bind JumpGlyph}" FontSize="16"
+                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                          Foreground="{x:Bind mtu:Converters.ColorToBrush(JumpAccent)}" />
+                            </Grid>
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <local:HighlightedTextControl Text="{x:Bind Item.Name, Mode=OneWay}"
+                                                              HighlightedRuns="{x:Bind NameHighlights, Mode=OneWay}"
+                                                              HighlightedRunStyle="{StaticResource JumpMatchStyle}"
+                                                              TextBlockStyle="{StaticResource JumpNameStyle}" />
+                                <local:HighlightedTextControl Text="{x:Bind Item.Subtitle, Mode=OneWay}"
+                                                              HighlightedRuns="{x:Bind SubtitleHighlights, Mode=OneWay}"
+                                                              HighlightedRunStyle="{StaticResource JumpMatchStyle}"
+                                                              TextBlockStyle="{StaticResource JumpSubtitleStyle}"
+                                                              Visibility="{x:Bind HasSubtitle, Mode=OneWay}" />
+                            </StackPanel>
+                            <Border Grid.Column="2" MaxWidth="128" VerticalAlignment="Center" Style="{StaticResource JumpKey}"
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(JumpBadge)}">
+                                <TextBlock Text="{x:Bind JumpBadge}" TextTrimming="CharacterEllipsis" Style="{StaticResource JumpKeyText}" />
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </StackPanel>
+            </DataTemplate>
+
             <DataTemplate x:Key="GeneralItemTemplate"
                           x:DataType="local:FilteredCommand">
                 <Grid HorizontalAlignment="Stretch"
@@ -270,6 +460,27 @@
     </UserControl.Resources>
 
     <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="PalettePresentation">
+                <VisualState x:Name="StandardPalette" />
+                <VisualState x:Name="QuickJumpPalette">
+                    <VisualState.Setters>
+                        <Setter Target="_jumpShade.Visibility" Value="Visible" />
+                        <Setter Target="_backdrop.Background" Value="#121620" />
+                        <Setter Target="_backdrop.BorderBrush" Value="#364054" />
+                        <Setter Target="_backdrop.BorderThickness" Value="1" />
+                        <Setter Target="_backdrop.CornerRadius" Value="17" />
+                        <Setter Target="_backdrop.VerticalAlignment" Value="Stretch" />
+                        <Setter Target="_backdrop.Margin" Value="10,12,10,20" />
+                        <Setter Target="_backdrop.Padding" Value="0" />
+                        <Setter Target="_jumpSearchRow.Visibility" Value="Visible" />
+                        <Setter Target="_standardSearchBox.Visibility" Value="Collapsed" />
+                        <Setter Target="_jumpFooter.Visibility" Value="Visible" />
+                        <Setter Target="_filteredActionsView.Padding" Value="13,6,11,12" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="2*" />
             <ColumnDefinition Width="6*" />
@@ -280,6 +491,12 @@
             <RowDefinition Height="8*" />
             <RowDefinition Height="2*" />
         </Grid.RowDefinitions>
+
+        <Border x:Name="_jumpShade" Grid.RowSpan="2" Grid.ColumnSpan="3" Visibility="Collapsed">
+            <Border.Background>
+                <AcrylicBrush BackgroundSource="Backdrop" TintColor="#050811" TintOpacity="0.56" FallbackColor="#9703060C" />
+            </Border.Background>
+        </Border>
 
         <Grid x:Name="_backdrop"
               Grid.Row="0"
@@ -308,7 +525,51 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBox x:Name="_searchBox"
+            <Grid x:Name="_jumpSearchRow" Grid.ColumnSpan="2" Margin="17,16,17,13" ColumnSpacing="8"
+                  RequestedTheme="Dark" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Background="#0B0F18" BorderBrush="#5074AB" BorderThickness="1" CornerRadius="10">
+                    <Grid Padding="16,0,12,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="18"
+                                  Foreground="{StaticResource JumpBlue}" Glyph="&#xE721;" />
+                        <TextBox x:Name="_jumpSearchBox" Grid.Column="1"
+                                 Padding="4,5" VerticalAlignment="Center"
+                                 Background="Transparent" BorderThickness="0" FontSize="16"
+                                 Foreground="{StaticResource JumpText}" IsSpellCheckEnabled="False"
+                                 AutomationProperties.Name="{x:Bind ControlName, Mode=OneWay}"
+                                 PlaceholderText="{x:Bind SearchBoxPlaceholderText, Mode=OneWay}"
+                                 TextChanged="_filterTextChanged">
+                            <TextBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#F2F5FB" />
+                                <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#8996AE" />
+                                <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#8996AE" />
+                                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                            </TextBox.Resources>
+                            <TextBox.ContextFlyout>
+                                <mtu:TextMenuFlyout />
+                            </TextBox.ContextFlyout>
+                        </TextBox>
+                        <Button x:Name="_jumpClose" Grid.Column="2" Height="23" Padding="7,0" Content="Esc"
+                                Click="_quickJumpClick" FontSize="11" Style="{StaticResource JumpButton}" />
+                    </Grid>
+                </Border>
+                <Button x:Name="_jumpDensity" Grid.Column="1" Width="32" Padding="0"
+                        Style="{StaticResource JumpButton}" Click="_quickJumpClick">
+                    <FontIcon x:Name="_jumpDensityGlyph" FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="14" Glyph="&#xE944;" />
+                </Button>
+            </Grid>
+
+            <TextBox x:Name="_standardSearchBox"
                      Grid.Row="0"
                      Grid.ColumnSpan="2"
                      Margin="8,0,8,8"
@@ -372,25 +633,16 @@
                 </ScrollViewer>
             </Border>
 
-            <ScrollViewer x:Name="_jumpScopeBar"
-                          Grid.Row="2"
-                          Grid.ColumnSpan="2"
-                          Margin="10,0,10,8"
-                          HorizontalScrollBarVisibility="Hidden"
-                          HorizontalScrollMode="Enabled"
-                          VerticalScrollBarVisibility="Disabled"
-                          Visibility="Collapsed">
-                <StackPanel x:Name="_jumpScopes" Orientation="Horizontal" Spacing="4" />
-            </ScrollViewer>
+            <Grid x:Name="_jumpScopeBar" Grid.Row="2" Grid.ColumnSpan="2" Padding="17,0,17,14"
+                  BorderBrush="{StaticResource JumpLine}" BorderThickness="0,0,0,1" Visibility="Collapsed">
+                <Border Height="36" Padding="3" Background="#0C1018" BorderBrush="#10FFFFFF" BorderThickness="1" CornerRadius="9">
+                    <Grid x:Name="_jumpScopes" ColumnSpacing="3" />
+                </Border>
+            </Grid>
 
             <Border x:Name="_noMatchesText"
-                    Grid.Row="3"
-                    Height="36"
-                    Margin="8,0,8,8"
-                    Visibility="Collapsed">
-                <TextBlock Padding="12,0"
-                           VerticalAlignment="Center"
-                           FontStyle="Italic"
+                    Grid.Row="3" Height="36" Margin="8,0,8,8" Visibility="Collapsed">
+                <TextBlock Padding="12,0" VerticalAlignment="Center" FontStyle="Italic"
                            Text="{x:Bind NoMatchesText, Mode=OneWay}" />
             </Border>
 
@@ -410,47 +662,87 @@
                       SelectionMode="Single"
                       Style="{StaticResource NoAnimationsPlease}" />
 
-            <ScrollViewer x:Name="_jumpPreview"
-                          Grid.Row="3"
-                          Grid.Column="1"
-                          Width="316"
-                          Margin="4,0,8,8"
-                          Padding="16"
-                          Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                          BorderThickness="1"
-                          CornerRadius="8"
-                          VerticalScrollBarVisibility="Auto"
-                          Visibility="Collapsed">
-                <StackPanel Spacing="12">
-                    <TextBlock x:Name="_jumpTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <StackPanel x:Name="_jumpPeriods" Orientation="Horizontal" Spacing="4" Visibility="Collapsed" />
-                    <TextBlock x:Name="_jumpSummary" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <Grid x:Name="_jumpChart" Height="65" ColumnSpacing="2" Visibility="Collapsed" />
-                    <TextBlock x:Name="_jumpDetails" FontSize="13" Opacity="0.84" TextWrapping="Wrap" />
-                </StackPanel>
-            </ScrollViewer>
+            <Border x:Name="_jumpPreview" Grid.Row="3" Grid.Column="1"
+                    Margin="2,13,15,14" Padding="20,17"
+                    Background="#0E121B" BorderBrush="#293143" BorderThickness="1" CornerRadius="12"
+                    Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                    <StackPanel>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon x:Name="_jumpPreviewIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                      FontSize="15" Foreground="{StaticResource JumpBlue}" />
+                            <TextBlock x:Name="_jumpTitle" Grid.Column="1" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{StaticResource JumpText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <Border x:Name="_jumpPeriodBar" Grid.Column="2" Height="28" Padding="2" CornerRadius="7"
+                                    Background="#1A1F29" BorderBrush="#12FFFFFF" BorderThickness="1">
+                                <StackPanel x:Name="_jumpPeriods" Orientation="Horizontal" Spacing="2" />
+                            </Border>
+                        </Grid>
+                        <Grid Margin="0,10,0,0" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="_jumpSummary" FontSize="31" FontWeight="SemiBold"
+                                       Foreground="#F3F7FF" MaxWidth="210" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="_jumpUnit" Grid.Column="1" VerticalAlignment="Bottom" Margin="0,0,0,4"
+                                       FontSize="12" Foreground="{StaticResource JumpMuted}" />
+                            <TextBlock x:Name="_jumpEstimate" Grid.Column="2" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="#BDCAE1" />
+                        </Grid>
+                        <StackPanel x:Name="_jumpTrend" Visibility="Collapsed">
+                            <Grid Margin="0,14,0,0" BorderBrush="#20FFFFFF" BorderThickness="0,1,0,1">
+                                <Border Height="1" VerticalAlignment="Center" Background="#15FFFFFF" />
+                                <Grid x:Name="_jumpChart" Height="77" ColumnSpacing="4" />
+                            </Grid>
+                            <Grid x:Name="_jumpTicks" Margin="0,5,0,0" />
+                        </StackPanel>
+                        <StackPanel x:Name="_jumpMetrics" Margin="0,13,0,0" Padding="0,10,0,0" Spacing="2"
+                                    BorderBrush="{StaticResource JumpLine}" BorderThickness="0,1,0,0"
+                                    Visibility="Collapsed" />
+                        <TextBlock x:Name="_jumpDetails" Margin="0,12,0,0" FontSize="13" LineHeight="21"
+                                   Foreground="#B6C4DB" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
 
-            <Grid x:Name="_jumpFooter"
-                  Grid.Row="4"
-                  Grid.ColumnSpan="2"
-                  Padding="12,8"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                  BorderThickness="0,1,0,0"
-                  Visibility="Collapsed">
+            <Grid x:Name="_jumpFooter" Grid.Row="4" Grid.ColumnSpan="2" Padding="18,9,16,9" MinHeight="53"
+                  BorderBrush="{StaticResource JumpLine}" BorderThickness="0,1,0,0" ColumnSpacing="10"
+                  Background="#10141D" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="_jumpHint" VerticalAlignment="Center" FontSize="12" Opacity="0.8" TextWrapping="Wrap" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                    <Button x:Name="_jumpEdit" Click="_quickJumpClick" />
-                    <Button x:Name="_jumpRemove" Click="_quickJumpClick" />
-                    <Button x:Name="_jumpOpen" Click="_quickJumpClick" Style="{ThemeResource AccentButtonStyle}" />
+                <StackPanel x:Name="_jumpKeys" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+                <StackPanel x:Name="_jumpDirectoryKeys" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Button x:Name="_jumpNewTab" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpNewWorkspace" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
+                </StackPanel>
+                <TextBlock x:Name="_jumpCount" Grid.Column="1" VerticalAlignment="Center"
+                           FontFamily="Consolas" FontSize="12" Foreground="{StaticResource JumpMuted}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="_jumpPeek" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpEdit" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpRemove" Style="{StaticResource JumpButton}" Foreground="#FFABA6" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpOpen" Style="{StaticResource JumpButton}" Click="_quickJumpClick"
+                            Background="#85AEFF" Foreground="#081934" BorderBrush="#9BBFFF" FontWeight="SemiBold"
+                            Padding="13,0" CornerRadius="8">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#A3C6FF" />
+                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#081934" />
+                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#729DE5" />
+                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#081934" />
+                        </Button.Resources>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Grid>
-
-
     </Grid>
 </UserControl>
