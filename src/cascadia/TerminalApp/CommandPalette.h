@@ -52,6 +52,8 @@ namespace winrt::TerminalApp::implementation
         std::function<bool()> QuickJumpBookmarkCurrent;
         std::function<void()> QuickJumpEditCurrent;
         std::function<bool(const winrt::hstring&, int)> QuickJumpReorderBookmark;
+        std::function<void()> QuickJumpNewAgentPreset;
+        std::function<bool(const winrt::hstring&, int)> QuickJumpReorderAgentPreset;
         void RefreshQuickJumpPreview();
         void AppendQuickJumpHistory(std::vector<JumpEntry> entries);
 
@@ -101,6 +103,7 @@ namespace winrt::TerminalApp::implementation
         bool _jumpShowPreview{};
         bool _jumpNarrow{};
         bool _jumpDirectoriesOnly{};
+        bool _jumpAgentsOnly{};
         bool _jumpCanClearAndCd{};
         bool _jumpOpenAccent{};
         double _jumpWidth{};

@@ -953,6 +953,19 @@ namespace winrt::TerminalApp::implementation
             }
             return false;
         };
+        paletteImpl->QuickJumpNewAgentPreset = [weak = get_weak()]() {
+            if (const auto page = weak.get())
+            {
+                page->_OpenAgentPresetEditor({});
+            }
+        };
+        paletteImpl->QuickJumpReorderAgentPreset = [weak = get_weak()](const hstring& presetId, const int delta) -> bool {
+            if (const auto page = weak.get())
+            {
+                return page->_ReorderQuickJumpAgentPreset(presetId, delta);
+            }
+            return false;
+        };
         p.SetActionMap(_settings.ActionMap());
 
         // When the visibility of the command palette changes to "collapsed",

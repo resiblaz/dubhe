@@ -233,6 +233,7 @@ namespace SettingsModelUnitTests
         auto state = winrt::make_self<implementation::ApplicationState>(root, implementation::WorkspaceSnapshotStoreScope::Standard);
         state->QuickJumpDirectories(winrt::single_threaded_vector<winrt::hstring>({ L"app | D:\\My App", L"C:\\开发" }));
         state->QuickJumpRecentDirectories(winrt::single_threaded_vector<winrt::hstring>({ L"C:\\Windows" }));
+        state->QuickJumpAgentPresets(winrt::single_threaded_vector<winrt::hstring>({ L"preset|p1|agy|skip|smart|AGY · 免审批||" }));
         state->Flush();
 
         const auto reloaded = winrt::make_self<implementation::ApplicationState>(root, implementation::WorkspaceSnapshotStoreScope::Standard);
@@ -240,6 +241,8 @@ namespace SettingsModelUnitTests
         VERIFY_IS_TRUE(reloaded->QuickJumpDirectories().GetAt(0) == L"app | D:\\My App");
         VERIFY_IS_TRUE(reloaded->QuickJumpDirectories().GetAt(1) == L"C:\\开发");
         VERIFY_IS_TRUE(reloaded->QuickJumpRecentDirectories().GetAt(0) == L"C:\\Windows");
+        VERIFY_ARE_EQUAL(1u, reloaded->QuickJumpAgentPresets().Size());
+        VERIFY_IS_TRUE(reloaded->QuickJumpAgentPresets().GetAt(0) == L"preset|p1|agy|skip|smart|AGY · 免审批||");
     }
 
     void ApplicationStateTests::WorkspaceSidebarStateRoundTrips()

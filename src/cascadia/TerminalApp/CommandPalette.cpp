@@ -305,9 +305,32 @@ namespace winrt::TerminalApp::implementation
                 {
                     _dismissPalette();
                 }
+                else if (_jumpAgentsOnly)
+                {
+                    EnableCommandPaletteMode(CommandPaletteLaunchMode::QuickJumpDirectories);
+                    _filteredActionsView().SelectedIndex(0);
+                    RefreshQuickJumpPreview();
+                    _searchBox().Focus(FocusState::Programmatic);
+                }
                 else
                 {
                     _selectQuickJumpScope(JumpScope::Directories);
+                }
+                e.Handled(true);
+                return;
+            }
+            if (key == VirtualKey::A)
+            {
+                if (_jumpAgentsOnly)
+                {
+                    _dismissPalette();
+                }
+                else
+                {
+                    EnableCommandPaletteMode(CommandPaletteLaunchMode::QuickJumpAgents);
+                    _filteredActionsView().SelectedIndex(0);
+                    RefreshQuickJumpPreview();
+                    _searchBox().Focus(FocusState::Programmatic);
                 }
                 e.Handled(true);
                 return;
@@ -328,6 +351,19 @@ namespace winrt::TerminalApp::implementation
             return;
         }
 
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpAgentsOnly &&
+            key == VirtualKey::N && ctrlDown && !altDown && !shiftDown)
+        {
+            if (QuickJumpNewAgentPreset)
+            {
+                const auto create = QuickJumpNewAgentPreset;
+                _close();
+                create();
+            }
+            e.Handled(true);
+            return;
+        }
+
         if (_currentMode == CommandPaletteMode::QuickJumpMode &&
             key == VirtualKey::E && ctrlDown && !altDown && !shiftDown)
         {
@@ -341,7 +377,7 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly &&
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && (_jumpDirectoriesOnly || _jumpAgentsOnly) &&
             !ctrlDown && !shiftDown)
         {
             wchar_t quickKey = 0;
@@ -353,7 +389,7 @@ namespace winrt::TerminalApp::implementation
             {
                 quickKey = static_cast<wchar_t>(L'1' + (static_cast<int>(key) - static_cast<int>(VirtualKey::NumberPad1)));
             }
-            else if (!altDown && (static_cast<uint32_t>(key) == VK_OEM_MINUS || key == VirtualKey::Subtract))
+            else if (_jumpDirectoriesOnly && !altDown && (static_cast<uint32_t>(key) == VK_OEM_MINUS || key == VirtualKey::Subtract))
             {
                 quickKey = L'-';
             }
@@ -374,7 +410,7 @@ namespace winrt::TerminalApp::implementation
 
         if (key == VirtualKey::Tab && !ctrlDown && !altDown && _currentMode == CommandPaletteMode::QuickJumpMode && !_nestedActionStack.Size())
         {
-            if (!_jumpDirectoriesOnly)
+            if (!_jumpDirectoriesOnly && !_jumpAgentsOnly)
             {
                 constexpr auto count = static_cast<int>(JumpScope::Count);
                 const auto scope = JumpQuery::Parse(_getTrimmedInput(), _jumpScope, _jumpRange).Scope;
@@ -510,12 +546,15 @@ namespace winrt::TerminalApp::implementation
             {
                 const auto selectedCommand = _filteredActionsView().SelectedItem();
                 const auto filteredCommand = selectedCommand.try_as<winrt::TerminalApp::FilteredCommand>();
-                if (filteredCommand && filteredCommand.Item().Type() == PaletteItemType::QuickJump &&
-                    winrt::get_self<QuickJumpItem>(filteredCommand.Item())->Entry.Directory)
+                if (filteredCommand && filteredCommand.Item().Type() == PaletteItemType::QuickJump)
                 {
-                    _invokeQuickJump(filteredCommand, JumpIntent::CopyCommand);
-                    e.Handled(true);
-                    return;
+                    const auto& entry = winrt::get_self<QuickJumpItem>(filteredCommand.Item())->Entry;
+                    if (entry.Directory || entry.AgentPreset)
+                    {
+                        _invokeQuickJump(filteredCommand, JumpIntent::CopyCommand);
+                        e.Handled(true);
+                        return;
+                    }
                 }
             }
             _searchBox().CopySelectionToClipboard();
@@ -555,7 +594,7 @@ namespace winrt::TerminalApp::implementation
             }
         }
         else if (down && Visibility() == Visibility::Visible &&
-                 _currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly)
+                 _currentMode == CommandPaletteMode::QuickJumpMode && (_jumpDirectoriesOnly || _jumpAgentsOnly))
         {
             const auto coreWindow = CoreWindow::GetForCurrentThread();
             const auto altDown = WI_IsFlagSet(coreWindow.GetKeyState(VirtualKey::Menu), CoreVirtualKeyStates::Down);
@@ -992,7 +1031,8 @@ namespace winrt::TerminalApp::implementation
                     if (command.ActionAndArgs().Action() != ShortcutAction::ToggleCommandPalette ||
                         (command.ActionAndArgs().Args() &&
                          (command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJump ||
-                          command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJumpDirectories)))
+                          command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJumpDirectories ||
+                          command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJumpAgents)))
                     {
                         DispatchCommandRequested.raise(*this, command);
                     }
@@ -1315,13 +1355,17 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::EnableCommandPaletteMode(const CommandPaletteLaunchMode launchMode)
     {
-        if (launchMode == CommandPaletteLaunchMode::QuickJump || launchMode == CommandPaletteLaunchMode::QuickJumpDirectories)
+        if (launchMode == CommandPaletteLaunchMode::QuickJump ||
+            launchMode == CommandPaletteLaunchMode::QuickJumpDirectories ||
+            launchMode == CommandPaletteLaunchMode::QuickJumpAgents)
         {
             _jumpDirectoriesOnly = (launchMode == CommandPaletteLaunchMode::QuickJumpDirectories);
+            _jumpAgentsOnly = (launchMode == CommandPaletteLaunchMode::QuickJumpAgents);
             _switchToMode(CommandPaletteMode::QuickJumpMode);
             return;
         }
         _jumpDirectoriesOnly = false;
+        _jumpAgentsOnly = false;
         const auto mode = (launchMode == CommandPaletteLaunchMode::CommandLine) ?
                               CommandPaletteMode::CommandlineMode :
                               CommandPaletteMode::ActionMode;
@@ -1354,11 +1398,17 @@ namespace winrt::TerminalApp::implementation
         switch (_currentMode)
         {
         case CommandPaletteMode::QuickJumpMode:
-            SearchBoxPlaceholderText(_jumpDirectoriesOnly ? RS_(L"QuickJumpDirSearch") : RS_(L"QuickJumpSearch"));
+            SearchBoxPlaceholderText(_jumpAgentsOnly ? RS_(L"QuickJumpAgentSearch") :
+                                     _jumpDirectoriesOnly ? RS_(L"QuickJumpDirSearch") :
+                                                            RS_(L"QuickJumpSearch"));
             NoMatchesText(RS_(L"CommandPalette_NoMatchesText/Text"));
-            ControlName(_jumpDirectoriesOnly ? RS_(L"QuickJumpDirTitle") : RS_(L"QuickJumpTitle"));
+            ControlName(_jumpAgentsOnly ? RS_(L"QuickJumpAgentTitle") :
+                        _jumpDirectoriesOnly ? RS_(L"QuickJumpDirTitle") :
+                                               RS_(L"QuickJumpTitle"));
             PrefixCharacter(L"");
-            modeAnnouncementResourceKey = _jumpDirectoriesOnly ? USES_RESOURCE(L"QuickJumpDirTitle") : USES_RESOURCE(L"QuickJumpTitle");
+            modeAnnouncementResourceKey = _jumpAgentsOnly ? USES_RESOURCE(L"QuickJumpAgentTitle") :
+                                          _jumpDirectoriesOnly ? USES_RESOURCE(L"QuickJumpDirTitle") :
+                                                                 USES_RESOURCE(L"QuickJumpTitle");
             break;
         case CommandPaletteMode::TabSearchMode:
         case CommandPaletteMode::TabSwitchMode:

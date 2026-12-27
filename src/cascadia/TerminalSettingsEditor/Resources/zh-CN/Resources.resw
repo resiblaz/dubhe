@@ -2969,4 +2969,10 @@
   <data name="目" xml:space="preserve">
     <value>录</value>
   </data>
+  <data name="Actions_CommandPaletteLaunchModeQuickJumpDirectories.Content" xml:space="preserve">
+    <value>快速目录跳转</value>
+  </data>
+  <data name="Actions_CommandPaletteLaunchModeQuickJumpAgents.Content" xml:space="preserve">
+    <value>Agent 速启</value>
+  </data>
 </root>

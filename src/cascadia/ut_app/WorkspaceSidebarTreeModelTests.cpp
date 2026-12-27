@@ -42,6 +42,7 @@ namespace TerminalAppUnitTests
         TEST_METHOD(QuickJumpTerminalStateClassification);
         TEST_METHOD(QuickJumpDirectoryHotkeysAndPreviousDir);
         TEST_METHOD(QuickJumpFrecencyAndBookmarkReorder);
+        TEST_METHOD(QuickJumpAgentPresetsModelAndCommands);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -337,6 +338,91 @@ namespace TerminalAppUnitTests
         VERIFY_IS_TRUE(ReorderJumpDirectoryBookmark(bookmarks, L"F:\\PARA\\02_Areas\\quant", 1));
         VERIFY_ARE_EQUAL(std::wstring{ L"dubhe | F:\\PARA\\01_Projects\\dubhe" }, bookmarks[0]);
         VERIFY_ARE_EQUAL(std::wstring{ L"quant | F:\\PARA\\02_Areas\\quant" }, bookmarks[1]);
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpAgentPresetsModelAndCommands()
+    {
+        // Default presets exist and all round-trip cleanly through Serialize/Parse
+        auto defaults = JumpAgentPreset::DefaultPresets();
+        VERIFY_IS_TRUE(defaults.size() >= 6u);
+        for (const auto& preset : defaults)
+        {
+            const auto serialized = preset.Serialize();
+            const auto parsed = JumpAgentPreset::Parse(serialized);
+            VERIFY_IS_TRUE(parsed.has_value());
+            VERIFY_ARE_EQUAL(preset.Id, parsed->Id);
+            VERIFY_ARE_EQUAL(preset.Name, parsed->Name);
+            VERIFY_ARE_EQUAL(preset.Provider, parsed->Provider);
+            VERIFY_ARE_EQUAL(preset.PermissionMode, parsed->PermissionMode);
+            VERIFY_IS_TRUE(preset.Target == parsed->Target);
+        }
+
+        // Custom preset with fixed dir & extra flags round-trips and normalizes slashes
+        const JumpAgentPreset custom{
+            .Id = L"custom:quant",
+            .Name = L"Claude Quant",
+            .Provider = L"claude",
+            .PermissionMode = L"acceptEdits",
+            .Target = JumpAgentTarget::NewTab,
+            .WorkingDirectory = L"F:/PARA/02_Areas/quant/",
+            .ExtraArgs = L"--model   sonnet",
+        };
+        const auto parsedCustom = JumpAgentPreset::Parse(custom.Serialize());
+        VERIFY_IS_TRUE(parsedCustom.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\02_Areas\\quant" }, parsedCustom->WorkingDirectory);
+        VERIFY_ARE_EQUAL(std::wstring{ L"--model sonnet" }, parsedCustom->ExtraArgs);
+        VERIFY_IS_TRUE(parsedCustom->Risk() == JumpAgentRisk::Auto);
+        VERIFY_ARE_EQUAL(std::wstring{ L"--permission-mode acceptEdits --model sonnet" }, parsedCustom->CliFlags());
+        VERIFY_ARE_EQUAL(std::wstring{ L"claude --permission-mode acceptEdits --model sonnet\r" }, parsedCustom->InPlaceCommandForShell(JumpShellKind::PowerShell));
+        VERIFY_IS_TRUE(parsedCustom->InPlaceCommandForShell(JumpShellKind::Wsl).empty());
+        VERIFY_IS_TRUE(parsedCustom->InPlaceCommandForShell(JumpShellKind::Unknown).empty());
+
+        // Risk classification & DSH shell-specific env syntax
+        const JumpAgentPreset dshDanger{
+            .Id = L"custom:dsh",
+            .Name = L"DSH Full",
+            .Provider = L"dsh",
+            .PermissionMode = L"danger",
+            .Target = JumpAgentTarget::Smart,
+        };
+        VERIFY_IS_TRUE(dshDanger.Risk() == JumpAgentRisk::Danger);
+        VERIFY_ARE_EQUAL(std::wstring{ L"danger-full-access" }, dshDanger.DshPermissionEnvValue());
+        VERIFY_ARE_EQUAL(std::wstring{ L"$env:DSH_PERMISSION_MODE='danger-full-access'; dsh-tui\r" }, dshDanger.InPlaceCommandForShell(JumpShellKind::PowerShell));
+        VERIFY_ARE_EQUAL(std::wstring{ L"set \"DSH_PERMISSION_MODE=danger-full-access\" & dsh-tui\r" }, dshDanger.InPlaceCommandForShell(JumpShellKind::Cmd));
+        VERIFY_ARE_EQUAL(std::wstring{ L"DSH_PERMISSION_MODE='danger-full-access' dsh-tui\r" }, dshDanger.InPlaceCommandForShell(JumpShellKind::Bash));
+
+        const JumpAgentPreset agySafe{
+            .Id = L"custom:agy-safe",
+            .Name = L"AGY Safe",
+            .Provider = L"agy",
+            .PermissionMode = L"default",
+            .Target = JumpAgentTarget::SplitPane,
+        };
+        VERIFY_IS_TRUE(agySafe.Risk() == JumpAgentRisk::Safe);
+        VERIFY_IS_TRUE(agySafe.CliFlags().empty());
+        VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, agySafe.PreviewCommand());
+
+        // Security guards: reject injection metacharacters in ExtraArgs and malformed records
+        VERIFY_IS_TRUE(JumpAgentPreset::IsSafeExtraArgs(L"--model opus-4.6 --verbose"));
+        VERIFY_IS_FALSE(JumpAgentPreset::IsSafeExtraArgs(L"--model foo; whoami"));
+        VERIFY_IS_FALSE(JumpAgentPreset::IsSafeExtraArgs(L"--model \"foo\""));
+        VERIFY_IS_FALSE(JumpAgentPreset::IsSafeExtraArgs(L"--model $(calc)"));
+        VERIFY_IS_FALSE(JumpAgentPreset::IsSafeExtraArgs(L"--model %TEMP%"));
+        VERIFY_IS_FALSE(JumpAgentPreset::Parse(L"preset|id|agy|skip|smart|Name||--foo;bar").has_value());
+        VERIFY_IS_FALSE(JumpAgentPreset::Parse(L"preset|id|unknown|skip|smart|Name||").has_value());
+        VERIFY_IS_FALSE(JumpAgentPreset::Parse(L"preset|id|agy|skip|smart|Name|relative\\dir|").has_value());
+
+        // ReorderPresets swaps cleanly and guards boundaries
+        VERIFY_IS_FALSE(JumpAgentPreset::ReorderPresets(defaults, defaults.front().Id, -1));
+        VERIFY_IS_FALSE(JumpAgentPreset::ReorderPresets(defaults, defaults.back().Id, 1));
+        const auto secondId = defaults[1].Id;
+        const auto firstId = defaults[0].Id;
+        VERIFY_IS_TRUE(JumpAgentPreset::ReorderPresets(defaults, secondId, -1));
+        VERIFY_ARE_EQUAL(secondId, defaults[0].Id);
+        VERIFY_ARE_EQUAL(firstId, defaults[1].Id);
+        VERIFY_IS_TRUE(JumpAgentPreset::ReorderPresets(defaults, secondId, 1));
+        VERIFY_ARE_EQUAL(firstId, defaults[0].Id);
+        VERIFY_ARE_EQUAL(secondId, defaults[1].Id);
     }
 
     void WorkspaceSidebarTreeModelTests::ProjectsThreeLevelTreeWhenSurfaceHasMultiplePanes()

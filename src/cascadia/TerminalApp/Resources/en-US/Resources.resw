@@ -2065,4 +2065,142 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="QuickJumpOpenExplorerTip" xml:space="preserve">
     <value>Ctrl+E Explorer</value>
   </data>
+  <data name="QuickJumpAgentTitle" xml:space="preserve">
+    <value>Quick agent launch</value>
+  </data>
+  <data name="QuickJumpAgentChip" xml:space="preserve">
+    <value>Agent launch</value>
+  </data>
+  <data name="QuickJumpAgentSearch" xml:space="preserve">
+    <value>Press 1-9 to launch preset, or search agent/name...</value>
+  </data>
+  <data name="QuickJumpAgentNewBtn" xml:space="preserve">
+    <value>New preset</value>
+  </data>
+  <data name="QuickJumpAgentGroup" xml:space="preserve">
+    <value>Launch presets · 1-9</value>
+  </data>
+  <data name="QuickJumpAgentHintEmpty" xml:space="preserve">
+    <value>1-9 instant launch · Alt+↑/↓ reorder</value>
+  </data>
+  <data name="QuickJumpAgentHintFilter" xml:space="preserve">
+    <value>Alt+1-9 instant launch while filtering</value>
+  </data>
+  <data name="QuickJumpCopyCmdShort" xml:space="preserve">
+    <value>Copy cmd</value>
+  </data>
+  <data name="QuickJumpAgentRiskDanger" xml:space="preserve">
+    <value>Skip perms</value>
+  </data>
+  <data name="QuickJumpAgentRiskAuto" xml:space="preserve">
+    <value>Auto</value>
+  </data>
+  <data name="QuickJumpAgentRiskSafe" xml:space="preserve">
+    <value>Standard</value>
+  </data>
+  <data name="QuickJumpAgentBadgeDanger" xml:space="preserve">
+    <value>Skip-permissions mode</value>
+  </data>
+  <data name="QuickJumpAgentBadgeAuto" xml:space="preserve">
+    <value>Auto mode</value>
+  </data>
+  <data name="QuickJumpAgentBadgeSafe" xml:space="preserve">
+    <value>Standard approval</value>
+  </data>
+  <data name="QuickJumpAgentDirCurrent" xml:space="preserve">
+    <value>Current terminal directory</value>
+  </data>
+  <data name="QuickJumpAgentModeInPlace" xml:space="preserve">
+    <value>Current idle terminal</value>
+  </data>
+  <data name="QuickJumpAgentTargetSmart" xml:space="preserve">
+    <value>Smart (in-place if idle, else split)</value>
+  </data>
+  <data name="QuickJumpAgentTargetSplit" xml:space="preserve">
+    <value>Right split pane</value>
+  </data>
+  <data name="QuickJumpAgentTargetTab" xml:space="preserve">
+    <value>New terminal tab</value>
+  </data>
+  <data name="QuickJumpAgentTargetWorkspace" xml:space="preserve">
+    <value>New workspace</value>
+  </data>
+  <data name="QuickJumpAgentRunInPlace" xml:space="preserve">
+    <value>Run here  ↵</value>
+  </data>
+  <data name="QuickJumpAgentRunSplit" xml:space="preserve">
+    <value>Split &amp; run  ↵</value>
+  </data>
+  <data name="QuickJumpAgentRunTab" xml:space="preserve">
+    <value>New tab &amp; run  ↵</value>
+  </data>
+  <data name="QuickJumpAgentRunWorkspace" xml:space="preserve">
+    <value>New workspace  ↵</value>
+  </data>
+  <data name="QuickJumpAgentPreviewDetails" xml:space="preserve">
+    <value>Agent: {0}&#x0A;Directory: {1}&#x0A;Launch: {2}&#x0A;Proxy: Inherits Dubhe native proxy settings</value>
+  </data>
+  <data name="QuickJumpAgentEditTitle" xml:space="preserve">
+    <value>Edit agent launch preset</value>
+  </data>
+  <data name="QuickJumpAgentNewTitle" xml:space="preserve">
+    <value>New agent launch preset</value>
+  </data>
+  <data name="QuickJumpAgentFieldName" xml:space="preserve">
+    <value>Preset name</value>
+  </data>
+  <data name="QuickJumpAgentFieldNameHint" xml:space="preserve">
+    <value>e.g. AGY · Skip permissions</value>
+  </data>
+  <data name="QuickJumpAgentFieldProvider" xml:space="preserve">
+    <value>Agent tool</value>
+  </data>
+  <data name="QuickJumpAgentFieldPerm" xml:space="preserve">
+    <value>Permission mode</value>
+  </data>
+  <data name="QuickJumpAgentFieldTarget" xml:space="preserve">
+    <value>Default launch target</value>
+  </data>
+  <data name="QuickJumpAgentFieldDir" xml:space="preserve">
+    <value>Fixed working directory (optional)</value>
+  </data>
+  <data name="QuickJumpAgentFieldDirHint" xml:space="preserve">
+    <value>Leave blank to use active terminal directory</value>
+  </data>
+  <data name="QuickJumpAgentFieldExtra" xml:space="preserve">
+    <value>Extra CLI flags (optional)</value>
+  </data>
+  <data name="QuickJumpAgentFieldPreview" xml:space="preserve">
+    <value>Command preview</value>
+  </data>
+  <data name="QuickJumpAgentInvalidExtra" xml:space="preserve">
+    <value>Extra flags cannot contain quotes or shell control characters.</value>
+  </data>
+  <data name="QuickJumpAgentPermDefault" xml:space="preserve">
+    <value>Standard (default approvals)</value>
+  </data>
+  <data name="QuickJumpAgentPermAgySkip" xml:space="preserve">
+    <value>Skip permissions (--dangerously-skip-permissions)</value>
+  </data>
+  <data name="QuickJumpAgentPermAgyAuto" xml:space="preserve">
+    <value>Auto (--mode auto)</value>
+  </data>
+  <data name="QuickJumpAgentPermClaudeSkip" xml:space="preserve">
+    <value>Skip permissions (--dangerously-skip-permissions)</value>
+  </data>
+  <data name="QuickJumpAgentPermClaudeAcceptEdits" xml:space="preserve">
+    <value>Accept edits (--permission-mode acceptEdits)</value>
+  </data>
+  <data name="QuickJumpAgentPermCodexFullAuto" xml:space="preserve">
+    <value>Full auto (--full-auto)</value>
+  </data>
+  <data name="QuickJumpAgentPermCodexYolo" xml:space="preserve">
+    <value>Bypass all (--dangerously-bypass-approvals-and-sandbox)</value>
+  </data>
+  <data name="QuickJumpAgentPermDshAuto" xml:space="preserve">
+    <value>Auto (DSH_PERMISSION_MODE=auto)</value>
+  </data>
+  <data name="QuickJumpAgentPermDshDanger" xml:space="preserve">
+    <value>Full access (DSH_PERMISSION_MODE=danger-full-access)</value>
+  </data>
 </root>

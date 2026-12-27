@@ -112,6 +112,76 @@ namespace winrt::TerminalApp::implementation
             Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
             Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
         }
+
+        std::vector<JumpAgentPreset> loadAgentPresets()
+        {
+            const auto state = ApplicationState::SharedInstance();
+            const auto stored = state.QuickJumpAgentPresets();
+            if (!stored)
+            {
+                return JumpAgentPreset::DefaultPresets();
+            }
+            std::vector<JumpAgentPreset> list;
+            list.reserve(stored.Size());
+            for (const auto& raw : stored)
+            {
+                if (auto parsed = JumpAgentPreset::Parse(raw))
+                {
+                    list.emplace_back(std::move(*parsed));
+                }
+            }
+            return list;
+        }
+
+        void saveAgentPresets(const std::vector<JumpAgentPreset>& presets)
+        {
+            std::vector<hstring> serialized;
+            serialized.reserve(presets.size());
+            for (const auto& preset : presets)
+            {
+                serialized.emplace_back(preset.Serialize());
+            }
+            ApplicationState::SharedInstance().QuickJumpAgentPresets(single_threaded_vector(std::move(serialized)));
+        }
+
+        struct PermOptionDef
+        {
+            std::wstring_view Id;
+            std::wstring_view LabelKey;
+        };
+
+        std::vector<PermOptionDef> permissionOptionsForProvider(const std::wstring_view provider)
+        {
+            if (provider == L"claude")
+            {
+                return {
+                    { L"skip", L"QuickJumpAgentPermClaudeSkip" },
+                    { L"acceptEdits", L"QuickJumpAgentPermClaudeAcceptEdits" },
+                    { L"default", L"QuickJumpAgentPermDefault" },
+                };
+            }
+            if (provider == L"codex")
+            {
+                return {
+                    { L"full-auto", L"QuickJumpAgentPermCodexFullAuto" },
+                    { L"yolo", L"QuickJumpAgentPermCodexYolo" },
+                    { L"default", L"QuickJumpAgentPermDefault" },
+                };
+            }
+            if (provider == L"dsh")
+            {
+                return {
+                    { L"auto", L"QuickJumpAgentPermDshAuto" },
+                    { L"danger", L"QuickJumpAgentPermDshDanger" },
+                    { L"default", L"QuickJumpAgentPermDefault" },
+                };
+            }
+            return {
+                { L"skip", L"QuickJumpAgentPermAgySkip" },
+                { L"auto", L"QuickJumpAgentPermAgyAuto" },
+                { L"default", L"QuickJumpAgentPermDefault" },
+            };
+        }
     }
 
     std::optional<SplitDirection> TerminalPage::_CanSplitQuickJumpTab(const winrt::com_ptr<Tab>& tabImpl) const
@@ -317,6 +387,444 @@ namespace winrt::TerminalApp::implementation
         _lastRecordedJumpDir = parsed->Path;
         _lastRecordedJumpDirSec = nowSec;
         rememberDirectory(hstring{ parsed->Path });
+    }
+
+    bool TerminalPage::_ReorderQuickJumpAgentPreset(const hstring& presetId, const int delta)
+    {
+        auto presets = loadAgentPresets();
+        if (!JumpAgentPreset::ReorderPresets(presets, presetId, delta))
+        {
+            return false;
+        }
+        saveAgentPresets(presets);
+        return true;
+    }
+
+    safe_void_coroutine TerminalPage::_OpenAgentPresetEditor(const hstring presetId)
+    {
+        const auto presenter = _dialogPresenter.get();
+        if (!presenter)
+        {
+            co_return;
+        }
+
+        auto presets = loadAgentPresets();
+        std::optional<JumpAgentPreset> existing;
+        for (const auto& p : presets)
+        {
+            if (p.Id == presetId)
+            {
+                existing = p;
+                break;
+            }
+        }
+
+        const auto weakThis = get_weak();
+        Controls::StackPanel form;
+        form.Spacing(10);
+        form.MinWidth(420);
+
+        auto addLabel = [&](const hstring& text) {
+            Controls::TextBlock tb;
+            tb.Text(text);
+            tb.FontSize(12);
+            tb.Opacity(0.8);
+            form.Children().Append(tb);
+        };
+
+        addLabel(RS_(L"QuickJumpAgentFieldName"));
+        Controls::TextBox nameBox;
+        nameBox.PlaceholderText(RS_(L"QuickJumpAgentFieldNameHint"));
+        if (existing)
+        {
+            nameBox.Text(hstring{ existing->Name });
+        }
+        form.Children().Append(nameBox);
+
+        addLabel(RS_(L"QuickJumpAgentFieldProvider"));
+        Controls::ComboBox providerCombo;
+        providerCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        constexpr std::array<std::pair<std::wstring_view, std::wstring_view>, 4> providers{ {
+            { L"agy", L"AGY (Antigravity CLI)" },
+            { L"claude", L"Claude Code" },
+            { L"codex", L"Codex CLI" },
+            { L"dsh", L"DSH (DeepSeek Harness)" },
+        } };
+        int initialProvIdx = 0;
+        for (size_t i = 0; i < providers.size(); ++i)
+        {
+            Controls::ComboBoxItem item;
+            item.Content(box_value(hstring{ providers[i].second }));
+            item.Tag(box_value(hstring{ providers[i].first }));
+            providerCombo.Items().Append(item);
+            if (existing && existing->Provider == providers[i].first)
+            {
+                initialProvIdx = static_cast<int>(i);
+            }
+        }
+        providerCombo.SelectedIndex(initialProvIdx);
+        form.Children().Append(providerCombo);
+
+        addLabel(RS_(L"QuickJumpAgentFieldPerm"));
+        Controls::ComboBox permCombo;
+        permCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        form.Children().Append(permCombo);
+
+        addLabel(RS_(L"QuickJumpAgentFieldTarget"));
+        Controls::ComboBox targetCombo;
+        targetCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        const std::array<std::pair<JumpAgentTarget, hstring>, 4> targets{ {
+            { JumpAgentTarget::Smart, RS_(L"QuickJumpAgentTargetSmart") },
+            { JumpAgentTarget::SplitPane, RS_(L"QuickJumpAgentTargetSplit") },
+            { JumpAgentTarget::NewTab, RS_(L"QuickJumpAgentTargetTab") },
+            { JumpAgentTarget::NewWorkspace, RS_(L"QuickJumpAgentTargetWorkspace") },
+        } };
+        int initialTargetIdx = 0;
+        for (size_t i = 0; i < targets.size(); ++i)
+        {
+            Controls::ComboBoxItem item;
+            item.Content(box_value(targets[i].second));
+            item.Tag(box_value(static_cast<int>(targets[i].first)));
+            targetCombo.Items().Append(item);
+            if (existing && existing->Target == targets[i].first)
+            {
+                initialTargetIdx = static_cast<int>(i);
+            }
+        }
+        targetCombo.SelectedIndex(initialTargetIdx);
+        form.Children().Append(targetCombo);
+
+        addLabel(RS_(L"QuickJumpAgentFieldDir"));
+        Controls::TextBox dirBox;
+        dirBox.PlaceholderText(RS_(L"QuickJumpAgentFieldDirHint"));
+        if (existing && !existing->WorkingDirectory.empty())
+        {
+            dirBox.Text(hstring{ existing->WorkingDirectory });
+        }
+        form.Children().Append(dirBox);
+
+        addLabel(RS_(L"QuickJumpAgentFieldExtra"));
+        Controls::TextBox extraBox;
+        extraBox.PlaceholderText(L"--model ...");
+        if (existing && !existing->ExtraArgs.empty())
+        {
+            extraBox.Text(hstring{ existing->ExtraArgs });
+        }
+        form.Children().Append(extraBox);
+
+        addLabel(RS_(L"QuickJumpAgentFieldPreview"));
+        Controls::Border previewBorder;
+        previewBorder.Padding({ 10, 8, 10, 8 });
+        previewBorder.CornerRadius({ 6, 6, 6, 6 });
+        previewBorder.BorderThickness({ 1, 1, 1, 1 });
+        previewBorder.BorderBrush(Media::SolidColorBrush{ Windows::UI::Color{ 48, 255, 255, 255 } });
+        previewBorder.Background(Media::SolidColorBrush{ Windows::UI::Color{ 180, 10, 14, 22 } });
+        Controls::TextBlock previewText;
+        previewText.FontFamily(Media::FontFamily{ L"Consolas" });
+        previewText.FontSize(12);
+        previewText.TextWrapping(TextWrapping::Wrap);
+        previewText.Foreground(Media::SolidColorBrush{ Windows::UI::Color{ 255, 246, 211, 139 } });
+        previewBorder.Child(previewText);
+        form.Children().Append(previewBorder);
+
+        Controls::TextBlock errorText;
+        errorText.FontSize(12);
+        errorText.Foreground(Media::SolidColorBrush{ Windows::UI::Color{ 255, 255, 138, 138 } });
+        errorText.TextWrapping(TextWrapping::Wrap);
+        errorText.Visibility(Visibility::Collapsed);
+        form.Children().Append(errorText);
+
+        auto selectedProvider = [&]() -> std::wstring {
+            if (const auto item = providerCombo.SelectedItem().try_as<Controls::ComboBoxItem>())
+            {
+                return std::wstring{ unbox_value<hstring>(item.Tag()) };
+            }
+            return L"agy";
+        };
+
+        auto selectedPerm = [&]() -> std::wstring {
+            if (const auto item = permCombo.SelectedItem().try_as<Controls::ComboBoxItem>())
+            {
+                return std::wstring{ unbox_value<hstring>(item.Tag()) };
+            }
+            return L"default";
+        };
+
+        auto selectedTarget = [&]() -> JumpAgentTarget {
+            if (const auto item = targetCombo.SelectedItem().try_as<Controls::ComboBoxItem>())
+            {
+                return static_cast<JumpAgentTarget>(unbox_value<int>(item.Tag()));
+            }
+            return JumpAgentTarget::Smart;
+        };
+
+        auto updatePreview = [&]() {
+            JumpAgentPreset draft{};
+            draft.Provider = selectedProvider();
+            draft.PermissionMode = selectedPerm();
+            draft.ExtraArgs = std::wstring{ extraBox.Text() };
+            previewText.Text(hstring{ draft.PreviewCommand() });
+        };
+
+        auto populatePerms = [&](const std::wstring_view preferredPerm) {
+            permCombo.Items().Clear();
+            const auto opts = permissionOptionsForProvider(selectedProvider());
+            int pick = 0;
+            for (size_t i = 0; i < opts.size(); ++i)
+            {
+                Controls::ComboBoxItem item;
+                item.Content(box_value(RS_(hstring{ opts[i].LabelKey })));
+                item.Tag(box_value(hstring{ opts[i].Id }));
+                permCombo.Items().Append(item);
+                if (!preferredPerm.empty() && opts[i].Id == preferredPerm)
+                {
+                    pick = static_cast<int>(i);
+                }
+            }
+            permCombo.SelectedIndex(pick);
+            updatePreview();
+        };
+
+        populatePerms(existing ? std::wstring_view{ existing->PermissionMode } : std::wstring_view{});
+        providerCombo.SelectionChanged([&](auto&&, auto&&) { populatePerms({}); });
+        permCombo.SelectionChanged([&](auto&&, auto&&) { updatePreview(); });
+        extraBox.TextChanged([&](auto&&, auto&&) { updatePreview(); });
+
+        Controls::ScrollViewer scroller;
+        scroller.VerticalScrollBarVisibility(Controls::ScrollBarVisibility::Auto);
+        scroller.Content(form);
+
+        Controls::ContentDialog dialog{};
+        dialog.Title(box_value(existing ? RS_(L"QuickJumpAgentEditTitle") : RS_(L"QuickJumpAgentNewTitle")));
+        dialog.Content(scroller);
+        dialog.PrimaryButtonText(RS_(L"WorkspaceSidebar_RenameDialogSave"));
+        dialog.CloseButtonText(RS_(L"WorkspaceSidebar_RenameDialogCancel"));
+        dialog.DefaultButton(Controls::ContentDialogButton::Primary);
+
+        JumpAgentPreset resultPreset{};
+        bool saved = false;
+        dialog.PrimaryButtonClick([&](auto&&, const Controls::ContentDialogButtonClickEventArgs& args) {
+            errorText.Visibility(Visibility::Collapsed);
+            const auto prov = selectedProvider();
+            const auto perm = selectedPerm();
+            const auto rawDir = std::wstring{ dirBox.Text() };
+            std::wstring parsedDirPath;
+            if (!rawDir.empty())
+            {
+                const auto parsedDir = JumpDirectory::Parse(rawDir);
+                if (!parsedDir || !Utils::IsValidDirectory(parsedDir->Path.c_str()))
+                {
+                    errorText.Text(RS_(L"QuickJumpInvalid"));
+                    errorText.Visibility(Visibility::Visible);
+                    args.Cancel(true);
+                    return;
+                }
+                parsedDirPath = parsedDir->Path;
+            }
+            const auto rawExtra = std::wstring{ extraBox.Text() };
+            if (!rawExtra.empty() && !JumpAgentPreset::IsSafeExtraArgs(rawExtra))
+            {
+                errorText.Text(RS_(L"QuickJumpAgentInvalidExtra"));
+                errorText.Visibility(Visibility::Visible);
+                args.Cancel(true);
+                return;
+            }
+
+            auto label = JumpAgentPreset::SanitizeLabel(nameBox.Text());
+            if (label.empty())
+            {
+                label = WorkspaceAgentResume::ProviderDisplayName(prov) + L" · " + std::wstring{ perm };
+            }
+            resultPreset = JumpAgentPreset{
+                .Id = existing ? existing->Id : (L"custom:" + std::to_wstring(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count())),
+                .Name = std::move(label),
+                .Provider = prov,
+                .PermissionMode = perm,
+                .Target = selectedTarget(),
+                .WorkingDirectory = std::move(parsedDirPath),
+                .ExtraArgs = JumpAgentPreset::SanitizeExtraArgs(rawExtra),
+            };
+            saved = true;
+        });
+
+        if (co_await presenter.ShowDialog(dialog) != Controls::ContentDialogResult::Primary || !saved)
+        {
+            co_return;
+        }
+
+        if (const auto page = weakThis.get())
+        {
+            auto latest = loadAgentPresets();
+            bool replaced = false;
+            for (auto& item : latest)
+            {
+                if (item.Id == resultPreset.Id)
+                {
+                    item = resultPreset;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced)
+            {
+                latest.insert(latest.begin(), std::move(resultPreset));
+            }
+            saveAgentPresets(latest);
+        }
+    }
+
+    void TerminalPage::_QuickJumpAgentPreset(const hstring& presetId, const JumpIntent intent)
+    {
+        if (intent == JumpIntent::Edit)
+        {
+            _OpenAgentPresetEditor(presetId);
+            return;
+        }
+
+        auto presets = loadAgentPresets();
+        if (intent == JumpIntent::Remove)
+        {
+            std::erase_if(presets, [&](const auto& p) { return p.Id == presetId; });
+            saveAgentPresets(presets);
+            return;
+        }
+
+        const auto it = std::find_if(presets.begin(), presets.end(), [&](const auto& p) { return p.Id == presetId; });
+        if (it == presets.end())
+        {
+            return;
+        }
+        const auto preset = *it;
+
+        if (intent == JumpIntent::CopyCommand)
+        {
+            try
+            {
+                copyTextToClipboard(preset.PreviewCommand());
+            }
+            CATCH_LOG()
+            return;
+        }
+
+        std::wstring targetDir;
+        if (!preset.WorkingDirectory.empty())
+        {
+            if (!Utils::IsValidDirectory(preset.WorkingDirectory.c_str()))
+            {
+                _ShowControlNoticeDialog(RS_(L"QuickJumpAgentTitle"), RS_(L"QuickJumpInvalid"));
+                return;
+            }
+            targetDir = preset.WorkingDirectory;
+        }
+        else if (const auto control = _GetActiveControl())
+        {
+            if (const auto cwd = JumpDirectory::Parse(control.WorkingDirectory());
+                cwd && Utils::IsValidDirectory(cwd->Path.c_str()))
+            {
+                targetDir = cwd->Path;
+            }
+        }
+
+        const auto effectiveTarget =
+            intent == JumpIntent::SplitPane ? JumpAgentTarget::SplitPane :
+            intent == JumpIntent::NewTab ? JumpAgentTarget::NewTab :
+            intent == JumpIntent::NewWorkspace ? JumpAgentTarget::NewWorkspace :
+            preset.Target;
+
+        try
+        {
+            if (effectiveTarget == JumpAgentTarget::Smart)
+            {
+                const auto ctx = _InspectQuickJumpTerminal();
+                const auto control = _GetActiveControl();
+                const auto activeCwd = control ? JumpDirectory::Parse(control.WorkingDirectory()) : std::nullopt;
+                const bool sameDir = preset.WorkingDirectory.empty() ||
+                                     (activeCwd && samePath(activeCwd->Path, preset.WorkingDirectory));
+                const auto inPlaceCmd = sameDir && ctx.CanCdInPlace() ? preset.InPlaceCommandForShell(ctx.Shell) : std::wstring{};
+                if (control && !inPlaceCmd.empty())
+                {
+                    control.SendInput(hstring{ inPlaceCmd });
+                    return;
+                }
+            }
+
+            const auto cliPath = WorkspaceAgentResume::ResolveAgentCliPath(preset.Provider, false);
+            const auto providerName = WorkspaceAgentResume::ProviderDisplayName(preset.Provider);
+            if (cliPath.empty())
+            {
+                _ShowControlNoticeDialog(
+                    hstring{ RS_fmt(L"WorkspaceSidebar_AgentCliMissingProviderTitle", providerName) },
+                    hstring{ RS_fmt(L"WorkspaceSidebar_AgentCliMissingProviderBody", providerName) });
+                return;
+            }
+
+            const auto defaultProfile = _settings.FindProfile(_currentWindowSettings().DefaultProfile());
+            const auto defaultShellCommandline = defaultProfile && !defaultProfile.Commandline().empty() ?
+                                                     defaultProfile.Commandline() :
+                                                     hstring{ L"pwsh.exe" };
+            const auto proxyEnv = WorkspaceProxyConfig::ToEnvironmentMap(
+                WorkspaceProxyConfig::ResolveForAgent(
+                    WorkspaceProxyConfig::CaptureFromGlobalSettings(_settings.GlobalSettings()),
+                    preset.Provider));
+            const auto launchCommandline = WorkspaceAgentResume::BuildAgentPresetLaunchCommandline(
+                preset.Provider,
+                preset.CliFlags(),
+                preset.DshPermissionEnvValue(),
+                defaultShellCommandline,
+                cliPath,
+                proxyEnv);
+            if (launchCommandline.empty())
+            {
+                _ShowControlNoticeDialog(
+                    RS_(L"QuickJumpAgentTitle"),
+                    hstring{ RS_fmt(L"WorkspaceSidebar_AgentCliMissingProviderBody", providerName) });
+                return;
+            }
+
+            NewTerminalArgs args{};
+            args.Commandline(launchCommandline);
+            args.Elevate(false);
+            if (!targetDir.empty())
+            {
+                args.StartingDirectory(hstring{ targetDir });
+            }
+
+            if (effectiveTarget == JumpAgentTarget::NewWorkspace)
+            {
+                const auto id = _ReserveWorkspaceIdForNewTab();
+                if (auto pane = _MakePane(args, nullptr, nullptr, true, id))
+                {
+                    _CreateNewTabFromPane(std::move(pane), -1, id);
+                }
+            }
+            else if (effectiveTarget == JumpAgentTarget::NewTab)
+            {
+                THROW_IF_FAILED(_OpenNewTab(args));
+            }
+            else
+            {
+                const auto tab = _GetFocusedTab();
+                const auto tabImpl = _GetFocusedTabImpl();
+                if (const auto splitDir = _CanSplitQuickJumpTab(tabImpl))
+                {
+                    const auto workspace = _WorkspaceItemForTab(tab);
+                    const auto workspaceId = workspace ? workspace.WorkspaceId() : guid{};
+                    if (auto pane = _MakePane(args, nullptr, nullptr, true, workspaceId))
+                    {
+                        _SplitPane(tabImpl, *splitDir, 0.5f, std::move(pane), workspaceId);
+                    }
+                }
+                else
+                {
+                    THROW_IF_FAILED(_OpenNewTab(args));
+                }
+            }
+        }
+        catch (...)
+        {
+            LOG_CAUGHT_EXCEPTION();
+            _ShowControlNoticeDialog(RS_(L"QuickJumpAgentTitle"), RS_(L"QuickJumpInvalid"));
+        }
     }
 
     void TerminalPage::_QuickJumpDirectory(const hstring& path, const JumpIntent intent, const hstring& alias)
@@ -608,8 +1116,112 @@ namespace winrt::TerminalApp::implementation
         }
 
         // Snapshot active terminal state once per QuickJump session so moving
-        // selection across directory rows stays instant with zero Win32 polling.
+        // selection across directory/agent rows stays instant with zero Win32 polling.
         const auto terminalContext = _InspectQuickJumpTerminal();
+        const auto activeControl = _GetActiveControl();
+        const auto activeCwd = activeControl ? JumpDirectory::Parse(activeControl.WorkingDirectory()) : std::nullopt;
+
+        for (const auto& preset : loadAgentPresets())
+        {
+            const hstring presetId{ preset.Id };
+            const hstring provider{ preset.Provider };
+            const auto providerName = WorkspaceAgentResume::ProviderDisplayName(preset.Provider);
+            const auto previewCmd = preset.PreviewCommand();
+            const auto risk = preset.Risk();
+            const auto riskHint = risk == JumpAgentRisk::Danger ? RS_(L"QuickJumpAgentRiskDanger") :
+                                  risk == JumpAgentRisk::Auto ? RS_(L"QuickJumpAgentRiskAuto") :
+                                  RS_(L"QuickJumpAgentRiskSafe");
+            const auto dirSummary = preset.WorkingDirectory.empty() ?
+                                        RS_(L"QuickJumpAgentDirCurrent") :
+                                        hstring{ preset.WorkingDirectory };
+            const hstring subtitle = dirSummary + L" · " + hstring{ previewCmd };
+            std::wstring keywords = L"agent preset launch 启动 预设 免审批 全自动 yolo ";
+            keywords.append(preset.Provider);
+            keywords.push_back(L' ');
+            keywords.append(providerName);
+            if (preset.Provider == L"agy")
+            {
+                keywords.append(L" antigravity");
+            }
+            else if (preset.Provider == L"dsh")
+            {
+                keywords.append(L" deepseek dsh-tui");
+            }
+            keywords.push_back(L' ');
+            keywords.append(preset.Name);
+            keywords.push_back(L' ');
+            keywords.append(previewCmd);
+            if (!preset.WorkingDirectory.empty())
+            {
+                keywords.push_back(L' ');
+                keywords.append(preset.WorkingDirectory);
+            }
+
+            items.push_back({
+                .Scope = JumpScope::Actions,
+                .Name = hstring{ preset.Name },
+                .Subtitle = subtitle,
+                .Icon = L"\xE945",
+                .Keywords = hstring{ keywords },
+                .Hint = riskHint,
+                .Invoke = [weak, presetId](auto intent, auto) {
+                    if (const auto page = weak.get())
+                    {
+                        page->_QuickJumpAgentPreset(presetId, intent);
+                    }
+                },
+                .Preview = [preset, providerName, previewCmd, risk, terminalContext, activeCwd](auto) {
+                    JumpPreview preview;
+                    preview.CommandPreview = hstring{ previewCmd };
+                    preview.StatusTone = risk == JumpAgentRisk::Danger ? JumpStatusTone::Danger :
+                                         risk == JumpAgentRisk::Auto ? JumpStatusTone::Warning :
+                                         JumpStatusTone::Ready;
+                    preview.StatusBadge = risk == JumpAgentRisk::Danger ? RS_(L"QuickJumpAgentBadgeDanger") :
+                                          risk == JumpAgentRisk::Auto ? RS_(L"QuickJumpAgentBadgeAuto") :
+                                          RS_(L"QuickJumpAgentBadgeSafe");
+
+                    const bool sameDir = preset.WorkingDirectory.empty() ||
+                                         (activeCwd && samePath(activeCwd->Path, preset.WorkingDirectory));
+                    const bool willRunInPlace = preset.Target == JumpAgentTarget::Smart &&
+                                                sameDir &&
+                                                terminalContext.CanCdInPlace() &&
+                                                !preset.InPlaceCommandForShell(terminalContext.Shell).empty();
+
+                    hstring modeDesc;
+                    if (willRunInPlace)
+                    {
+                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunInPlace");
+                        preview.PrimaryActionAccent = true;
+                        modeDesc = RS_(L"QuickJumpAgentModeInPlace");
+                    }
+                    else if (preset.Target == JumpAgentTarget::NewWorkspace)
+                    {
+                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunWorkspace");
+                        modeDesc = RS_(L"QuickJumpAgentTargetWorkspace");
+                    }
+                    else if (preset.Target == JumpAgentTarget::NewTab || !terminalContext.CanSplitPane)
+                    {
+                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunTab");
+                        modeDesc = RS_(L"QuickJumpAgentTargetTab");
+                    }
+                    else
+                    {
+                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunSplit");
+                        modeDesc = RS_(L"QuickJumpAgentTargetSplit");
+                    }
+
+                    const auto resolvedDir = !preset.WorkingDirectory.empty() ?
+                                                 hstring{ preset.WorkingDirectory } :
+                                                 (activeCwd ? hstring{ activeCwd->Path } : RS_(L"QuickJumpAgentDirCurrent"));
+                    preview.Details = hstring{ RS_fmt(L"QuickJumpAgentPreviewDetails", providerName, resolvedDir, modeDesc) } +
+                                      L"\n\n" + RS_(L"QuickJumpDirReorderTip");
+                    return preview;
+                },
+                .AgentPreset = true,
+                .Provider = provider,
+                .Identity = presetId,
+            });
+        }
 
         const auto makeDirectoryPreview = [terminalContext](const JumpDirectory& parsedDir, const hstring& path) {
             JumpPreview preview;

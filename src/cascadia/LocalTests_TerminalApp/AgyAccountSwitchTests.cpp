@@ -1917,5 +1917,118 @@ namespace TerminalAppLocalTests
             VERIFY_IS_TRUE(agyCmd.find(L"--conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87") != std::wstring::npos);
             VERIFY_IS_TRUE(dshCmd.find(L"--resume 2b0eb3a5-ebc3-4326-8585-5176a3d9e790") != std::wstring::npos);
         }
+
+        TEST_METHOD(AgentPresetShellWrappedLaunchCommands)
+        {
+            namespace Resume = winrt::TerminalApp::implementation::WorkspaceAgentResume;
+
+            const Resume::CapturedEnvironment proxyEnv{
+                { L"HTTP_PROXY", L"http://127.0.0.1:7890" },
+                { L"HTTPS_PROXY", L"http://127.0.0.1:7890" },
+            };
+
+            // 1. AGY skip-permissions in pwsh, cmd, and bash with proxy env
+            const auto agyPwsh = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"agy",
+                L"--dangerously-skip-permissions",
+                {},
+                L"pwsh.exe -NoLogo",
+                L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe",
+                proxyEnv) };
+            VERIFY_IS_FALSE(agyPwsh.empty());
+            VERIFY_IS_TRUE(agyPwsh.find(L"HTTP_PROXY") != std::wstring::npos);
+            VERIFY_IS_TRUE(agyPwsh.find(L"agy.exe' --dangerously-skip-permissions") != std::wstring::npos);
+
+            const auto agyCmd = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"agy",
+                L"--dangerously-skip-permissions",
+                {},
+                L"C:\\Windows\\System32\\cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe",
+                proxyEnv) };
+            VERIFY_IS_FALSE(agyCmd.empty());
+            VERIFY_IS_TRUE(agyCmd.find(L"\"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe\" --dangerously-skip-permissions") != std::wstring::npos);
+
+            const auto agyBash = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"agy",
+                L"--dangerously-skip-permissions",
+                {},
+                L"C:\\Program Files\\Git\\bin\\bash.exe -i -l",
+                L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe",
+                proxyEnv) };
+            VERIFY_IS_FALSE(agyBash.empty());
+            VERIFY_IS_TRUE(agyBash.find(L"--dangerously-skip-permissions") != std::wstring::npos);
+
+            // 2. Claude standard mode (empty CLI flags) builds cleanly without dangling spaces
+            const auto claudeSafe = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"claude",
+                {},
+                {},
+                L"pwsh.exe",
+                L"C:\\Users\\dev\\.local\\bin\\claude.exe",
+                {}) };
+            VERIFY_IS_FALSE(claudeSafe.empty());
+            VERIFY_IS_TRUE(claudeSafe.find(L"& 'C:\\Users\\dev\\.local\\bin\\claude.exe'") != std::wstring::npos);
+
+            // 3. Codex full-auto with extra model flag
+            const auto codexFull = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"codex",
+                L"--full-auto --model o3",
+                {},
+                L"pwsh.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd",
+                {}) };
+            VERIFY_IS_FALSE(codexFull.empty());
+            VERIFY_IS_TRUE(codexFull.find(L"--full-auto --model o3") != std::wstring::npos);
+
+            // 4. DSH permission mode env injection across pwsh/cmd/bash
+            const auto dshPwsh = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"dsh",
+                {},
+                L"danger-full-access",
+                L"pwsh.exe",
+                L"C:\\Users\\dev\\.local\\bin\\dsh-tui.exe",
+                proxyEnv) };
+            VERIFY_IS_FALSE(dshPwsh.empty());
+            VERIFY_IS_TRUE(dshPwsh.find(L"DSH_PERMISSION_MODE") != std::wstring::npos);
+            VERIFY_IS_TRUE(dshPwsh.find(L"danger-full-access") != std::wstring::npos);
+            VERIFY_IS_TRUE(dshPwsh.find(L"HTTP_PROXY") != std::wstring::npos);
+
+            const auto dshCmd = std::wstring{ Resume::BuildAgentPresetLaunchCommandline(
+                L"dsh",
+                {},
+                L"auto",
+                L"cmd.exe",
+                L"C:\\Users\\dev\\.local\\bin\\dsh-tui.exe",
+                {}) };
+            VERIFY_IS_FALSE(dshCmd.empty());
+            VERIFY_IS_TRUE(dshCmd.find(L"DSH_PERMISSION_MODE=auto") != std::wstring::npos);
+
+            // 5. Security guards: reject unsafe flags, unsafe DSH env, or unsupported providers
+            VERIFY_IS_TRUE(Resume::BuildAgentPresetLaunchCommandline(
+                               L"agy",
+                               L"--dangerously-skip-permissions; calc",
+                               {},
+                               L"pwsh.exe",
+                               L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe",
+                               {})
+                               .empty());
+            VERIFY_IS_TRUE(Resume::BuildAgentPresetLaunchCommandline(
+                               L"dsh",
+                               {},
+                               L"evil-mode",
+                               L"pwsh.exe",
+                               L"C:\\Users\\dev\\.local\\bin\\dsh-tui.exe",
+                               {})
+                               .empty());
+            VERIFY_IS_TRUE(Resume::BuildAgentPresetLaunchCommandline(
+                               L"unknown",
+                               {},
+                               {},
+                               L"pwsh.exe",
+                               L"C:\\Users\\dev\\bin\\unknown.exe",
+                               {})
+                               .empty());
+        }
     };
 }

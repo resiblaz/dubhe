@@ -1037,4 +1037,10 @@
   <data name="打" xml:space="preserve">
     <value>开</value>
   </data>
+  <data name="QuickJumpDirectoriesCommandKey" xml:space="preserve">
+    <value>打开快速目录跳转</value>
+  </data>
+  <data name="QuickJumpAgentsCommandKey" xml:space="preserve">
+    <value>打开 Agent 速启</value>
+  </data>
 </root>

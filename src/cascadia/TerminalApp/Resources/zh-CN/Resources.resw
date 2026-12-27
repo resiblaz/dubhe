@@ -1996,4 +1996,142 @@
   <data name="QuickJumpOpenExplorerTip" xml:space="preserve">
     <value>Ctrl+E 资源管理器</value>
   </data>
+  <data name="QuickJumpAgentTitle" xml:space="preserve">
+    <value>Agent 速启</value>
+  </data>
+  <data name="QuickJumpAgentChip" xml:space="preserve">
+    <value>Agent 速启</value>
+  </data>
+  <data name="QuickJumpAgentSearch" xml:space="preserve">
+    <value>按 1~9 秒启预设，或输入 agy / claude / codex / dsh / 拼音…</value>
+  </data>
+  <data name="QuickJumpAgentNewBtn" xml:space="preserve">
+    <value>新建预设</value>
+  </data>
+  <data name="QuickJumpAgentGroup" xml:space="preserve">
+    <value>启动预设 · 按 1~9 秒启</value>
+  </data>
+  <data name="QuickJumpAgentHintEmpty" xml:space="preserve">
+    <value>空输入按 1~9 秒启 · Alt+↑/↓ 调序</value>
+  </data>
+  <data name="QuickJumpAgentHintFilter" xml:space="preserve">
+    <value>过滤中：按 Alt+1~9 直接启动</value>
+  </data>
+  <data name="QuickJumpCopyCmdShort" xml:space="preserve">
+    <value>复制命令</value>
+  </data>
+  <data name="QuickJumpAgentRiskDanger" xml:space="preserve">
+    <value>免审批</value>
+  </data>
+  <data name="QuickJumpAgentRiskAuto" xml:space="preserve">
+    <value>自动</value>
+  </data>
+  <data name="QuickJumpAgentRiskSafe" xml:space="preserve">
+    <value>标准</value>
+  </data>
+  <data name="QuickJumpAgentBadgeDanger" xml:space="preserve">
+    <value>免审批模式</value>
+  </data>
+  <data name="QuickJumpAgentBadgeAuto" xml:space="preserve">
+    <value>自动模式</value>
+  </data>
+  <data name="QuickJumpAgentBadgeSafe" xml:space="preserve">
+    <value>标准审批</value>
+  </data>
+  <data name="QuickJumpAgentDirCurrent" xml:space="preserve">
+    <value>当前目录</value>
+  </data>
+  <data name="QuickJumpAgentModeInPlace" xml:space="preserve">
+    <value>当前空闲终端原地启动</value>
+  </data>
+  <data name="QuickJumpAgentTargetSmart" xml:space="preserve">
+    <value>智能（空闲原地 / 忙碌分屏）</value>
+  </data>
+  <data name="QuickJumpAgentTargetSplit" xml:space="preserve">
+    <value>右侧新分屏</value>
+  </data>
+  <data name="QuickJumpAgentTargetTab" xml:space="preserve">
+    <value>新终端标签页</value>
+  </data>
+  <data name="QuickJumpAgentTargetWorkspace" xml:space="preserve">
+    <value>新工作区</value>
+  </data>
+  <data name="QuickJumpAgentRunInPlace" xml:space="preserve">
+    <value>当前终端启动  ↵</value>
+  </data>
+  <data name="QuickJumpAgentRunSplit" xml:space="preserve">
+    <value>右侧分屏启动  ↵</value>
+  </data>
+  <data name="QuickJumpAgentRunTab" xml:space="preserve">
+    <value>新标签启动  ↵</value>
+  </data>
+  <data name="QuickJumpAgentRunWorkspace" xml:space="preserve">
+    <value>新工作区启动  ↵</value>
+  </data>
+  <data name="QuickJumpAgentPreviewDetails" xml:space="preserve">
+    <value>工具：{0}&#x0A;目录：{1}&#x0A;方式：{2}&#x0A;代理：自动继承 Dubhe 原生代理配置</value>
+  </data>
+  <data name="QuickJumpAgentEditTitle" xml:space="preserve">
+    <value>编辑 Agent 启动预设</value>
+  </data>
+  <data name="QuickJumpAgentNewTitle" xml:space="preserve">
+    <value>新建 Agent 启动预设</value>
+  </data>
+  <data name="QuickJumpAgentFieldName" xml:space="preserve">
+    <value>预设名称</value>
+  </data>
+  <data name="QuickJumpAgentFieldNameHint" xml:space="preserve">
+    <value>例如：AGY · 免审批开发</value>
+  </data>
+  <data name="QuickJumpAgentFieldProvider" xml:space="preserve">
+    <value>Agent 工具</value>
+  </data>
+  <data name="QuickJumpAgentFieldPerm" xml:space="preserve">
+    <value>权限模式</value>
+  </data>
+  <data name="QuickJumpAgentFieldTarget" xml:space="preserve">
+    <value>默认启动方式</value>
+  </data>
+  <data name="QuickJumpAgentFieldDir" xml:space="preserve">
+    <value>固定工作目录（可选，留空跟随当前终端）</value>
+  </data>
+  <data name="QuickJumpAgentFieldDirHint" xml:space="preserve">
+    <value>留空则使用当前活动终端目录</value>
+  </data>
+  <data name="QuickJumpAgentFieldExtra" xml:space="preserve">
+    <value>附加启动参数（可选）</value>
+  </data>
+  <data name="QuickJumpAgentFieldPreview" xml:space="preserve">
+    <value>启动命令预览</value>
+  </data>
+  <data name="QuickJumpAgentInvalidExtra" xml:space="preserve">
+    <value>附加参数不能包含引号或 Shell 控制字符。</value>
+  </data>
+  <data name="QuickJumpAgentPermDefault" xml:space="preserve">
+    <value>标准模式（默认审批）</value>
+  </data>
+  <data name="QuickJumpAgentPermAgySkip" xml:space="preserve">
+    <value>免审批 (--dangerously-skip-permissions)</value>
+  </data>
+  <data name="QuickJumpAgentPermAgyAuto" xml:space="preserve">
+    <value>自动模式 (--mode auto)</value>
+  </data>
+  <data name="QuickJumpAgentPermClaudeSkip" xml:space="preserve">
+    <value>免审批 (--dangerously-skip-permissions)</value>
+  </data>
+  <data name="QuickJumpAgentPermClaudeAcceptEdits" xml:space="preserve">
+    <value>自动编辑 (--permission-mode acceptEdits)</value>
+  </data>
+  <data name="QuickJumpAgentPermCodexFullAuto" xml:space="preserve">
+    <value>全自动 (--full-auto)</value>
+  </data>
+  <data name="QuickJumpAgentPermCodexYolo" xml:space="preserve">
+    <value>全免审批 (--dangerously-bypass-approvals-and-sandbox)</value>
+  </data>
+  <data name="QuickJumpAgentPermDshAuto" xml:space="preserve">
+    <value>自动模式 (DSH_PERMISSION_MODE=auto)</value>
+  </data>
+  <data name="QuickJumpAgentPermDshDanger" xml:space="preserve">
+    <value>全权限 (DSH_PERMISSION_MODE=danger-full-access)</value>
+  </data>
 </root>

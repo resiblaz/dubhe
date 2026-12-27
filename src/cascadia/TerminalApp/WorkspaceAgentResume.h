@@ -151,6 +151,12 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                                               std::wstring_view originalShellCommandline,
                                               std::wstring_view resolvedCliPath,
                                               const CapturedEnvironment& capturedEnvironment = {});
+    winrt::hstring BuildAgentPresetLaunchCommandline(std::wstring_view provider,
+                                                     std::wstring_view cliFlags,
+                                                     std::wstring_view dshPermissionMode,
+                                                     std::wstring_view originalShellCommandline,
+                                                     std::wstring_view resolvedCliPath,
+                                                     const CapturedEnvironment& capturedEnvironment = {});
 
     winrt::hstring ResolveSystemCommandProcessorPath() noexcept;
     winrt::hstring ResolveAgentCliPath(std::wstring_view provider, bool requireAutoResumeSafe = true) noexcept;

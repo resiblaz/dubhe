@@ -117,7 +117,8 @@ namespace Microsoft.Terminal.Settings.Model
         Action = 0,
         CommandLine,
         QuickJump,
-        QuickJumpDirectories
+        QuickJumpDirectories,
+        QuickJumpAgents
     };
 
     enum TabSwitcherMode

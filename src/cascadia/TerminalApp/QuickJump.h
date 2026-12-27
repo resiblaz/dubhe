@@ -60,7 +60,8 @@ namespace winrt::TerminalApp::implementation
     {
         None,
         Ready,
-        Warning
+        Warning,
+        Danger
     };
 
     struct JumpTerminalInspectionInput
@@ -275,6 +276,7 @@ namespace winrt::TerminalApp::implementation
         bool Directory{};
         bool Favorite{};
         bool PreviousDirectory{};
+        bool AgentPreset{};
         winrt::hstring Provider;
         winrt::hstring Identity;
     };
@@ -769,4 +771,459 @@ namespace winrt::TerminalApp::implementation
         }
         return std::nullopt;
     }
+
+    enum class JumpAgentTarget
+    {
+        Smart,
+        SplitPane,
+        NewTab,
+        NewWorkspace
+    };
+
+    enum class JumpAgentRisk
+    {
+        Safe,
+        Auto,
+        Danger
+    };
+
+    struct JumpAgentPreset
+    {
+        std::wstring Id;
+        std::wstring Name;
+        std::wstring Provider;
+        std::wstring PermissionMode;
+        JumpAgentTarget Target{ JumpAgentTarget::Smart };
+        std::wstring WorkingDirectory;
+        std::wstring ExtraArgs;
+
+        static std::wstring NormalizeProvider(const std::wstring_view raw)
+        {
+            std::wstring lower{ raw };
+            for (auto& ch : lower)
+            {
+                if (ch >= L'A' && ch <= L'Z')
+                {
+                    ch = static_cast<wchar_t>(ch - L'A' + L'a');
+                }
+            }
+            if (lower == L"agy" || lower == L"claude" || lower == L"codex" || lower == L"dsh")
+            {
+                return lower;
+            }
+            return {};
+        }
+
+        static std::wstring NormalizePermissionMode(const std::wstring_view provider, const std::wstring_view raw)
+        {
+            std::wstring lower{ raw };
+            for (auto& ch : lower)
+            {
+                if (ch >= L'A' && ch <= L'Z')
+                {
+                    ch = static_cast<wchar_t>(ch - L'A' + L'a');
+                }
+            }
+            if (provider == L"agy")
+            {
+                if (lower == L"skip" || lower == L"auto" || lower == L"default")
+                {
+                    return lower;
+                }
+                return L"default";
+            }
+            if (provider == L"claude")
+            {
+                if (lower == L"skip" || lower == L"default")
+                {
+                    return lower;
+                }
+                if (lower == L"acceptedits")
+                {
+                    return L"acceptEdits";
+                }
+                return L"default";
+            }
+            if (provider == L"codex")
+            {
+                if (lower == L"yolo" || lower == L"full-auto" || lower == L"default")
+                {
+                    return lower;
+                }
+                return L"default";
+            }
+            if (provider == L"dsh")
+            {
+                if (lower == L"danger" || lower == L"auto" || lower == L"default")
+                {
+                    return lower;
+                }
+                return L"default";
+            }
+            return L"default";
+        }
+
+        static std::wstring_view TargetToString(const JumpAgentTarget target) noexcept
+        {
+            switch (target)
+            {
+            case JumpAgentTarget::SplitPane:
+                return L"split";
+            case JumpAgentTarget::NewTab:
+                return L"tab";
+            case JumpAgentTarget::NewWorkspace:
+                return L"workspace";
+            case JumpAgentTarget::Smart:
+            default:
+                return L"smart";
+            }
+        }
+
+        static JumpAgentTarget ParseTarget(const std::wstring_view raw) noexcept
+        {
+            if (til::equals_insensitive_ascii(raw, L"split"))
+            {
+                return JumpAgentTarget::SplitPane;
+            }
+            if (til::equals_insensitive_ascii(raw, L"tab"))
+            {
+                return JumpAgentTarget::NewTab;
+            }
+            if (til::equals_insensitive_ascii(raw, L"workspace"))
+            {
+                return JumpAgentTarget::NewWorkspace;
+            }
+            return JumpAgentTarget::Smart;
+        }
+
+        static bool IsSafeExtraArgs(const std::wstring_view raw) noexcept
+        {
+            for (const auto ch : raw)
+            {
+                if (ch < L' ' || ch == 0x7F)
+                {
+                    return false;
+                }
+            }
+            return raw.find_first_of(L"\"'`%$;&|<>(){}!\r\n") == std::wstring_view::npos;
+        }
+
+        static std::wstring SanitizeExtraArgs(const std::wstring_view raw)
+        {
+            const auto start = raw.find_first_not_of(L" \t");
+            if (start == std::wstring_view::npos)
+            {
+                return {};
+            }
+            const auto trimmed = raw.substr(start, raw.find_last_not_of(L" \t") + 1 - start);
+            if (!IsSafeExtraArgs(trimmed))
+            {
+                return {};
+            }
+            std::wstring collapsed;
+            collapsed.reserve(trimmed.size());
+            bool prevSpace = false;
+            for (const auto ch : trimmed)
+            {
+                if (ch == L' ' || ch == L'\t')
+                {
+                    if (!prevSpace)
+                    {
+                        collapsed.push_back(L' ');
+                        prevSpace = true;
+                    }
+                }
+                else
+                {
+                    collapsed.push_back(ch);
+                    prevSpace = false;
+                }
+            }
+            return collapsed;
+        }
+
+        static std::wstring SanitizeLabel(const std::wstring_view raw)
+        {
+            std::wstring cleaned;
+            cleaned.reserve(raw.size());
+            for (const auto ch : raw)
+            {
+                if (ch < L' ' || ch == 0x7F)
+                {
+                    continue;
+                }
+                cleaned.push_back(ch == L'|' ? L'-' : ch);
+            }
+            const auto start = cleaned.find_first_not_of(L" \t");
+            if (start == std::wstring::npos)
+            {
+                return {};
+            }
+            return cleaned.substr(start, cleaned.find_last_not_of(L" \t") + 1 - start);
+        }
+
+        static std::optional<JumpAgentPreset> Parse(const std::wstring_view raw)
+        {
+            constexpr std::wstring_view prefix{ L"preset|" };
+            if (!raw.starts_with(prefix))
+            {
+                return std::nullopt;
+            }
+            std::array<std::wstring_view, 7> parts{};
+            std::wstring_view rem = raw.substr(prefix.size());
+            for (size_t i = 0; i < 6; ++i)
+            {
+                const auto sep = rem.find(L'|');
+                if (sep == std::wstring_view::npos)
+                {
+                    return std::nullopt;
+                }
+                parts[i] = rem.substr(0, sep);
+                rem.remove_prefix(sep + 1);
+            }
+            parts[6] = rem;
+
+            const auto id = SanitizeLabel(parts[0]);
+            const auto provider = NormalizeProvider(parts[1]);
+            const auto name = SanitizeLabel(parts[4]);
+            if (id.empty() || provider.empty() || name.empty())
+            {
+                return std::nullopt;
+            }
+            std::wstring workingDir;
+            if (!parts[5].empty())
+            {
+                const auto parsedDir = JumpDirectory::Parse(parts[5]);
+                if (!parsedDir)
+                {
+                    return std::nullopt;
+                }
+                workingDir = parsedDir->Path;
+            }
+            if (!parts[6].empty() && !IsSafeExtraArgs(parts[6]))
+            {
+                return std::nullopt;
+            }
+
+            return JumpAgentPreset{
+                .Id = id,
+                .Name = name,
+                .Provider = provider,
+                .PermissionMode = NormalizePermissionMode(provider, parts[2]),
+                .Target = ParseTarget(parts[3]),
+                .WorkingDirectory = std::move(workingDir),
+                .ExtraArgs = SanitizeExtraArgs(parts[6]),
+            };
+        }
+
+        std::wstring Serialize() const
+        {
+            const auto id = SanitizeLabel(Id);
+            const auto provider = NormalizeProvider(Provider);
+            const auto perm = NormalizePermissionMode(provider, PermissionMode);
+            const auto name = SanitizeLabel(Name);
+            std::wstring dir;
+            if (!WorkingDirectory.empty())
+            {
+                if (const auto parsed = JumpDirectory::Parse(WorkingDirectory))
+                {
+                    dir = parsed->Path;
+                }
+            }
+            const auto extra = SanitizeExtraArgs(ExtraArgs);
+            return L"preset|" + id + L"|" + provider + L"|" + perm + L"|" +
+                   std::wstring{ TargetToString(Target) } + L"|" + name + L"|" + dir + L"|" + extra;
+        }
+
+        JumpAgentRisk Risk() const noexcept
+        {
+            if (PermissionMode == L"skip" || PermissionMode == L"yolo" || PermissionMode == L"danger")
+            {
+                return JumpAgentRisk::Danger;
+            }
+            if (PermissionMode == L"auto" || PermissionMode == L"acceptEdits" || PermissionMode == L"full-auto")
+            {
+                return JumpAgentRisk::Auto;
+            }
+            return JumpAgentRisk::Safe;
+        }
+
+        std::wstring_view CommandName() const noexcept
+        {
+            if (Provider == L"claude")
+            {
+                return L"claude";
+            }
+            if (Provider == L"codex")
+            {
+                return L"codex";
+            }
+            if (Provider == L"dsh")
+            {
+                return L"dsh-tui";
+            }
+            return L"agy";
+        }
+
+        std::wstring DshPermissionEnvValue() const
+        {
+            if (Provider != L"dsh")
+            {
+                return {};
+            }
+            if (PermissionMode == L"danger")
+            {
+                return L"danger-full-access";
+            }
+            if (PermissionMode == L"auto")
+            {
+                return L"auto";
+            }
+            return {};
+        }
+
+        std::wstring CliFlags() const
+        {
+            std::wstring flags;
+            if (Provider == L"agy")
+            {
+                if (PermissionMode == L"skip")
+                {
+                    flags = L"--dangerously-skip-permissions";
+                }
+                else if (PermissionMode == L"auto")
+                {
+                    flags = L"--mode auto";
+                }
+            }
+            else if (Provider == L"claude")
+            {
+                if (PermissionMode == L"skip")
+                {
+                    flags = L"--dangerously-skip-permissions";
+                }
+                else if (PermissionMode == L"acceptEdits")
+                {
+                    flags = L"--permission-mode acceptEdits";
+                }
+            }
+            else if (Provider == L"codex")
+            {
+                if (PermissionMode == L"yolo")
+                {
+                    flags = L"--dangerously-bypass-approvals-and-sandbox";
+                }
+                else if (PermissionMode == L"full-auto")
+                {
+                    flags = L"--full-auto";
+                }
+            }
+
+            const auto extra = SanitizeExtraArgs(ExtraArgs);
+            if (!extra.empty())
+            {
+                if (!flags.empty())
+                {
+                    flags.push_back(L' ');
+                }
+                flags.append(extra);
+            }
+            return flags;
+        }
+
+        std::wstring PreviewCommand() const
+        {
+            const auto cmd = CommandName();
+            const auto flags = CliFlags();
+            const auto dshEnv = DshPermissionEnvValue();
+            std::wstring out;
+            if (!dshEnv.empty())
+            {
+                out.append(L"$env:DSH_PERMISSION_MODE='");
+                out.append(dshEnv);
+                out.append(L"'; ");
+            }
+            out.append(cmd);
+            if (!flags.empty())
+            {
+                out.push_back(L' ');
+                out.append(flags);
+            }
+            return out;
+        }
+
+        std::wstring InPlaceCommandForShell(const JumpShellKind shell) const
+        {
+            if (shell != JumpShellKind::PowerShell && shell != JumpShellKind::Cmd && shell != JumpShellKind::Bash)
+            {
+                return {};
+            }
+            const auto cmd = CommandName();
+            const auto flags = CliFlags();
+            const auto dshEnv = DshPermissionEnvValue();
+            std::wstring invocation{ cmd };
+            if (!flags.empty())
+            {
+                invocation.push_back(L' ');
+                invocation.append(flags);
+            }
+            std::wstring line;
+            if (!dshEnv.empty())
+            {
+                if (shell == JumpShellKind::PowerShell)
+                {
+                    line = L"$env:DSH_PERMISSION_MODE='" + dshEnv + L"'; " + invocation;
+                }
+                else if (shell == JumpShellKind::Cmd)
+                {
+                    line = L"set \"DSH_PERMISSION_MODE=" + dshEnv + L"\" & " + invocation;
+                }
+                else
+                {
+                    line = L"DSH_PERMISSION_MODE='" + dshEnv + L"' " + invocation;
+                }
+            }
+            else
+            {
+                line = std::move(invocation);
+            }
+            line.push_back(L'\r');
+            return line;
+        }
+
+        static std::vector<JumpAgentPreset> DefaultPresets()
+        {
+            return {
+                { L"builtin:agy-skip", L"AGY · 免审批", L"agy", L"skip", JumpAgentTarget::Smart, {}, {} },
+                { L"builtin:claude-skip", L"Claude · 免审批", L"claude", L"skip", JumpAgentTarget::Smart, {}, {} },
+                { L"builtin:codex-full-auto", L"Codex · 全自动", L"codex", L"full-auto", JumpAgentTarget::Smart, {}, {} },
+                { L"builtin:dsh-auto", L"DSH · 自动模式", L"dsh", L"auto", JumpAgentTarget::Smart, {}, {} },
+                { L"builtin:codex-yolo", L"Codex · 免审批", L"codex", L"yolo", JumpAgentTarget::Smart, {}, {} },
+                { L"builtin:agy-safe", L"AGY · 标准安全", L"agy", L"default", JumpAgentTarget::SplitPane, {}, {} },
+                { L"builtin:claude-safe", L"Claude · 标准安全", L"claude", L"default", JumpAgentTarget::SplitPane, {}, {} },
+            };
+        }
+
+        static bool ReorderPresets(std::vector<JumpAgentPreset>& presets, const std::wstring_view id, const int delta)
+        {
+            if (delta == 0 || presets.size() < 2)
+            {
+                return false;
+            }
+            for (size_t i = 0; i < presets.size(); ++i)
+            {
+                if (presets[i].Id == id)
+                {
+                    const int nextIdx = static_cast<int>(i) + (delta < 0 ? -1 : 1);
+                    if (nextIdx < 0 || nextIdx >= static_cast<int>(presets.size()))
+                    {
+                        return false;
+                    }
+                    std::swap(presets[i], presets[static_cast<size_t>(nextIdx)]);
+                    return true;
+                }
+            }
+            return false;
+        }
+    };
 }

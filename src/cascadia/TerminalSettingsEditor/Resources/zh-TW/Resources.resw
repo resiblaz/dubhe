@@ -2909,4 +2909,10 @@
   <data name="目" xml:space="preserve">
     <value>錄</value>
   </data>
+  <data name="Actions_CommandPaletteLaunchModeQuickJumpDirectories.Content" xml:space="preserve">
+    <value>快速目錄跳轉</value>
+  </data>
+  <data name="Actions_CommandPaletteLaunchModeQuickJumpAgents.Content" xml:space="preserve">
+    <value>Agent 速啟</value>
+  </data>
 </root>

@@ -54,6 +54,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
     X(FileSource::Local, int64_t, AgentHistoryLastCleanupAt, "agentHistoryLastCleanupAt", 0)                                                                              \
     X(FileSource::Local, Windows::Foundation::Collections::IVector<hstring>, QuickJumpDirectories, "quickJumpDirectories")                                                 \
     X(FileSource::Local, Windows::Foundation::Collections::IVector<hstring>, QuickJumpRecentDirectories, "quickJumpRecentDirectories")                                     \
+    X(FileSource::Local, Windows::Foundation::Collections::IVector<hstring>, QuickJumpAgentPresets, "quickJumpAgentPresets")                                                   \
     X(FileSource::Shared, bool, SSHFolderGenerated, "sshFolderGenerated", false)
 
     struct WindowLayout : WindowLayoutT<WindowLayout>

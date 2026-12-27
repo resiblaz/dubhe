@@ -1610,6 +1610,199 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             return out;
         }
 
+        winrt::hstring wrapCommandInShell(const std::wstring_view commandName,
+                                          const std::wstring_view cliArgs,
+                                          const std::wstring_view originalShellCommandline,
+                                          const std::wstring_view resolvedCliPath,
+                                          const CapturedEnvironment& safeEnv)
+        {
+            if (commandName.empty() || !IsSafeAutoResumeCliPath(resolvedCliPath))
+            {
+                return {};
+            }
+            if (!cliArgs.empty() && hasUnsafeShellCharsOrControl(cliArgs))
+            {
+                return {};
+            }
+            const auto trimmedShell = trimWhitespace(originalShellCommandline);
+            if (trimmedShell.empty() || trimmedShell.find_first_of(L"\r\n") != std::wstring_view::npos)
+            {
+                return {};
+            }
+            const auto parsedShell = parseShellCommand(trimmedShell);
+            if (!parsedShell)
+            {
+                return {};
+            }
+
+            const auto shellPrefix = formatShellPrefix(*parsedShell);
+            const auto shellBase = lowerBaseExeName(parsedShell->Executable);
+            if (shellBase == L"pwsh" || shellBase == L"powershell")
+            {
+                for (const auto& token : parsedShell->ArgumentTokens)
+                {
+                    const auto arg = toLowerAscii(token);
+                    if (arg == L"-command" || arg == L"-c" || arg == L"-file" || arg == L"-f" ||
+                        arg == L"-encodedcommand" || arg == L"-ec" || arg == L"-e")
+                    {
+                        return {};
+                    }
+                }
+                const auto invokeCmd = cliArgs.empty() ?
+                                           fmt::format(
+                                               FMT_COMPILE(L"if (Get-Command {} -ErrorAction SilentlyContinue) {{ & {} }} else {{ & '{}' }}"),
+                                               commandName,
+                                               commandName,
+                                               resolvedCliPath) :
+                                           fmt::format(
+                                               FMT_COMPILE(L"if (Get-Command {} -ErrorAction SilentlyContinue) {{ & {} {} }} else {{ & '{}' {} }}"),
+                                               commandName,
+                                               commandName,
+                                               cliArgs,
+                                               resolvedCliPath,
+                                               cliArgs);
+                if (safeEnv.empty())
+                {
+                    return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -NoExit -Command "{}")"), shellPrefix, invokeCmd) };
+                }
+
+                std::wstring envSetup;
+                for (const auto& [key, value] : safeEnv)
+                {
+                    if (!envSetup.empty())
+                    {
+                        envSetup.push_back(L';');
+                    }
+                    if (isProxyEnvKey(key))
+                    {
+                        envSetup.append(fmt::format(
+                            FMT_COMPILE(L"if(-not [Environment]::GetEnvironmentVariable('{}','Process')){{$__d['{}']=[Environment]::GetEnvironmentVariable('{}','Process');[Environment]::SetEnvironmentVariable('{}','{}','Process')}}"),
+                            key,
+                            key,
+                            key,
+                            key,
+                            value));
+                    }
+                    else
+                    {
+                        envSetup.append(fmt::format(
+                            FMT_COMPILE(L"$__d['{}']=[Environment]::GetEnvironmentVariable('{}','Process');[Environment]::SetEnvironmentVariable('{}','{}','Process')"),
+                            key,
+                            key,
+                            key,
+                            value));
+                    }
+                }
+                return winrt::hstring{ fmt::format(
+                    FMT_COMPILE(LR"({} -NoExit -Command "$__d=@{{}};try{{{};{}}}finally{{foreach($__k in @($__d.Keys)){{if($null -eq $__d[$__k]){{Remove-Item ('Env:'+$__k) -ErrorAction SilentlyContinue}}else{{[Environment]::SetEnvironmentVariable($__k,$__d[$__k],'Process')}}}};Remove-Variable __d,__k -ErrorAction SilentlyContinue}}")"),
+                    shellPrefix,
+                    envSetup,
+                    invokeCmd) };
+            }
+
+            if (shellBase == L"cmd")
+            {
+                for (const auto& token : parsedShell->ArgumentTokens)
+                {
+                    const auto arg = toLowerAscii(token);
+                    if (arg == L"/c" || arg == L"/k")
+                    {
+                        return {};
+                    }
+                }
+                const auto cmdInvocation = cliArgs.empty() ?
+                                               fmt::format(FMT_COMPILE(LR"("{}")"), resolvedCliPath) :
+                                               fmt::format(FMT_COMPILE(LR"("{}" {})"), resolvedCliPath, cliArgs);
+                if (safeEnv.empty())
+                {
+                    return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} /k "{}")"), shellPrefix, cmdInvocation) };
+                }
+
+                std::wstring envSetup;
+                for (const auto& [key, value] : safeEnv)
+                {
+                    if (!envSetup.empty())
+                    {
+                        envSetup.append(L" & ");
+                    }
+                    if (isProxyEnvKey(key))
+                    {
+                        envSetup.append(fmt::format(FMT_COMPILE(LR"(if not defined {} set "{}={}")"), key, key, value));
+                    }
+                    else
+                    {
+                        envSetup.append(fmt::format(FMT_COMPILE(LR"(set "{}={}")"), key, value));
+                    }
+                }
+                const auto innerCmd = parsedShell->Executable.find_first_of(L"\"&|<>;\r\n") == std::wstring::npos ?
+                                          parsedShell->Executable :
+                                          std::wstring{ L"cmd.exe" };
+                return winrt::hstring{ fmt::format(
+                    FMT_COMPILE(LR"({} /k ""{}" /d /v:off /s /c "{} & {}"")"),
+                    shellPrefix,
+                    innerCmd,
+                    envSetup,
+                    cmdInvocation) };
+            }
+
+            if (shellBase == L"bash" || shellBase == L"git-bash")
+            {
+                for (const auto& token : parsedShell->ArgumentTokens)
+                {
+                    const auto arg = toLowerAscii(token);
+                    if (arg == L"-c" || arg == L"-lc" || arg == L"-ic")
+                    {
+                        return {};
+                    }
+                }
+                std::wstring slashedCli{ resolvedCliPath };
+                for (auto& ch : slashedCli)
+                {
+                    if (ch == L'\\')
+                    {
+                        ch = L'/';
+                    }
+                }
+                const auto invokeCmd = cliArgs.empty() ?
+                                           fmt::format(
+                                               FMT_COMPILE(L"if type {} >/dev/null 2>&1; then {}; else '{}'; fi"),
+                                               commandName,
+                                               commandName,
+                                               slashedCli) :
+                                           fmt::format(
+                                               FMT_COMPILE(L"if type {} >/dev/null 2>&1; then {} {}; else '{}' {}; fi"),
+                                               commandName,
+                                               commandName,
+                                               cliArgs,
+                                               slashedCli,
+                                               cliArgs);
+                if (safeEnv.empty())
+                {
+                    return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "{}; exec bash -i")"), shellPrefix, invokeCmd) };
+                }
+
+                std::wstring envSetup;
+                for (const auto& [key, value] : safeEnv)
+                {
+                    if (!envSetup.empty())
+                    {
+                        envSetup.append(L"; ");
+                    }
+                    if (isProxyEnvKey(key))
+                    {
+                        envSetup.append(fmt::format(FMT_COMPILE(L"[ -z ${{{}:+1}} ] && export {}='{}'"), key, key, value));
+                    }
+                    else
+                    {
+                        envSetup.append(fmt::format(FMT_COMPILE(L"export {}='{}'"), key, value));
+                    }
+                }
+                return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "({}; {}); exec bash -i")"), shellPrefix, envSetup, invokeCmd) };
+            }
+
+            return {};
+        }
+
         winrt::hstring buildShellWrappedCommandline(const std::wstring_view provider,
                                                     const std::wstring_view normalizedId,
                                                     const std::wstring_view rawLaunchFlags,
@@ -1618,18 +1811,6 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                                                     const CapturedEnvironment& capturedEnvironment)
         {
             if (normalizedId.empty() || !IsSafeAutoResumeCliPath(resolvedCliPath))
-            {
-                return {};
-            }
-
-            const auto trimmedShell = trimWhitespace(originalShellCommandline);
-            if (trimmedShell.empty() || trimmedShell.find_first_of(L"\r\n") != std::wstring_view::npos)
-            {
-                return {};
-            }
-
-            const auto parsedShell = parseShellCommand(trimmedShell);
-            if (!parsedShell)
             {
                 return {};
             }
@@ -1666,9 +1847,6 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             }
             else if (normalizedProvider == DshProvider)
             {
-                // Interactive dsh-tui honors DSH_PERMISSION_MODE via environment (not a
-                // TUI CLI flag — passing an unknown `--permission-mode <value>` to the
-                // TUI launcher would treat `<value>` as an initial prompt).
                 if (!parsedFlags.DshPermissionMode.empty())
                 {
                     safeEnv.insert_or_assign(L"DSH_PERMISSION_MODE", parsedFlags.DshPermissionMode);
@@ -1725,161 +1903,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 return {};
             }
 
-            const auto shellPrefix = formatShellPrefix(*parsedShell);
-            const auto shellBase = lowerBaseExeName(parsedShell->Executable);
-            if (shellBase == L"pwsh" || shellBase == L"powershell")
-            {
-                for (const auto& token : parsedShell->ArgumentTokens)
-                {
-                    const auto arg = toLowerAscii(token);
-                    if (arg == L"-command" || arg == L"-c" || arg == L"-file" || arg == L"-f" ||
-                        arg == L"-encodedcommand" || arg == L"-ec" || arg == L"-e")
-                    {
-                        return {};
-                    }
-                }
-                // Prefer the shell's own command resolution (functions/aliases in $PROFILE,
-                // then PATH) so user wrappers (e.g. proxy or launcher functions) run on
-                // resume, falling back to the verified absolute CLI path only if needed.
-                const auto invokeCmd = fmt::format(
-                    FMT_COMPILE(L"if (Get-Command {} -ErrorAction SilentlyContinue) {{ & {} {} }} else {{ & '{}' {} }}"),
-                    commandName,
-                    commandName,
-                    resumeArgs,
-                    resolvedCliPath,
-                    resumeArgs);
-                if (safeEnv.empty())
-                {
-                    return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -NoExit -Command "{}")"), shellPrefix, invokeCmd) };
-                }
-
-                std::wstring envSetup;
-                for (const auto& [key, value] : safeEnv)
-                {
-                    if (!envSetup.empty())
-                    {
-                        envSetup.push_back(L';');
-                    }
-                    if (isProxyEnvKey(key))
-                    {
-                        envSetup.append(fmt::format(
-                            FMT_COMPILE(L"if(-not [Environment]::GetEnvironmentVariable('{}','Process')){{$__d['{}']=[Environment]::GetEnvironmentVariable('{}','Process');[Environment]::SetEnvironmentVariable('{}','{}','Process')}}"),
-                            key,
-                            key,
-                            key,
-                            key,
-                            value));
-                    }
-                    else
-                    {
-                        envSetup.append(fmt::format(
-                            FMT_COMPILE(L"$__d['{}']=[Environment]::GetEnvironmentVariable('{}','Process');[Environment]::SetEnvironmentVariable('{}','{}','Process')"),
-                            key,
-                            key,
-                            key,
-                            value));
-                    }
-                }
-                return winrt::hstring{ fmt::format(
-                    FMT_COMPILE(LR"({} -NoExit -Command "$__d=@{{}};try{{{};{}}}finally{{foreach($__k in @($__d.Keys)){{if($null -eq $__d[$__k]){{Remove-Item ('Env:'+$__k) -ErrorAction SilentlyContinue}}else{{[Environment]::SetEnvironmentVariable($__k,$__d[$__k],'Process')}}}};Remove-Variable __d,__k -ErrorAction SilentlyContinue}}")"),
-                    shellPrefix,
-                    envSetup,
-                    invokeCmd) };
-            }
-
-            if (shellBase == L"cmd")
-            {
-                for (const auto& token : parsedShell->ArgumentTokens)
-                {
-                    const auto arg = toLowerAscii(token);
-                    if (arg == L"/c" || arg == L"/k")
-                    {
-                        return {};
-                    }
-                }
-                if (safeEnv.empty())
-                {
-                    return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} /k ""{}" {}")"), shellPrefix, resolvedCliPath, resumeArgs) };
-                }
-
-                std::wstring envSetup;
-                for (const auto& [key, value] : safeEnv)
-                {
-                    if (!envSetup.empty())
-                    {
-                        envSetup.append(L" & ");
-                    }
-                    if (isProxyEnvKey(key))
-                    {
-                        envSetup.append(fmt::format(FMT_COMPILE(LR"(if not defined {} set "{}={}")"), key, key, value));
-                    }
-                    else
-                    {
-                        envSetup.append(fmt::format(FMT_COMPILE(LR"(set "{}={}")"), key, value));
-                    }
-                }
-                const auto innerCmd = parsedShell->Executable.find_first_of(L"\"&|<>;\r\n") == std::wstring::npos ?
-                                          parsedShell->Executable :
-                                          std::wstring{ L"cmd.exe" };
-                return winrt::hstring{ fmt::format(
-                    FMT_COMPILE(LR"({} /k ""{}" /d /v:off /s /c "{} & "{}" {}"")"),
-                    shellPrefix,
-                    innerCmd,
-                    envSetup,
-                    resolvedCliPath,
-                    resumeArgs) };
-            }
-
-            if (shellBase == L"bash" || shellBase == L"git-bash")
-            {
-                for (const auto& token : parsedShell->ArgumentTokens)
-                {
-                    const auto arg = toLowerAscii(token);
-                    if (arg == L"-c" || arg == L"-lc" || arg == L"-ic")
-                    {
-                        return {};
-                    }
-                }
-                std::wstring slashedCli{ resolvedCliPath };
-                for (auto& ch : slashedCli)
-                {
-                    if (ch == L'\\')
-                    {
-                        ch = L'/';
-                    }
-                }
-                const auto invokeCmd = fmt::format(
-                    FMT_COMPILE(L"if type {} >/dev/null 2>&1; then {} {}; else '{}' {}; fi"),
-                    commandName,
-                    commandName,
-                    resumeArgs,
-                    slashedCli,
-                    resumeArgs);
-                if (safeEnv.empty())
-                {
-                    return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "{}; exec bash -i")"), shellPrefix, invokeCmd) };
-                }
-
-                std::wstring envSetup;
-                for (const auto& [key, value] : safeEnv)
-                {
-                    if (!envSetup.empty())
-                    {
-                        envSetup.append(L"; ");
-                    }
-                    if (isProxyEnvKey(key))
-                    {
-                        envSetup.append(fmt::format(FMT_COMPILE(L"[ -z ${{{}:+1}} ] && export {}='{}'"), key, key, value));
-                    }
-                    else
-                    {
-                        envSetup.append(fmt::format(FMT_COMPILE(L"export {}='{}'"), key, value));
-                    }
-                }
-                return winrt::hstring{ fmt::format(FMT_COMPILE(LR"({} -i -c "({}; {}); exec bash -i")"), shellPrefix, envSetup, invokeCmd) };
-            }
-
-            return {};
+            return wrapCommandInShell(commandName, resumeArgs, originalShellCommandline, resolvedCliPath, safeEnv);
         }
     }
 
@@ -2086,6 +2110,78 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
 
         const auto normalizedId = NormalizeSessionId(info.Provider, info.SessionId);
         return buildShellWrappedCommandline(info.Provider, normalizedId, info.LaunchFlags, originalShellCommandline, resolvedCliPath, capturedEnvironment);
+    }
+
+    winrt::hstring BuildAgentPresetLaunchCommandline(const std::wstring_view provider,
+                                                     const std::wstring_view cliFlags,
+                                                     const std::wstring_view dshPermissionMode,
+                                                     const std::wstring_view originalShellCommandline,
+                                                     const std::wstring_view resolvedCliPath,
+                                                     const CapturedEnvironment& capturedEnvironment)
+    {
+        const auto normalizedProvider = toLowerAscii(provider);
+        if (!IsSupportedAutoResumeProvider(normalizedProvider) || !IsSafeAutoResumeCliPath(resolvedCliPath))
+        {
+            return {};
+        }
+        const auto trimmedFlags = trimWhitespace(cliFlags);
+        if (!trimmedFlags.empty() && hasUnsafeShellCharsOrControl(trimmedFlags))
+        {
+            return {};
+        }
+
+        auto safeEnv = SanitizeCapturedEnvironment(normalizedProvider, capturedEnvironment);
+        std::wstring_view commandName;
+        std::wstring args{ trimmedFlags };
+        if (normalizedProvider == ClaudeProvider)
+        {
+            commandName = ClaudeProvider;
+        }
+        else if (normalizedProvider == CodexProvider)
+        {
+            commandName = CodexProvider;
+        }
+        else if (normalizedProvider == AgyProvider)
+        {
+            commandName = AgyProvider;
+        }
+        else if (normalizedProvider == DshProvider)
+        {
+            const auto trimmedDshMode = trimWhitespace(dshPermissionMode);
+            if (!trimmedDshMode.empty())
+            {
+                const auto canonicalMode = canonicalDshPermissionMode(trimmedDshMode);
+                if (canonicalMode.empty())
+                {
+                    return {};
+                }
+                safeEnv.insert_or_assign(L"DSH_PERMISSION_MODE", canonicalMode);
+            }
+            const auto cliBase = lowerBaseExeName(resolvedCliPath);
+            if (cliBase == L"dsh")
+            {
+                commandName = L"dsh";
+                args = args.empty() ? std::wstring{ L"tui" } : fmt::format(FMT_COMPILE(L"tui {}"), args);
+            }
+            else if (cliBase == L"dsht")
+            {
+                commandName = L"dsht";
+            }
+            else if (cliBase == L"dst")
+            {
+                commandName = L"dst";
+            }
+            else
+            {
+                commandName = L"dsh-tui";
+            }
+        }
+        else
+        {
+            return {};
+        }
+
+        return wrapCommandInShell(commandName, args, originalShellCommandline, resolvedCliPath, safeEnv);
     }
 
     winrt::hstring ResolveSystemCommandProcessorPath() noexcept

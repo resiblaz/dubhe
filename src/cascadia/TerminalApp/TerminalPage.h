@@ -444,6 +444,9 @@ namespace winrt::TerminalApp::implementation
         void _QuickJumpEditCurrentDirectory();
         bool _ReorderQuickJumpBookmark(const winrt::hstring& path, int delta);
         void _RecordQuickJumpDirectoryVisit(const winrt::hstring& path);
+        void _QuickJumpAgentPreset(const winrt::hstring& presetId, JumpIntent intent);
+        bool _ReorderQuickJumpAgentPreset(const winrt::hstring& presetId, int delta);
+        safe_void_coroutine _OpenAgentPresetEditor(winrt::hstring presetId);
         JumpTerminalContext _InspectQuickJumpTerminal() const;
         std::optional<Microsoft::Terminal::Settings::Model::SplitDirection> _CanSplitQuickJumpTab(const winrt::com_ptr<Tab>& tabImpl) const;
         safe_void_coroutine _SendClearAndCdAsync(Microsoft::Terminal::Control::TermControl control, std::wstring command);

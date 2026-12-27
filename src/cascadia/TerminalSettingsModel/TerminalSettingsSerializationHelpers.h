@@ -537,11 +537,12 @@ JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::MoveTabDirection
 
 JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::CommandPaletteLaunchMode)
 {
-    JSON_MAPPINGS(4) = {
+    JSON_MAPPINGS(5) = {
         pair_type{ "action", ValueType::Action },
         pair_type{ "commandLine", ValueType::CommandLine },
         pair_type{ "quickJump", ValueType::QuickJump },
         pair_type{ "quickJumpDirectories", ValueType::QuickJumpDirectories },
+        pair_type{ "quickJumpAgents", ValueType::QuickJumpAgents },
     };
 };
 
