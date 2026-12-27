@@ -706,6 +706,10 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         {
             return RS_switchable_(L"QuickJumpCommandKey");
         }
+        if (LaunchMode() == CommandPaletteLaunchMode::QuickJumpDirectories)
+        {
+            return RS_switchable_(L"QuickJumpDirectoriesCommandKey");
+        }
         if (LaunchMode() == CommandPaletteLaunchMode::CommandLine)
         {
             return RS_switchable_(L"ToggleCommandPaletteCommandLineModeCommandKey");

@@ -296,11 +296,77 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && altDown && !ctrlDown && !shiftDown)
+        {
+            const auto slashVk = VkKeyScanW(L'/');
+            if (slashVk != -1 && static_cast<uint32_t>(key) == static_cast<uint32_t>(slashVk & 0xff))
+            {
+                if (_jumpDirectoriesOnly)
+                {
+                    _dismissPalette();
+                }
+                else
+                {
+                    _selectQuickJumpScope(JumpScope::Directories);
+                }
+                e.Handled(true);
+                return;
+            }
+            if (key == VirtualKey::J)
+            {
+                _dismissPalette();
+                e.Handled(true);
+                return;
+            }
+        }
+
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly &&
+            key == VirtualKey::D && ctrlDown && !altDown && !shiftDown)
+        {
+            _quickJumpBookmarkCurrent();
+            e.Handled(true);
+            return;
+        }
+
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly &&
+            !ctrlDown && !shiftDown)
+        {
+            wchar_t quickKey = 0;
+            if (key >= VirtualKey::Number1 && key <= VirtualKey::Number9)
+            {
+                quickKey = static_cast<wchar_t>(L'1' + (static_cast<int>(key) - static_cast<int>(VirtualKey::Number1)));
+            }
+            else if (key >= VirtualKey::NumberPad1 && key <= VirtualKey::NumberPad9)
+            {
+                quickKey = static_cast<wchar_t>(L'1' + (static_cast<int>(key) - static_cast<int>(VirtualKey::NumberPad1)));
+            }
+            else if (!altDown && (static_cast<uint32_t>(key) == VK_OEM_MINUS || key == VirtualKey::Subtract))
+            {
+                quickKey = L'-';
+            }
+
+            if (quickKey != 0)
+            {
+                const bool emptyInput = _searchBox().Text().empty();
+                if ((altDown && quickKey != L'-') || (!altDown && emptyInput))
+                {
+                    if (_tryInvokeQuickJumpHotkey(quickKey))
+                    {
+                        e.Handled(true);
+                        return;
+                    }
+                }
+            }
+        }
+
         if (key == VirtualKey::Tab && !ctrlDown && !altDown && _currentMode == CommandPaletteMode::QuickJumpMode && !_nestedActionStack.Size())
         {
-            constexpr auto count = static_cast<int>(JumpScope::Count);
-            const auto scope = JumpQuery::Parse(_getTrimmedInput(), _jumpScope, _jumpRange).Scope;
-            _selectQuickJumpScope(static_cast<JumpScope>((static_cast<int>(scope) + (shiftDown ? -1 : 1) + count) % count));
+            if (!_jumpDirectoriesOnly)
+            {
+                constexpr auto count = static_cast<int>(JumpScope::Count);
+                const auto scope = JumpQuery::Parse(_getTrimmedInput(), _jumpScope, _jumpRange).Scope;
+                _selectQuickJumpScope(static_cast<JumpScope>((static_cast<int>(scope) + (shiftDown ? -1 : 1) + count) % count));
+            }
             e.Handled(true);
         }
         else if (key == VirtualKey::Home && ctrlDown)
@@ -348,10 +414,25 @@ namespace winrt::TerminalApp::implementation
 
             const auto selectedCommand = _filteredActionsView().SelectedItem();
             const auto filteredCommand = selectedCommand.try_as<winrt::TerminalApp::FilteredCommand>();
-            if (_currentMode == CommandPaletteMode::QuickJumpMode && (ctrlDown || shiftDown) && filteredCommand &&
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && filteredCommand &&
                 filteredCommand.Item().Type() == PaletteItemType::QuickJump)
             {
-                _invokeQuickJump(filteredCommand, ctrlDown ? JumpIntent::NewTab : JumpIntent::NewWorkspace);
+                if (ctrlDown)
+                {
+                    _invokeQuickJump(filteredCommand, JumpIntent::NewTab);
+                }
+                else if (shiftDown)
+                {
+                    _invokeQuickJump(filteredCommand, JumpIntent::NewWorkspace);
+                }
+                else if (altDown)
+                {
+                    _invokeQuickJump(filteredCommand, _jumpCanClearAndCd ? JumpIntent::ClearAndJump : JumpIntent::SplitPane);
+                }
+                else
+                {
+                    _dispatchCommand(filteredCommand);
+                }
             }
             else
             {
@@ -392,6 +473,20 @@ namespace winrt::TerminalApp::implementation
         }
         else if ((key == VirtualKey::C || key == VirtualKey::Insert) && ctrlDown)
         {
+            if (key == VirtualKey::C && !altDown && !shiftDown &&
+                _currentMode == CommandPaletteMode::QuickJumpMode &&
+                _searchBox().SelectionLength() == 0)
+            {
+                const auto selectedCommand = _filteredActionsView().SelectedItem();
+                const auto filteredCommand = selectedCommand.try_as<winrt::TerminalApp::FilteredCommand>();
+                if (filteredCommand && filteredCommand.Item().Type() == PaletteItemType::QuickJump &&
+                    winrt::get_self<QuickJumpItem>(filteredCommand.Item())->Entry.Directory)
+                {
+                    _invokeQuickJump(filteredCommand, JumpIntent::CopyCommand);
+                    e.Handled(true);
+                    return;
+                }
+            }
             _searchBox().CopySelectionToClipboard();
             e.Handled(true);
         }
@@ -426,6 +521,18 @@ namespace winrt::TerminalApp::implementation
             {
                 _anchorKeyUpHandler();
                 handled = true;
+            }
+        }
+        else if (down && Visibility() == Visibility::Visible &&
+                 _currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly)
+        {
+            const auto coreWindow = CoreWindow::GetForCurrentThread();
+            const auto altDown = WI_IsFlagSet(coreWindow.GetKeyState(VirtualKey::Menu), CoreVirtualKeyStates::Down);
+            const auto ctrlDown = WI_IsFlagSet(coreWindow.GetKeyState(VirtualKey::Control), CoreVirtualKeyStates::Down);
+            const auto shiftDown = WI_IsFlagSet(coreWindow.GetKeyState(VirtualKey::Shift), CoreVirtualKeyStates::Down);
+            if (altDown && !ctrlDown && !shiftDown && vkey >= '1' && vkey <= '9')
+            {
+                handled = _tryInvokeQuickJumpHotkey(static_cast<wchar_t>(vkey));
             }
         }
         return handled;
@@ -852,7 +959,9 @@ namespace winrt::TerminalApp::implementation
                     // to make the command palette - that was just closed - visible again.
                     // All other actions can just be dispatched.
                     if (command.ActionAndArgs().Action() != ShortcutAction::ToggleCommandPalette ||
-                        (command.ActionAndArgs().Args() && command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJump))
+                        (command.ActionAndArgs().Args() &&
+                         (command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJump ||
+                          command.ActionAndArgs().Args().as<ToggleCommandPaletteArgs>().LaunchMode() == CommandPaletteLaunchMode::QuickJumpDirectories)))
                     {
                         DispatchCommandRequested.raise(*this, command);
                     }
@@ -1175,11 +1284,13 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::EnableCommandPaletteMode(const CommandPaletteLaunchMode launchMode)
     {
-        if (launchMode == CommandPaletteLaunchMode::QuickJump)
+        if (launchMode == CommandPaletteLaunchMode::QuickJump || launchMode == CommandPaletteLaunchMode::QuickJumpDirectories)
         {
+            _jumpDirectoriesOnly = (launchMode == CommandPaletteLaunchMode::QuickJumpDirectories);
             _switchToMode(CommandPaletteMode::QuickJumpMode);
             return;
         }
+        _jumpDirectoriesOnly = false;
         const auto mode = (launchMode == CommandPaletteLaunchMode::CommandLine) ?
                               CommandPaletteMode::CommandlineMode :
                               CommandPaletteMode::ActionMode;
@@ -1212,11 +1323,11 @@ namespace winrt::TerminalApp::implementation
         switch (_currentMode)
         {
         case CommandPaletteMode::QuickJumpMode:
-            SearchBoxPlaceholderText(RS_(L"QuickJumpSearch"));
+            SearchBoxPlaceholderText(_jumpDirectoriesOnly ? RS_(L"QuickJumpDirSearch") : RS_(L"QuickJumpSearch"));
             NoMatchesText(RS_(L"CommandPalette_NoMatchesText/Text"));
-            ControlName(RS_(L"QuickJumpTitle"));
+            ControlName(_jumpDirectoriesOnly ? RS_(L"QuickJumpDirTitle") : RS_(L"QuickJumpTitle"));
             PrefixCharacter(L"");
-            modeAnnouncementResourceKey = USES_RESOURCE(L"QuickJumpTitle");
+            modeAnnouncementResourceKey = _jumpDirectoriesOnly ? USES_RESOURCE(L"QuickJumpDirTitle") : USES_RESOURCE(L"QuickJumpTitle");
             break;
         case CommandPaletteMode::TabSearchMode:
         case CommandPaletteMode::TabSwitchMode:

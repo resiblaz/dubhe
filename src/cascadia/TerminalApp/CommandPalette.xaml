@@ -239,8 +239,8 @@
                                                               Visibility="{x:Bind HasSubtitle, Mode=OneWay}" />
                             </StackPanel>
                             <Border Grid.Column="2" MaxWidth="128" VerticalAlignment="Center" Style="{StaticResource JumpKey}"
-                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(JumpBadge)}">
-                                <TextBlock Text="{x:Bind JumpBadge}" TextTrimming="CharacterEllipsis" Style="{StaticResource JumpKeyText}" />
+                                    Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(JumpBadge), Mode=OneWay}">
+                                <TextBlock Text="{x:Bind JumpBadge, Mode=OneWay}" TextTrimming="CharacterEllipsis" Style="{StaticResource JumpKeyText}" />
                             </Border>
                         </Grid>
                     </Grid>
@@ -535,12 +535,17 @@
                     <Grid Padding="16,0,12,0" ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="18"
                                   Foreground="{StaticResource JumpBlue}" Glyph="&#xE721;" />
-                        <TextBox x:Name="_jumpSearchBox" Grid.Column="1"
+                        <Border x:Name="_jumpDirModeChip" Grid.Column="1" VerticalAlignment="Center"
+                                Padding="8,3" CornerRadius="6" BorderThickness="1" Visibility="Collapsed">
+                            <TextBlock x:Name="_jumpDirModeChipText" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBox x:Name="_jumpSearchBox" Grid.Column="2"
                                  Padding="4,5" VerticalAlignment="Center"
                                  Background="Transparent" BorderThickness="0" FontSize="16"
                                  Foreground="{StaticResource JumpText}" IsSpellCheckEnabled="False"
@@ -559,7 +564,7 @@
                                 <mtu:TextMenuFlyout />
                             </TextBox.ContextFlyout>
                         </TextBox>
-                        <Button x:Name="_jumpClose" Grid.Column="2" Height="23" Padding="7,0" Content="Esc"
+                        <Button x:Name="_jumpClose" Grid.Column="3" Height="23" Padding="7,0" Content="Esc"
                                 Click="_quickJumpClick" FontSize="11" Style="{StaticResource JumpButton}" />
                     </Grid>
                 </Border>
@@ -640,6 +645,27 @@
                 </Border>
             </Grid>
 
+            <Grid x:Name="_jumpDirHeaderBar" Grid.Row="2" Grid.ColumnSpan="2" Padding="17,0,17,12"
+                  BorderBrush="{StaticResource JumpLine}" BorderThickness="0,0,0,1" ColumnSpacing="10" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Border x:Name="_jumpDirHeaderStatusPill" Padding="8,3" CornerRadius="10" BorderThickness="1" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border x:Name="_jumpDirHeaderStatusDot" Width="6" Height="6" CornerRadius="3" VerticalAlignment="Center" />
+                            <TextBlock x:Name="_jumpDirHeaderStatusText" FontSize="11.5" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="_jumpDirHeaderHint" FontSize="12" Foreground="{StaticResource JumpMuted}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button x:Name="_jumpQuickBookmarkBtn" Grid.Column="1" Height="27" Padding="9,0"
+                        Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
+            </Grid>
+
             <Border x:Name="_noMatchesText"
                     Grid.Row="3" Height="36" Margin="8,0,8,8" Visibility="Collapsed">
                 <TextBlock Padding="12,0" VerticalAlignment="Center" FontStyle="Italic"
@@ -683,7 +709,15 @@
                                 <StackPanel x:Name="_jumpPeriods" Orientation="Horizontal" Spacing="2" />
                             </Border>
                         </Grid>
-                        <Grid Margin="0,10,0,0" ColumnSpacing="6">
+                        <Border x:Name="_jumpStatusPill" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="9,3"
+                                CornerRadius="10" BorderThickness="1" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border x:Name="_jumpStatusDot" Width="6" Height="6" CornerRadius="3" VerticalAlignment="Center" />
+                                <TextBlock x:Name="_jumpStatusText" FontSize="11.5" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
+                        <Grid x:Name="_jumpSummaryRow" Margin="0,10,0,0" ColumnSpacing="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -708,6 +742,12 @@
                                     Visibility="Collapsed" />
                         <TextBlock x:Name="_jumpDetails" Margin="0,12,0,0" FontSize="13" LineHeight="21"
                                    Foreground="#B6C4DB" TextWrapping="Wrap" />
+                        <Border x:Name="_jumpCommandCard" Margin="0,12,0,0" Padding="10,8"
+                                Background="#080B12" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="8"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="_jumpCommandText" FontFamily="Consolas" FontSize="12" LineHeight="18"
+                                       Foreground="#F6D38B" TextWrapping="Wrap" />
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
@@ -722,8 +762,10 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="_jumpKeys" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
                 <StackPanel x:Name="_jumpDirectoryKeys" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Button x:Name="_jumpSplitPane" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
                     <Button x:Name="_jumpNewTab" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
                     <Button x:Name="_jumpNewWorkspace" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
+                    <Button x:Name="_jumpCopyCd" Style="{StaticResource JumpButton}" Click="_quickJumpClick" />
                 </StackPanel>
                 <TextBlock x:Name="_jumpCount" Grid.Column="1" VerticalAlignment="Center"
                            FontFamily="Consolas" FontSize="12" Foreground="{StaticResource JumpMuted}" />

@@ -2963,4 +2963,10 @@
     <value>启用后，应用程序可使用 SM/RM ?12 或 DECSCUSR 控制光标是否闪烁。</value>
     <comment>{Locked="SM/RM ?12"}{Locked="DECSCUSR"}Description for the cursor blinking compatibility toggle.</comment>
   </data>
+  <data name="A" xml:space="preserve">
+    <value>c</value>
+  </data>
+  <data name="目" xml:space="preserve">
+    <value>录</value>
+  </data>
 </root>

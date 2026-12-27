@@ -29,6 +29,7 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring JumpGlyph() const;
         winrt::hstring JumpBadge() const;
         Windows::UI::Color JumpAccent() const;
+        void SetJumpQuickKey(winrt::hstring key);
 
         til::property_changed_event PropertyChanged;
         WINRT_OBSERVABLE_PROPERTY(winrt::TerminalApp::IPaletteItem, Item, PropertyChanged.raise, nullptr);
@@ -42,6 +43,7 @@ namespace winrt::TerminalApp::implementation
 
     private:
         std::shared_ptr<fzf::matcher::Pattern> _pattern;
+        winrt::hstring _jumpQuickKey;
         void _update();
         Windows::UI::Xaml::Data::INotifyPropertyChanged::PropertyChanged_revoker _itemChangedRevoker;
 

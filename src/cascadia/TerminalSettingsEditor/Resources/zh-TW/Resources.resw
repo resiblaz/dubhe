@@ -2903,4 +2903,10 @@
     <value>這些文字會插入多個丟入終端機的檔案路徑之間。</value>
     <comment>A description for what the "drag drop delimiter" setting does.</comment>
   </data>
+  <data name="A" xml:space="preserve">
+    <value>c</value>
+  </data>
+  <data name="目" xml:space="preserve">
+    <value>錄</value>
+  </data>
 </root>

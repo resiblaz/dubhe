@@ -1963,4 +1963,85 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="QuickJumpAlertsDescription" xml:space="preserve">
     <value>View notifications and go to their source</value>
   </data>
+  <data name="QuickJumpCdInPlace" xml:space="preserve">
+    <value>cd here  ↵</value>
+  </data>
+  <data name="QuickJumpOpenSplit" xml:space="preserve">
+    <value>Split pane  ↵</value>
+  </data>
+  <data name="QuickJumpOpenTabAction" xml:space="preserve">
+    <value>New terminal  ↵</value>
+  </data>
+  <data name="QuickJumpSplitShort" xml:space="preserve">
+    <value>Split</value>
+  </data>
+  <data name="QuickJumpClearAndCdShort" xml:space="preserve">
+    <value>Clear &amp; cd</value>
+  </data>
+  <data name="QuickJumpCopyCdShort" xml:space="preserve">
+    <value>Copy cd</value>
+  </data>
+  <data name="QuickJumpStatusReady" xml:space="preserve">
+    <value>{0} idle · cd in place</value>
+  </data>
+  <data name="QuickJumpStatusDraft" xml:space="preserve">
+    <value>Prompt has draft input</value>
+  </data>
+  <data name="QuickJumpStatusBusy" xml:space="preserve">
+    <value>Running {0}</value>
+  </data>
+  <data name="QuickJumpStatusBusyGeneric" xml:space="preserve">
+    <value>Terminal busy</value>
+  </data>
+  <data name="QuickJumpStatusUnsupported" xml:space="preserve">
+    <value>In-place cd unavailable</value>
+  </data>
+  <data name="QuickJumpInPlaceShell" xml:space="preserve">
+    <value>Enter runs cd directly in the current {0} terminal.</value>
+  </data>
+  <data name="QuickJumpDraftSplit" xml:space="preserve">
+    <value>Pending input &quot;{0}&quot; detected. Enter opens a split pane; Alt+Enter clears the line and runs cd.</value>
+  </data>
+  <data name="QuickJumpDraftNewTab" xml:space="preserve">
+    <value>Pending input &quot;{0}&quot; detected. Enter opens a new terminal; Alt+Enter clears the line and runs cd.</value>
+  </data>
+  <data name="QuickJumpBusySplit" xml:space="preserve">
+    <value>Running {0}. Enter opens this directory in a split pane to protect the current session.</value>
+  </data>
+  <data name="QuickJumpBusyNewTab" xml:space="preserve">
+    <value>Running {0}. Enter opens a new terminal to preserve the current session.</value>
+  </data>
+  <data name="QuickJumpSplitFallback" xml:space="preserve">
+    <value>Enter opens this directory in a split pane to preserve the current session.</value>
+  </data>
+  <data name="QuickJumpDirTitle" xml:space="preserve">
+    <value>Quick directory jump</value>
+  </data>
+  <data name="QuickJumpDirChip" xml:space="preserve">
+    <value>Directories</value>
+  </data>
+  <data name="QuickJumpDirSearch" xml:space="preserve">
+    <value>Press 1-9 to jump, - for previous dir, or search…</value>
+  </data>
+  <data name="QuickJumpBookmarkCurrent" xml:space="preserve">
+    <value>Bookmark current</value>
+  </data>
+  <data name="QuickJumpDirHintEmpty" xml:space="preserve">
+    <value>1-9 instant jump · - previous dir</value>
+  </data>
+  <data name="QuickJumpDirHintFilter" xml:space="preserve">
+    <value>Alt+1-9 instant jump while filtering</value>
+  </data>
+  <data name="QuickJumpDirGroupBack" xml:space="preserve">
+    <value>Previous directory</value>
+  </data>
+  <data name="QuickJumpDirGroupFav" xml:space="preserve">
+    <value>Bookmarks · 1-9</value>
+  </data>
+  <data name="QuickJumpDirGroupRecent" xml:space="preserve">
+    <value>Recent &amp; terminal directories</value>
+  </data>
+  <data name="QuickJumpPrevDirName" xml:space="preserve">
+    <value>Previous · {0}</value>
+  </data>
 </root>

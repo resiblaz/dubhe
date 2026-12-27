@@ -4,8 +4,10 @@
 #include "pch.h"
 #include "TerminalPage.h"
 #include "WorkspaceFeatureSet.h"
+#include "WorkspaceListeningPorts.h"
 #include "CommandPalette.h"
 #include "../../types/inc/utils.hpp"
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Data.Json.h>
 #include <filesystem>
 #include <fstream>
@@ -64,28 +66,194 @@ namespace winrt::TerminalApp::implementation
             }
             return nullptr;
         }
+
+        std::wstring compactSnippet(const std::wstring_view text, const size_t maxLength = 28)
+        {
+            std::wstring cleaned;
+            cleaned.reserve(std::min(text.size(), maxLength + 1));
+            for (const auto ch : text)
+            {
+                if (cleaned.size() >= maxLength)
+                {
+                    cleaned.push_back(L'\u2026');
+                    break;
+                }
+                cleaned.push_back(ch < L' ' ? L' ' : ch);
+            }
+            return cleaned;
+        }
+
+        void copyTextToClipboard(const std::wstring_view text)
+        {
+            if (text.empty())
+            {
+                return;
+            }
+            Windows::ApplicationModel::DataTransfer::DataPackage package{};
+            package.SetText(hstring{ text });
+            Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
+            Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
+        }
+    }
+
+    std::optional<SplitDirection> TerminalPage::_CanSplitQuickJumpTab(const winrt::com_ptr<Tab>& tabImpl) const
+    {
+        if (!tabImpl || *tabImpl == _settingsTab || *tabImpl == _agyAccountsTab)
+        {
+            return std::nullopt;
+        }
+        const Windows::Foundation::Size availableSpace{
+            static_cast<float>(_tabContent.ActualWidth()),
+            static_cast<float>(_tabContent.ActualHeight()),
+        };
+        if (const auto right = tabImpl->PreCalculateCanSplit(SplitDirection::Right, 0.5f, availableSpace))
+        {
+            return right;
+        }
+        return tabImpl->PreCalculateCanSplit(SplitDirection::Automatic, 0.5f, availableSpace);
+    }
+
+    JumpTerminalContext TerminalPage::_InspectQuickJumpTerminal() const
+    {
+        const auto tab = _GetFocusedTab();
+        const auto tabImpl = _GetFocusedTabImpl();
+        const auto control = _GetActiveControl();
+
+        JumpTerminalInspectionInput input{};
+        input.HasControl = static_cast<bool>(control);
+        input.IsGlobalTab = tab && (tab == _settingsTab || tab == _agyAccountsTab);
+        input.CanSplitPane = _CanSplitQuickJumpTab(tabImpl).has_value();
+
+        if (!control)
+        {
+            return ClassifyTerminalForQuickJump(input);
+        }
+
+        input.Connected = control.ConnectionState() == TerminalConnection::ConnectionState::Connected;
+        input.ReadOnly = control.ReadOnly();
+        input.HasSelection = control.HasSelection();
+        input.InputBroadcastActive = tab && tab.TabStatus() && tab.TabStatus().IsInputBroadcastActive();
+        input.IsAtEmptyShellPrompt = control.IsAtEmptyShellPrompt();
+
+        if (const auto handle = rootProcess(control))
+        {
+            wchar_t image[MAX_PATH]{};
+            DWORD size = ARRAYSIZE(image);
+            if (QueryFullProcessImageNameW(handle, 0, image, &size))
+            {
+                const auto executable = std::filesystem::path{ image }.filename().wstring();
+                input.Shell = JumpDirectory::DetectShellKind(executable);
+                input.ShellName = JumpDirectory::NormalizeShellName(executable, input.Shell);
+            }
+
+            if (const auto rootPid = GetProcessId(handle); rootPid != 0)
+            {
+                const auto pid = static_cast<uint32_t>(rootPid);
+                const auto snapshot = WorkspaceListeningPorts::Query({ &pid, 1 });
+                if (snapshot.Succeeded)
+                {
+                    if (const auto it = snapshot.ProcessActivities.find(pid); it != snapshot.ProcessActivities.end())
+                    {
+                        input.ProcessTreeQueried = true;
+                        input.HasActiveChild = it->second.HasActiveChild;
+                        input.ActiveProcessName = it->second.ActiveProcessName;
+                    }
+                }
+            }
+        }
+
+        if (input.Connected && !input.IsGlobalTab && !input.ReadOnly && !input.HasSelection &&
+            !input.InputBroadcastActive && input.Shell != JumpShellKind::Unknown &&
+            input.Shell != JumpShellKind::Wsl && !input.IsAtEmptyShellPrompt &&
+            (!input.ProcessTreeQueried || !input.HasActiveChild))
+        {
+            if (const auto history = control.CommandHistory())
+            {
+                input.CurrentCommandline = std::wstring{ history.CurrentCommandline() };
+            }
+        }
+
+        return ClassifyTerminalForQuickJump(input);
     }
 
     bool TerminalPage::_CanJumpInPlace() const
     {
+        return _InspectQuickJumpTerminal().CanCdInPlace();
+    }
+
+    safe_void_coroutine TerminalPage::_SendClearAndCdAsync(Control::TermControl control, std::wstring command)
+    {
+        if (!control || command.empty())
+        {
+            co_return;
+        }
+        const auto weakPage = get_weak();
+        const auto weakControl = winrt::make_weak(control);
+        const auto dispatcher = Dispatcher();
+
+        // Cancel the pending line first and wait past ConPTY's Ctrl+C input flush window
+        // before sending the cd command so cmd.exe/pwsh.exe never discard the follow-up bytes.
+        control.SendInput(L"\x03");
+        co_await winrt::resume_after(std::chrono::milliseconds{ 80 });
+        co_await wil::resume_foreground(dispatcher);
+
+        const auto page = weakPage.get();
+        const auto target = weakControl.get();
+        if (!page || !target || target.ReadOnly() ||
+            target.ConnectionState() != TerminalConnection::ConnectionState::Connected)
+        {
+            co_return;
+        }
+        if (const auto active = page->_GetActiveControl(); active && active == target)
+        {
+            const auto live = page->_InspectQuickJumpTerminal();
+            if (live.State == JumpInPlaceState::Busy || live.State == JumpInPlaceState::Unsupported)
+            {
+                co_return;
+            }
+            target.SendInput(hstring{ command });
+        }
+    }
+
+    bool TerminalPage::_QuickJumpBookmarkCurrentDirectory()
+    {
         const auto control = _GetActiveControl();
-        const auto handle = rootProcess(control);
-        if (!handle || !control.IsAtEmptyShellPrompt())
+        const auto current = control ? JumpDirectory::Parse(control.WorkingDirectory()) : std::nullopt;
+        if (!current || !Utils::IsValidDirectory(current->Path.c_str()))
         {
             return false;
         }
-        if (const auto tab = _GetFocusedTab(); !tab || (tab.TabStatus() && tab.TabStatus().IsInputBroadcastActive()))
+        const auto state = ApplicationState::SharedInstance();
+        auto entries = strings(state.QuickJumpDirectories());
+        for (const auto& value : entries)
         {
-            return false;
+            if (const auto existing = JumpDirectory::Parse(value); existing && samePath(existing->Path, current->Path))
+            {
+                return false;
+            }
         }
-        wchar_t image[MAX_PATH];
-        DWORD size = ARRAYSIZE(image);
-        if (!QueryFullProcessImageNameW(handle, 0, image, &size))
+        entries.insert(entries.begin(), hstring{ current->Path });
+        state.QuickJumpDirectories(single_threaded_vector(std::move(entries)));
+        return true;
+    }
+
+    void TerminalPage::_QuickJumpEditCurrentDirectory()
+    {
+        const auto control = _GetActiveControl();
+        const auto current = control ? JumpDirectory::Parse(control.WorkingDirectory()) : std::nullopt;
+        if (current)
         {
-            return false;
+            const auto state = ApplicationState::SharedInstance();
+            for (const auto& value : strings(state.QuickJumpDirectories()))
+            {
+                if (const auto existing = JumpDirectory::Parse(value); existing && samePath(existing->Path, current->Path))
+                {
+                    _QuickJumpDirectory(hstring{ existing->Path }, JumpIntent::Edit, hstring{ existing->Alias });
+                    return;
+                }
+            }
         }
-        const auto executable = std::filesystem::path{ image }.filename().wstring();
-        return til::equals_insensitive_ascii(executable, L"pwsh.exe") || til::equals_insensitive_ascii(executable, L"powershell.exe");
+        _QuickJumpDirectory({}, JumpIntent::Edit);
     }
 
     void TerminalPage::_QuickJumpDirectory(const hstring& path, const JumpIntent intent, const hstring& alias)
@@ -142,22 +310,92 @@ namespace winrt::TerminalApp::implementation
         }
 
         const auto directory = JumpDirectory::Parse(path);
+        if (intent == JumpIntent::CopyCommand)
+        {
+            if (!directory)
+            {
+                return;
+            }
+            try
+            {
+                const auto context = _InspectQuickJumpTerminal();
+                const auto copyShell = context.Shell != JumpShellKind::Unknown ? context.Shell : JumpShellKind::PowerShell;
+                auto command = directory->CdCommandForShell(copyShell, true);
+                if (command.empty() && copyShell != JumpShellKind::PowerShell)
+                {
+                    command = directory->CdCommandForShell(JumpShellKind::PowerShell, true);
+                }
+                copyTextToClipboard(command);
+            }
+            CATCH_LOG()
+            return;
+        }
+
         if (!directory || !Utils::IsValidDirectory(directory->Path.c_str()))
         {
             _ShowControlNoticeDialog(RS_(L"QuickJumpTitle"), RS_(L"QuickJumpInvalid"));
             return;
         }
+
+        const auto openSplitOrNewTab = [&](const hstring& targetPath) {
+            NewTerminalArgs args;
+            args.StartingDirectory(targetPath);
+            const auto tab = _GetFocusedTab();
+            const auto tabImpl = _GetFocusedTabImpl();
+            if (const auto splitDir = _CanSplitQuickJumpTab(tabImpl))
+            {
+                const auto workspace = _WorkspaceItemForTab(tab);
+                const auto workspaceId = workspace ? workspace.WorkspaceId() : guid{};
+                if (auto pane = _MakePane(args, nullptr, nullptr, true, workspaceId))
+                {
+                    _SplitPane(tabImpl, *splitDir, 0.5f, std::move(pane), workspaceId);
+                    return true;
+                }
+                return false;
+            }
+            THROW_IF_FAILED(_OpenNewTab(args));
+            return true;
+        };
+
         try
         {
-            const auto command = directory->PowerShellCommand();
-            if (intent == JumpIntent::Open && !command.empty() && _CanJumpInPlace())
+            if (intent == JumpIntent::Open || intent == JumpIntent::ClearAndJump)
             {
+                const auto context = _InspectQuickJumpTerminal();
                 const auto control = _GetActiveControl();
-                if (const auto previous = JumpDirectory::Parse(control.WorkingDirectory()))
+                const auto command = context.Shell != JumpShellKind::Unknown ? directory->CdCommandForShell(context.Shell, false) : std::wstring{};
+
+                if (control && !command.empty() && context.CanCdInPlace())
                 {
-                    rememberDirectory(hstring{ previous->Path });
+                    if (const auto previous = JumpDirectory::Parse(control.WorkingDirectory()))
+                    {
+                        rememberDirectory(hstring{ previous->Path });
+                    }
+                    control.SendInput(hstring{ command });
+                    rememberDirectory(path);
+                    return;
                 }
-                control.SendInput(hstring{ command });
+                if (intent == JumpIntent::ClearAndJump && control && !command.empty() && context.CanClearAndCd())
+                {
+                    if (const auto previous = JumpDirectory::Parse(control.WorkingDirectory()))
+                    {
+                        rememberDirectory(hstring{ previous->Path });
+                    }
+                    _SendClearAndCdAsync(control, command);
+                    rememberDirectory(path);
+                    return;
+                }
+                if (!openSplitOrNewTab(path))
+                {
+                    return;
+                }
+            }
+            else if (intent == JumpIntent::SplitPane)
+            {
+                if (!openSplitOrNewTab(path))
+                {
+                    return;
+                }
             }
             else
             {
@@ -300,6 +538,118 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
+        // Snapshot active terminal state once per QuickJump session so moving
+        // selection across directory rows stays instant with zero Win32 polling.
+        const auto terminalContext = _InspectQuickJumpTerminal();
+
+        const auto makeDirectoryPreview = [terminalContext](const JumpDirectory& parsedDir, const hstring& path) {
+            JumpPreview preview;
+            const auto displayShell = terminalContext.Shell != JumpShellKind::Unknown ? terminalContext.Shell : JumpShellKind::PowerShell;
+            const auto shellLabel = !terminalContext.ShellName.empty() ?
+                                        terminalContext.ShellName :
+                                        std::wstring{ JumpDirectory::ShellDisplayName(displayShell) };
+            const auto sendCmd = terminalContext.CanCdInPlace() ?
+                                     parsedDir.CdCommandForShell(terminalContext.Shell, false) :
+                                     std::wstring{};
+            auto previewCmd = parsedDir.CdCommandForShell(displayShell, true);
+            if (previewCmd.empty() && displayShell != JumpShellKind::PowerShell)
+            {
+                previewCmd = parsedDir.CdCommandForShell(JumpShellKind::PowerShell, true);
+            }
+            preview.CommandPreview = hstring{ previewCmd };
+
+            const bool canCdThisDir = terminalContext.CanCdInPlace() && !sendCmd.empty();
+            const bool canClearThisDir = terminalContext.CanClearAndCd() &&
+                                         !parsedDir.CdCommandForShell(terminalContext.Shell, false).empty();
+            preview.CanClearAndCd = canClearThisDir;
+
+            if (canCdThisDir)
+            {
+                preview.StatusTone = JumpStatusTone::Ready;
+                preview.StatusBadge = hstring{ RS_fmt(L"QuickJumpStatusReady", shellLabel) };
+                preview.Details = path + L"\n\n" + hstring{ RS_fmt(L"QuickJumpInPlaceShell", shellLabel) };
+                preview.PrimaryActionLabel = RS_(L"QuickJumpCdInPlace");
+                preview.PrimaryActionAccent = true;
+                return preview;
+            }
+
+            preview.StatusTone = JumpStatusTone::Warning;
+            preview.PrimaryActionLabel = terminalContext.CanSplitPane ? RS_(L"QuickJumpOpenSplit") : RS_(L"QuickJumpOpenTabAction");
+            preview.PrimaryActionAccent = false;
+
+            if (canClearThisDir)
+            {
+                const auto draft = compactSnippet(terminalContext.DraftText);
+                preview.StatusBadge = RS_(L"QuickJumpStatusDraft");
+                preview.Details = path + L"\n\n" +
+                                  hstring{ terminalContext.CanSplitPane ? RS_fmt(L"QuickJumpDraftSplit", draft) : RS_fmt(L"QuickJumpDraftNewTab", draft) };
+            }
+            else if (terminalContext.State == JumpInPlaceState::Busy)
+            {
+                if (!terminalContext.ActiveProcessName.empty())
+                {
+                    preview.StatusBadge = hstring{ RS_fmt(L"QuickJumpStatusBusy", terminalContext.ActiveProcessName) };
+                    preview.Details = path + L"\n\n" +
+                                      hstring{ terminalContext.CanSplitPane ? RS_fmt(L"QuickJumpBusySplit", terminalContext.ActiveProcessName) : RS_fmt(L"QuickJumpBusyNewTab", terminalContext.ActiveProcessName) };
+                }
+                else
+                {
+                    preview.StatusBadge = RS_(L"QuickJumpStatusBusyGeneric");
+                    preview.Details = path + L"\n\n" +
+                                      (terminalContext.CanSplitPane ? RS_(L"QuickJumpSplitFallback") : RS_(L"QuickJumpNewTab"));
+                }
+            }
+            else
+            {
+                preview.StatusBadge = RS_(L"QuickJumpStatusUnsupported");
+                preview.Details = path + L"\n\n" +
+                                  (terminalContext.CanSplitPane ? RS_(L"QuickJumpSplitFallback") : RS_(L"QuickJumpNewTab"));
+            }
+            return preview;
+        };
+
+        const auto state = ApplicationState::SharedInstance();
+        const auto recentRaw = strings(state.QuickJumpRecentDirectories());
+        {
+            const auto control = _GetActiveControl();
+            const auto currentCwd = control ? std::wstring{ control.WorkingDirectory() } : std::wstring{};
+            std::vector<std::wstring> recentList;
+            recentList.reserve(recentRaw.size());
+            for (const auto& r : recentRaw)
+            {
+                recentList.emplace_back(r);
+            }
+            if (const auto previousDir = FindPreviousJumpDirectory(currentCwd, recentList);
+                previousDir && Utils::IsValidDirectory(previousDir->Path.c_str()))
+            {
+                const hstring prevPath{ previousDir->Path };
+                const auto parsedPrev = *previousDir;
+                const auto leaf = std::filesystem::path{ previousDir->Path }.filename().wstring();
+                const auto displayLeaf = leaf.empty() ? previousDir->Path : leaf;
+                items.push_back({
+                    .Scope = JumpScope::Directories,
+                    .Name = hstring{ RS_fmt(L"QuickJumpPrevDirName", displayLeaf) },
+                    .Subtitle = prevPath,
+                    .Icon = L"\xE72B",
+                    .Keywords = L"- prev back previous cd 上一个目录 返回上一目录 fanhui shangyimulu " + prevPath,
+                    .Hint = L"-",
+                    .Invoke = [weak, prevPath](auto intent, auto) {
+                        if (const auto page = weak.get())
+                        {
+                            page->_QuickJumpDirectory(prevPath, intent, {});
+                        }
+                    },
+                    .Preview = [makeDirectoryPreview, parsedPrev, prevPath](auto) {
+                        return makeDirectoryPreview(parsedPrev, prevPath);
+                    },
+                    .Directory = true,
+                    .Favorite = false,
+                    .PreviousDirectory = true,
+                    .Identity = L"prev:" + prevPath
+                });
+            }
+        }
+
         std::vector<hstring> seen;
         const auto addDirectory = [&](const hstring& value, const bool favorite) {
             const auto directory = JumpDirectory::Parse(value);
@@ -309,6 +659,7 @@ namespace winrt::TerminalApp::implementation
             }
             const hstring path{ directory->Path };
             const hstring alias{ directory->Alias };
+            const auto parsedDir = *directory;
             seen.push_back(path);
             const auto name = std::filesystem::path{ directory->Path }.filename().wstring();
             items.push_back({
@@ -324,16 +675,14 @@ namespace winrt::TerminalApp::implementation
                         page->_QuickJumpDirectory(path, intent, alias);
                     }
                 },
-                .Preview = [weak, path](auto) {
-                    const auto page = weak.get();
-                    return JumpPreview{ {}, path + L"\n\n" + (page && page->_CanJumpInPlace() ? RS_(L"QuickJumpInPlace") : RS_(L"QuickJumpNewTab")), {} };
+                .Preview = [makeDirectoryPreview, parsedDir, path](auto) {
+                    return makeDirectoryPreview(parsedDir, path);
                 },
                 .Directory = true,
                 .Favorite = favorite,
                 .Identity = path
             });
         };
-        const auto state = ApplicationState::SharedInstance();
         for (const auto& path : strings(state.QuickJumpDirectories()))
         {
             addDirectory(path, true);
@@ -351,7 +700,7 @@ namespace winrt::TerminalApp::implementation
                 }
             }
         });
-        for (const auto& path : strings(state.QuickJumpRecentDirectories()))
+        for (const auto& path : recentRaw)
         {
             addDirectory(path, false);
         }

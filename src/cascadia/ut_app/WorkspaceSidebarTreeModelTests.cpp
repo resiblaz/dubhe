@@ -38,6 +38,9 @@ namespace TerminalAppUnitTests
         TEST_METHOD(InspectsDeepSeekHarnessProjCacheAndIncrementalCache);
         TEST_METHOD(QuickJumpQueries);
         TEST_METHOD(QuickJumpDirectories);
+        TEST_METHOD(QuickJumpShellDetectionAndCdCommands);
+        TEST_METHOD(QuickJumpTerminalStateClassification);
+        TEST_METHOD(QuickJumpDirectoryHotkeysAndPreviousDir);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -80,6 +83,203 @@ namespace TerminalAppUnitTests
         VERIFY_IS_FALSE(JumpDirectory::Parse(L"D:\\app\r\nfoo").has_value());
         VERIFY_IS_FALSE(JumpDirectory::Parse(L"alias|D:\\app|bad").has_value());
         VERIFY_IS_TRUE(JumpDirectory::Parse(L"D:\\it\u2019s")->PowerShellCommand().empty());
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpShellDetectionAndCdCommands()
+    {
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"pwsh.exe") == JumpShellKind::PowerShell);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"C:\\Program Files\\PowerShell\\7\\PWSH.EXE") == JumpShellKind::PowerShell);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"powershell.exe") == JumpShellKind::PowerShell);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"C:\\Windows\\System32\\cmd.exe") == JumpShellKind::Cmd);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"C:\\Program Files\\Git\\bin\\bash.exe") == JumpShellKind::Bash);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"git-bash.exe") == JumpShellKind::Bash);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"wsl.exe") == JumpShellKind::Wsl);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"ubuntu.exe") == JumpShellKind::Wsl);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"agy.exe") == JumpShellKind::Unknown);
+        VERIFY_IS_TRUE(JumpDirectory::DetectShellKind(L"") == JumpShellKind::Unknown);
+
+        VERIFY_ARE_EQUAL(std::wstring{ L"pwsh" }, JumpDirectory::NormalizeShellName(L"C:\\Program Files\\PowerShell\\7\\PWSH.EXE", JumpShellKind::PowerShell));
+        VERIFY_ARE_EQUAL(std::wstring{ L"cmd" }, JumpDirectory::NormalizeShellName(L"", JumpShellKind::Cmd));
+
+        const auto folder = JumpDirectory::Parse(L" app | D:/Team files/O'Brien [dev]/ ");
+        VERIFY_IS_TRUE(folder.has_value());
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'D:\\Team files\\O''Brien [dev]'\r" },
+            folder->CdCommandForShell(JumpShellKind::PowerShell, false));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"Set-Location -LiteralPath 'D:\\Team files\\O''Brien [dev]'" },
+            folder->CdCommandForShell(JumpShellKind::PowerShell, true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd /d \"D:\\Team files\\O'Brien [dev]\"\r" },
+            folder->CdCommandForShell(JumpShellKind::Cmd, false));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd /d \"D:\\Team files\\O'Brien [dev]\"" },
+            folder->CdCommandForShell(JumpShellKind::Cmd, true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd '/d/Team files/O'\\''Brien [dev]'\r" },
+            folder->CdCommandForShell(JumpShellKind::Bash, false));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd '/d/Team files/O'\\''Brien [dev]'" },
+            folder->CdCommandForShell(JumpShellKind::Bash, true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd \"$(wslpath -u 'D:\\Team files\\O'\\''Brien [dev]')\"\r" },
+            folder->CdCommandForShell(JumpShellKind::Wsl, false));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd \"$(wslpath -u 'D:\\Team files\\O'\\''Brien [dev]')\"" },
+            folder->CdCommandForShell(JumpShellKind::Wsl, true));
+        VERIFY_IS_TRUE(folder->CdCommandForShell(JumpShellKind::Unknown, false).empty());
+
+        const auto driveRoot = JumpDirectory::Parse(L"F:\\");
+        VERIFY_IS_TRUE(driveRoot.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"cd '/f/'\r" }, driveRoot->CdCommandForShell(JumpShellKind::Bash, false));
+        VERIFY_ARE_EQUAL(std::wstring{ L"cd /d \"F:\\\"\r" }, driveRoot->CdCommandForShell(JumpShellKind::Cmd, false));
+
+        // Security checks: cmd rejects env/delayed expansion metacharacters; PowerShell rejects typographic quotes.
+        const auto percentDir = JumpDirectory::Parse(L"D:\\a\\%TEMP%");
+        VERIFY_IS_TRUE(percentDir.has_value());
+        VERIFY_IS_TRUE(percentDir->CdCommandForShell(JumpShellKind::Cmd, false).empty());
+        VERIFY_IS_FALSE(percentDir->CdCommandForShell(JumpShellKind::PowerShell, false).empty());
+
+        const auto bangDir = JumpDirectory::Parse(L"D:\\a\\!VAR!");
+        VERIFY_IS_TRUE(bangDir.has_value());
+        VERIFY_IS_TRUE(bangDir->CdCommandForShell(JumpShellKind::Cmd, false).empty());
+
+        const auto lineSepDir = JumpDirectory::Parse(L"D:\\a\\b\u2028c");
+        VERIFY_IS_TRUE(lineSepDir.has_value());
+        VERIFY_IS_TRUE(lineSepDir->CdCommandForShell(JumpShellKind::PowerShell, false).empty());
+        VERIFY_IS_TRUE(lineSepDir->CdCommandForShell(JumpShellKind::Cmd, false).empty());
+        VERIFY_IS_TRUE(lineSepDir->CdCommandForShell(JumpShellKind::Bash, false).empty());
+        VERIFY_IS_TRUE(lineSepDir->CdCommandForShell(JumpShellKind::Wsl, false).empty());
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpTerminalStateClassification()
+    {
+        auto makeIdleLocal = [](const JumpShellKind shell, std::wstring name) {
+            JumpTerminalInspectionInput input{};
+            input.HasControl = true;
+            input.Connected = true;
+            input.CanSplitPane = true;
+            input.ProcessTreeQueried = true;
+            input.HasActiveChild = false;
+            input.Shell = shell;
+            input.ShellName = std::move(name);
+            return input;
+        };
+
+        // Idle pwsh with Oh-My-Posh rprompt / no OSC 133: IsAtEmptyShellPrompt is false, still Ready!
+        {
+            const auto ctx = ClassifyTerminalForQuickJump(makeIdleLocal(JumpShellKind::PowerShell, L"pwsh"));
+            VERIFY_IS_TRUE(ctx.State == JumpInPlaceState::Ready);
+            VERIFY_IS_TRUE(ctx.CanCdInPlace());
+            VERIFY_IS_FALSE(ctx.CanClearAndCd());
+            VERIFY_IS_TRUE(ctx.CanSplitPane);
+        }
+
+        // Idle cmd and Git Bash without OSC 133 are Ready.
+        {
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(makeIdleLocal(JumpShellKind::Cmd, L"cmd")).CanCdInPlace());
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(makeIdleLocal(JumpShellKind::Bash, L"bash")).CanCdInPlace());
+        }
+
+        // Prompt with pending draft text becomes HasDraft with Clear & cd enabled.
+        {
+            auto input = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            input.CurrentCommandline = L"  git com  ";
+            const auto ctx = ClassifyTerminalForQuickJump(input);
+            VERIFY_IS_TRUE(ctx.State == JumpInPlaceState::HasDraft);
+            VERIFY_ARE_EQUAL(std::wstring{ L"git com" }, ctx.DraftText);
+            VERIFY_IS_FALSE(ctx.CanCdInPlace());
+            VERIFY_IS_TRUE(ctx.CanClearAndCd());
+        }
+
+        // Active child process (e.g. agy or nested wsl with OSC 133) ALWAYS stays Busy.
+        {
+            auto input = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            input.HasActiveChild = true;
+            input.ActiveProcessName = L"agy";
+            input.IsAtEmptyShellPrompt = true;
+            const auto ctx = ClassifyTerminalForQuickJump(input);
+            VERIFY_IS_TRUE(ctx.State == JumpInPlaceState::Busy);
+            VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, ctx.ActiveProcessName);
+            VERIFY_IS_FALSE(ctx.CanCdInPlace());
+            VERIFY_IS_FALSE(ctx.CanClearAndCd());
+        }
+
+        // WSL requires OSC 133 empty-prompt confirmation (Toolhelp cannot see Linux children).
+        {
+            auto wslNoOsc = makeIdleLocal(JumpShellKind::Wsl, L"wsl");
+            wslNoOsc.IsAtEmptyShellPrompt = false;
+            const auto ctxNoOsc = ClassifyTerminalForQuickJump(wslNoOsc);
+            VERIFY_IS_TRUE(ctxNoOsc.State == JumpInPlaceState::Unsupported);
+            VERIFY_IS_FALSE(ctxNoOsc.CanCdInPlace());
+            VERIFY_IS_FALSE(ctxNoOsc.CanClearAndCd());
+
+            auto wslOsc = wslNoOsc;
+            wslOsc.IsAtEmptyShellPrompt = true;
+            const auto ctxOsc = ClassifyTerminalForQuickJump(wslOsc);
+            VERIFY_IS_TRUE(ctxOsc.State == JumpInPlaceState::Ready);
+            VERIFY_IS_TRUE(ctxOsc.CanCdInPlace());
+        }
+
+        // Safety guards: ReadOnly, HasSelection, Broadcast, Disconnected, GlobalTab, Unknown shell, Failed query.
+        {
+            auto ro = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            ro.ReadOnly = true;
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(ro).State == JumpInPlaceState::Unsupported);
+
+            auto sel = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            sel.HasSelection = true;
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(sel).State == JumpInPlaceState::Unsupported);
+
+            auto bcast = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            bcast.InputBroadcastActive = true;
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(bcast).State == JumpInPlaceState::Unsupported);
+
+            auto disconnected = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            disconnected.Connected = false;
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(disconnected).State == JumpInPlaceState::Unsupported);
+
+            auto globalTab = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            globalTab.IsGlobalTab = true;
+            const auto globalCtx = ClassifyTerminalForQuickJump(globalTab);
+            VERIFY_IS_TRUE(globalCtx.State == JumpInPlaceState::Unsupported);
+            VERIFY_IS_FALSE(globalCtx.CanSplitPane);
+
+            auto unknown = makeIdleLocal(JumpShellKind::Unknown, L"ssh");
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(unknown).State == JumpInPlaceState::Unsupported);
+
+            auto failedQuery = makeIdleLocal(JumpShellKind::PowerShell, L"pwsh");
+            failedQuery.ProcessTreeQueried = false;
+            VERIFY_IS_TRUE(ClassifyTerminalForQuickJump(failedQuery).State == JumpInPlaceState::Unsupported);
+        }
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpDirectoryHotkeysAndPreviousDir()
+    {
+        VERIFY_ARE_EQUAL(std::wstring{ L"1" }, FormatQuickJumpDirectoryHotkey(1, false));
+        VERIFY_ARE_EQUAL(std::wstring{ L"9" }, FormatQuickJumpDirectoryHotkey(9, false));
+        VERIFY_ARE_EQUAL(std::wstring{ L"Alt+1" }, FormatQuickJumpDirectoryHotkey(1, true));
+        VERIFY_ARE_EQUAL(std::wstring{ L"Alt+9" }, FormatQuickJumpDirectoryHotkey(9, true));
+        VERIFY_IS_TRUE(FormatQuickJumpDirectoryHotkey(0, false).empty());
+        VERIFY_IS_TRUE(FormatQuickJumpDirectoryHotkey(10, false).empty());
+        VERIFY_IS_TRUE(FormatQuickJumpDirectoryHotkey(10, true).empty());
+
+        const std::vector<std::wstring> recents{
+            L"f:/para/01_projects/dubhe/",
+            L"bad-relative",
+            L"F:\\PARA\\02_Areas\\RicherLife\\quant",
+            L"D:\\Users\\Desktop\\TODO"
+        };
+        const auto prev = FindPreviousJumpDirectory(L"F:\\PARA\\01_Projects\\dubhe", recents);
+        VERIFY_IS_TRUE(prev.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\02_Areas\\RicherLife\\quant" }, prev->Path);
+
+        const auto prevWhenEmptyCwd = FindPreviousJumpDirectory(L"", recents);
+        VERIFY_IS_TRUE(prevWhenEmptyCwd.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"f:\\para\\01_projects\\dubhe" }, prevWhenEmptyCwd->Path);
+
+        const std::vector<std::wstring> onlySame{ L"F:\\PARA\\01_Projects\\dubhe" };
+        VERIFY_IS_FALSE(FindPreviousJumpDirectory(L"f:\\para\\01_projects\\dubhe\\", onlySame).has_value());
     }
 
     void WorkspaceSidebarTreeModelTests::ProjectsThreeLevelTreeWhenSurfaceHasMultiplePanes()

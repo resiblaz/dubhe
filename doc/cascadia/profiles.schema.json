@@ -585,7 +585,8 @@
       "enum": [
         "action",
         "commandLine",
-        "quickJump"
+        "quickJump",
+        "quickJumpDirectories"
       ],
       "type": "string"
     },

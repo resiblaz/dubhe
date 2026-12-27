@@ -921,12 +921,26 @@ namespace winrt::TerminalApp::implementation
     {
         const auto p = FindName(L"CommandPaletteElement").as<winrt::TerminalApp::CommandPalette>();
 
-        winrt::get_self<implementation::CommandPalette>(p)->QuickJumpSource = [weak = get_weak()] {
+        auto paletteImpl = winrt::get_self<implementation::CommandPalette>(p);
+        paletteImpl->QuickJumpSource = [weak = get_weak()] {
             if (const auto page = weak.get())
             {
                 return page->_QuickJumpEntries();
             }
             return std::vector<JumpEntry>{};
+        };
+        paletteImpl->QuickJumpBookmarkCurrent = [weak = get_weak()]() -> bool {
+            if (const auto page = weak.get())
+            {
+                return page->_QuickJumpBookmarkCurrentDirectory();
+            }
+            return false;
+        };
+        paletteImpl->QuickJumpEditCurrent = [weak = get_weak()]() {
+            if (const auto page = weak.get())
+            {
+                page->_QuickJumpEditCurrentDirectory();
+            }
         };
         p.SetActionMap(_settings.ActionMap());
 

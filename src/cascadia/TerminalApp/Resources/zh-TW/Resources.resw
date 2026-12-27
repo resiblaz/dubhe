@@ -1459,4 +1459,85 @@
   <data name="QuickJumpAlertsDescription" xml:space="preserve">
     <value>檢視通知並跳至來源終端機</value>
   </data>
+  <data name="QuickJumpCdInPlace" xml:space="preserve">
+    <value>原地 cd  ↵</value>
+  </data>
+  <data name="QuickJumpOpenSplit" xml:space="preserve">
+    <value>新分割窗格  ↵</value>
+  </data>
+  <data name="QuickJumpOpenTabAction" xml:space="preserve">
+    <value>新終端機開啟  ↵</value>
+  </data>
+  <data name="QuickJumpSplitShort" xml:space="preserve">
+    <value>分割窗格</value>
+  </data>
+  <data name="QuickJumpClearAndCdShort" xml:space="preserve">
+    <value>清行並 cd</value>
+  </data>
+  <data name="QuickJumpCopyCdShort" xml:space="preserve">
+    <value>複製 cd</value>
+  </data>
+  <data name="QuickJumpStatusReady" xml:space="preserve">
+    <value>{0} 閒置 · 可原地 cd</value>
+  </data>
+  <data name="QuickJumpStatusDraft" xml:space="preserve">
+    <value>提示字元有未送出輸入</value>
+  </data>
+  <data name="QuickJumpStatusBusy" xml:space="preserve">
+    <value>目前執行 {0}</value>
+  </data>
+  <data name="QuickJumpStatusBusyGeneric" xml:space="preserve">
+    <value>目前終端機執行中</value>
+  </data>
+  <data name="QuickJumpStatusUnsupported" xml:space="preserve">
+    <value>目前不支援原地 cd</value>
+  </data>
+  <data name="QuickJumpInPlaceShell" xml:space="preserve">
+    <value>按 Enter 直接在目前 {0} 終端機執行 cd。</value>
+  </data>
+  <data name="QuickJumpDraftSplit" xml:space="preserve">
+    <value>偵測到未送出輸入「{0}」，按 Enter 在右側分割窗格開啟；按 Alt+Enter 可清行並原地 cd。</value>
+  </data>
+  <data name="QuickJumpDraftNewTab" xml:space="preserve">
+    <value>偵測到未送出輸入「{0}」，按 Enter 在新終端機開啟；按 Alt+Enter 可清行並原地 cd。</value>
+  </data>
+  <data name="QuickJumpBusySplit" xml:space="preserve">
+    <value>目前正在執行 {0}，為保護工作階段，按 Enter 在右側分割窗格開啟。</value>
+  </data>
+  <data name="QuickJumpBusyNewTab" xml:space="preserve">
+    <value>目前正在執行 {0}，為保護工作階段，按 Enter 在新終端機開啟。</value>
+  </data>
+  <data name="QuickJumpSplitFallback" xml:space="preserve">
+    <value>目前工作階段不適合直接切換，按 Enter 在右側分割窗格開啟。</value>
+  </data>
+  <data name="QuickJumpDirTitle" xml:space="preserve">
+    <value>目錄速跳</value>
+  </data>
+  <data name="QuickJumpDirChip" xml:space="preserve">
+    <value>目錄速跳</value>
+  </data>
+  <data name="QuickJumpDirSearch" xml:space="preserve">
+    <value>按 1~9 秒切收藏，按 - 回上個目錄，或輸入目錄名/拼音…</value>
+  </data>
+  <data name="QuickJumpBookmarkCurrent" xml:space="preserve">
+    <value>收藏目前</value>
+  </data>
+  <data name="QuickJumpDirHintEmpty" xml:space="preserve">
+    <value>空輸入按 1~9 秒切 · 按 - 回上個目錄</value>
+  </data>
+  <data name="QuickJumpDirHintFilter" xml:space="preserve">
+    <value>篩選中：按 Alt+1~9 直接跳轉</value>
+  </data>
+  <data name="QuickJumpDirGroupBack" xml:space="preserve">
+    <value>快速返回</value>
+  </data>
+  <data name="QuickJumpDirGroupFav" xml:space="preserve">
+    <value>收藏目錄 · 按 1~9 秒切</value>
+  </data>
+  <data name="QuickJumpDirGroupRecent" xml:space="preserve">
+    <value>最近與終端機目錄</value>
+  </data>
+  <data name="QuickJumpPrevDirName" xml:space="preserve">
+    <value>返回上一目錄 · {0}</value>
+  </data>
 </root>

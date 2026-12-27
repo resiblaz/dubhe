@@ -992,4 +992,10 @@
   <data name="SplitSizeActionArgumentLocalized" xml:space="preserve">
     <value>分割大小</value>
   </data>
+  <data name="Q" xml:space="preserve">
+    <value>u</value>
+  </data>
+  <data name="開" xml:space="preserve">
+    <value>啟</value>
+  </data>
 </root>

@@ -49,6 +49,8 @@ namespace winrt::TerminalApp::implementation
         void EnableTabSwitcherMode(const uint32_t startIdx, Microsoft::Terminal::Settings::Model::TabSwitcherMode tabSwitcherMode);
         void EnableTabSearchMode();
         std::function<std::vector<JumpEntry>()> QuickJumpSource;
+        std::function<bool()> QuickJumpBookmarkCurrent;
+        std::function<void()> QuickJumpEditCurrent;
         void RefreshQuickJumpPreview();
         void AppendQuickJumpHistory(std::vector<JumpEntry> entries);
 
@@ -97,6 +99,10 @@ namespace winrt::TerminalApp::implementation
         bool _jumpCompact{};
         bool _jumpShowPreview{};
         bool _jumpNarrow{};
+        bool _jumpDirectoriesOnly{};
+        bool _jumpCanClearAndCd{};
+        bool _jumpOpenAccent{};
+        double _jumpWidth{};
         double _jumpRowHeight{ 55.0 };
         Windows::UI::Xaml::Controls::TextBox _searchBox();
         void _layoutQuickJump(double width, double height);
@@ -107,6 +113,8 @@ namespace winrt::TerminalApp::implementation
         void _selectQuickJumpScope(JumpScope scope);
         void _quickJumpClick(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs&);
         void _invokeQuickJump(const winrt::TerminalApp::FilteredCommand& item, JumpIntent intent);
+        bool _tryInvokeQuickJumpHotkey(wchar_t key);
+        void _quickJumpBookmarkCurrent();
         void _collectQuickJump(std::vector<winrt::TerminalApp::FilteredCommand>& results);
 
         void _filterTextChanged(const Windows::Foundation::IInspectable& sender,

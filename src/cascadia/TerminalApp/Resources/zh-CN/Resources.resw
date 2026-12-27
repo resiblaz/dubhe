@@ -1894,4 +1894,85 @@
   <data name="QuickJumpAlertsDescription" xml:space="preserve">
     <value>查看通知并跳到来源终端</value>
   </data>
+  <data name="QuickJumpCdInPlace" xml:space="preserve">
+    <value>原地 cd  ↵</value>
+  </data>
+  <data name="QuickJumpOpenSplit" xml:space="preserve">
+    <value>新分屏打开  ↵</value>
+  </data>
+  <data name="QuickJumpOpenTabAction" xml:space="preserve">
+    <value>新终端打开  ↵</value>
+  </data>
+  <data name="QuickJumpSplitShort" xml:space="preserve">
+    <value>分屏</value>
+  </data>
+  <data name="QuickJumpClearAndCdShort" xml:space="preserve">
+    <value>清行并 cd</value>
+  </data>
+  <data name="QuickJumpCopyCdShort" xml:space="preserve">
+    <value>复制 cd</value>
+  </data>
+  <data name="QuickJumpStatusReady" xml:space="preserve">
+    <value>{0} 空闲 · 可原地 cd</value>
+  </data>
+  <data name="QuickJumpStatusDraft" xml:space="preserve">
+    <value>提示符有未提交输入</value>
+  </data>
+  <data name="QuickJumpStatusBusy" xml:space="preserve">
+    <value>当前运行 {0}</value>
+  </data>
+  <data name="QuickJumpStatusBusyGeneric" xml:space="preserve">
+    <value>当前终端运行中</value>
+  </data>
+  <data name="QuickJumpStatusUnsupported" xml:space="preserve">
+    <value>当前不支持原地 cd</value>
+  </data>
+  <data name="QuickJumpInPlaceShell" xml:space="preserve">
+    <value>回车直接在当前 {0} 终端执行 cd。</value>
+  </data>
+  <data name="QuickJumpDraftSplit" xml:space="preserve">
+    <value>检测到未提交输入“{0}”，回车将在右侧分屏打开；按 Alt+Enter 可清行并原地 cd。</value>
+  </data>
+  <data name="QuickJumpDraftNewTab" xml:space="preserve">
+    <value>检测到未提交输入“{0}”，回车将在新终端打开；按 Alt+Enter 可清行并原地 cd。</value>
+  </data>
+  <data name="QuickJumpBusySplit" xml:space="preserve">
+    <value>当前正在运行 {0}，为保护会话，回车将在右侧分屏打开。</value>
+  </data>
+  <data name="QuickJumpBusyNewTab" xml:space="preserve">
+    <value>当前正在运行 {0}，为保护会话，回车将在新终端打开。</value>
+  </data>
+  <data name="QuickJumpSplitFallback" xml:space="preserve">
+    <value>当前会话不适合直接切换，回车将在右侧分屏打开。</value>
+  </data>
+  <data name="QuickJumpDirTitle" xml:space="preserve">
+    <value>目录速跳</value>
+  </data>
+  <data name="QuickJumpDirChip" xml:space="preserve">
+    <value>目录速跳</value>
+  </data>
+  <data name="QuickJumpDirSearch" xml:space="preserve">
+    <value>按 1~9 秒切收藏，按 - 回上个目录，或输入目录名/拼音…</value>
+  </data>
+  <data name="QuickJumpBookmarkCurrent" xml:space="preserve">
+    <value>收藏当前</value>
+  </data>
+  <data name="QuickJumpDirHintEmpty" xml:space="preserve">
+    <value>空输入按 1~9 秒切 · 按 - 回上个目录</value>
+  </data>
+  <data name="QuickJumpDirHintFilter" xml:space="preserve">
+    <value>过滤中：按 Alt+1~9 直接跳转</value>
+  </data>
+  <data name="QuickJumpDirGroupBack" xml:space="preserve">
+    <value>快速返回</value>
+  </data>
+  <data name="QuickJumpDirGroupFav" xml:space="preserve">
+    <value>收藏目录 · 按 1~9 秒切</value>
+  </data>
+  <data name="QuickJumpDirGroupRecent" xml:space="preserve">
+    <value>最近与终端目录</value>
+  </data>
+  <data name="QuickJumpPrevDirName" xml:space="preserve">
+    <value>返回上一目录 · {0}</value>
+  </data>
 </root>

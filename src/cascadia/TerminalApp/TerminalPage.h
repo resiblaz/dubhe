@@ -53,6 +53,7 @@ namespace winrt::TerminalApp::implementation
     class WorkspaceSidebarController;
     struct JumpEntry;
     struct JumpPreview;
+    struct JumpTerminalContext;
     enum class JumpIntent;
 
     inline constexpr uint32_t DefaultRowsToScroll{ 3 };
@@ -439,6 +440,11 @@ namespace winrt::TerminalApp::implementation
         std::vector<JumpEntry> _QuickJumpEntries();
         JumpPreview _QuickJumpUsage(std::wstring_view provider, std::wstring_view range) const;
         void _QuickJumpDirectory(const winrt::hstring& path, JumpIntent intent, const winrt::hstring& alias = {});
+        bool _QuickJumpBookmarkCurrentDirectory();
+        void _QuickJumpEditCurrentDirectory();
+        JumpTerminalContext _InspectQuickJumpTerminal() const;
+        std::optional<Microsoft::Terminal::Settings::Model::SplitDirection> _CanSplitQuickJumpTab(const winrt::com_ptr<Tab>& tabImpl) const;
+        safe_void_coroutine _SendClearAndCdAsync(Microsoft::Terminal::Control::TermControl control, std::wstring command);
         bool _CanJumpInPlace() const;
         safe_void_coroutine _LoadQuickJumpHistory(uint64_t generation);
         uint64_t _quickJumpGeneration{};

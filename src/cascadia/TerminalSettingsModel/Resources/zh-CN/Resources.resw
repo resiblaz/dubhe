@@ -1031,4 +1031,10 @@
   <data name="WinmuxApplicationDisplayNameUnpackaged" xml:space="preserve">
     <value>Winmux</value>
   </data>
+  <data name="Q" xml:space="preserve">
+    <value>u</value>
+  </data>
+  <data name="打" xml:space="preserve">
+    <value>开</value>
+  </data>
 </root>
