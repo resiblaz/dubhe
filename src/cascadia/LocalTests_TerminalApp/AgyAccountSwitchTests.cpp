@@ -1787,5 +1787,135 @@ namespace TerminalAppLocalTests
             manualCodex.LaunchFlags = L"--dangerously-bypass-approvals-and-sandbox";
             VERIFY_IS_FALSE(Resume::IsSupported(manualCodex));
         }
+
+        TEST_METHOD(MultiAgentQuickJumpHistoryAndInteractiveResume)
+        {
+            namespace Resume = winrt::TerminalApp::implementation::WorkspaceAgentResume;
+            using winrt::Microsoft::Terminal::Settings::Model::AgentResumeInfo;
+
+            const auto tempRoot = std::filesystem::temp_directory_path() / L"dubhe_multi_agent_history_test";
+            std::error_code ec;
+            std::filesystem::remove_all(tempRoot, ec);
+            const auto cleanup = wil::scope_exit([&]() noexcept {
+                std::error_code cleanupEc;
+                std::filesystem::remove_all(tempRoot, cleanupEc);
+            });
+
+            const auto codexDir = tempRoot / L"codex";
+            const auto claudeDir = tempRoot / L"claude";
+            const auto claudeProj = claudeDir / L"projects" / L"F--PARA-dubhe";
+            const auto agyDir = tempRoot / L"agy";
+            const auto agyAnnDir = agyDir / L"annotations";
+            const auto dshDir = tempRoot / L"dsh";
+            const auto dshSessionsDir = dshDir / L"storages" / L"session_projcache" / L"sessions";
+            std::filesystem::create_directories(codexDir);
+            std::filesystem::create_directories(claudeProj);
+            std::filesystem::create_directories(agyAnnDir);
+            std::filesystem::create_directories(dshSessionsDir);
+
+            // 1. Codex session_index.jsonl
+            {
+                std::ofstream f{ codexDir / L"session_index.jsonl", std::ios::binary };
+                f << "{\"id\":\"0199f847-29b2-7d53-9901-8ccde9f11234\",\"thread_name\":\"Codex Refactor Session\",\"updated_at\":\"2026-12-27T08:00:00Z\"}\n";
+            }
+
+            // 2. Claude project jsonl (skipping boilerplate <command-name> and picking real prompt + customTitle)
+            {
+                std::ofstream f{ claudeProj / L"550e8400-e29b-41d4-a716-446655440000.jsonl", std::ios::binary };
+                f << "{\"type\":\"user\",\"cwd\":\"F:\\\\PARA\\\\01_Projects\\\\dubhe\",\"sessionId\":\"550e8400-e29b-41d4-a716-446655440000\",\"message\":{\"content\":\"<command-name>/clear</command-name>\"}}\n";
+                f << "{\"type\":\"user\",\"cwd\":\"F:\\\\PARA\\\\01_Projects\\\\dubhe\",\"sessionId\":\"550e8400-e29b-41d4-a716-446655440000\",\"message\":{\"content\":\"Implement Claude quick history\"}}\n";
+            }
+            {
+                std::ofstream f{ claudeProj / L"660e8400-e29b-41d4-a716-446655440001.jsonl", std::ios::binary };
+                f << "{\"type\":\"user\",\"cwd\":\"D:\\\\Projects\\\\alpha\",\"sessionId\":\"660e8400-e29b-41d4-a716-446655440001\",\"message\":{\"content\":\"Initial question\"}}\n";
+                f << "{\"type\":\"custom-title\",\"customTitle\":\"Custom Claude Session Title\"}\n";
+            }
+
+            // 3. AGY annotations/*.pbtxt (UTF-8 octal escape fallback when SQLite DB is absent)
+            {
+                std::ofstream f{ agyAnnDir / L"09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87.pbtxt", std::ios::binary };
+                f << "title: \"\\346\\265\\213\\350\\257\\225 AGY \\344\\274\\232\\350\\257\\235\"\n";
+            }
+
+            // 4. DSH session_projcache JSON
+            {
+                std::ofstream f{ dshSessionsDir / L"2b0eb3a5-ebc3-4326-8585-5176a3d9e790.json", std::ios::binary };
+                f << "{\"record\":{\"identity\":{\"cwd\":\"F:\\\\PARA\\\\02_Areas\\\\quant\"},\"rows\":{\"title\":{\"val\":\"DeepSeek Harness Quant Task\"}}}}\n";
+            }
+
+            Resume::AgentHistoryRoots roots{};
+            roots.CodexHome = codexDir;
+            roots.ClaudeConfigDir = claudeDir;
+            roots.AgyRoots.push_back(agyDir);
+            roots.DshHome = dshDir;
+
+            const auto records = Resume::LoadAgentHistory(roots, 10, 40);
+            VERIFY_ARE_EQUAL(static_cast<size_t>(5), records.size());
+
+            auto findById = [&](const std::wstring_view id) -> const Resume::AgentHistoryRecord* {
+                for (const auto& rec : records)
+                {
+                    if (rec.SessionId == id)
+                    {
+                        return &rec;
+                    }
+                }
+                return nullptr;
+            };
+
+            const auto* codexRec = findById(L"0199f847-29b2-7d53-9901-8ccde9f11234");
+            VERIFY_IS_NOT_NULL(codexRec);
+            VERIFY_ARE_EQUAL(std::wstring{ L"codex" }, codexRec->Provider);
+            VERIFY_ARE_EQUAL(std::wstring{ L"Codex Refactor Session" }, codexRec->Title);
+
+            const auto* claudePromptRec = findById(L"550e8400-e29b-41d4-a716-446655440000");
+            VERIFY_IS_NOT_NULL(claudePromptRec);
+            VERIFY_ARE_EQUAL(std::wstring{ L"claude" }, claudePromptRec->Provider);
+            VERIFY_ARE_EQUAL(std::wstring{ L"Implement Claude quick history" }, claudePromptRec->Title);
+            VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\01_Projects\\dubhe" }, claudePromptRec->WorkingDirectory);
+
+            const auto* claudeCustomRec = findById(L"660e8400-e29b-41d4-a716-446655440001");
+            VERIFY_IS_NOT_NULL(claudeCustomRec);
+            VERIFY_ARE_EQUAL(std::wstring{ L"Custom Claude Session Title" }, claudeCustomRec->Title);
+            VERIFY_ARE_EQUAL(std::wstring{ L"D:\\Projects\\alpha" }, claudeCustomRec->WorkingDirectory);
+
+            const auto* agyRec = findById(L"09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87");
+            VERIFY_IS_NOT_NULL(agyRec);
+            VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, agyRec->Provider);
+            VERIFY_ARE_EQUAL(std::wstring{ L"\u6d4b\u8bd5 AGY \u4f1a\u8bdd" }, agyRec->Title);
+
+            const auto* dshRec = findById(L"2b0eb3a5-ebc3-4326-8585-5176a3d9e790");
+            VERIFY_IS_NOT_NULL(dshRec);
+            VERIFY_ARE_EQUAL(std::wstring{ L"dsh" }, dshRec->Provider);
+            VERIFY_ARE_EQUAL(std::wstring{ L"DeepSeek Harness Quant Task" }, dshRec->Title);
+            VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\02_Areas\\quant" }, dshRec->WorkingDirectory);
+
+            // Interactive resume builds commands for all 4 providers
+            const winrt::guid wsId{ 0x11111111, 0x2222, 0x3333, { 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb } };
+            auto makeInteractive = [&](const wchar_t* provider, const wchar_t* sid) {
+                AgentResumeInfo info{};
+                info.Version = Resume::CurrentVersion;
+                info.WorkspaceId = wsId;
+                info.Provider = provider;
+                info.SessionId = sid;
+                info.RequiresConfirmation = true;
+                info.AutoResume = false;
+                return info;
+            };
+
+            const auto claudeInfo = makeInteractive(L"claude", L"550e8400-e29b-41d4-a716-446655440000");
+            const auto agyInfo = makeInteractive(L"agy", L"09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87");
+            const auto dshInfo = makeInteractive(L"dsh", L"2b0eb3a5-ebc3-4326-8585-5176a3d9e790");
+            VERIFY_IS_TRUE(Resume::IsSupportedInteractiveResume(claudeInfo));
+            VERIFY_IS_TRUE(Resume::IsSupportedInteractiveResume(agyInfo));
+            VERIFY_IS_TRUE(Resume::IsSupportedInteractiveResume(dshInfo));
+
+            const auto claudeCmd = std::wstring{ Resume::BuildInteractiveResumeCommandline(claudeInfo, L"pwsh.exe -NoLogo", L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\.local\\bin\\claude.exe") };
+            const auto agyCmd = std::wstring{ Resume::BuildInteractiveResumeCommandline(agyInfo, L"pwsh.exe -NoLogo", L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe") };
+            const auto dshCmd = std::wstring{ Resume::BuildInteractiveResumeCommandline(dshInfo, L"pwsh.exe -NoLogo", L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\.local\\bin\\dsh-tui.exe") };
+            VERIFY_IS_TRUE(claudeCmd.find(L"--resume 550e8400-e29b-41d4-a716-446655440000") != std::wstring::npos);
+            VERIFY_IS_TRUE(agyCmd.find(L"--conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87") != std::wstring::npos);
+            VERIFY_IS_TRUE(dshCmd.find(L"--resume 2b0eb3a5-ebc3-4326-8585-5176a3d9e790") != std::wstring::npos);
+        }
     };
 }

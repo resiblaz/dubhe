@@ -1540,4 +1540,25 @@
   <data name="QuickJumpPrevDirName" xml:space="preserve">
     <value>返回上一目錄 · {0}</value>
   </data>
+  <data name="WorkspaceSidebar_AgentResumeProviderTitle" xml:space="preserve">
+    <value>繼續 {0} 工作階段？</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentResumeProviderBody" xml:space="preserve">
+    <value>工作階段：{1}&#x0A;工作目錄：{2}&#x0A;&#x0A;將在新窗格中執行固定的 {0} 繼續命令。</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentCliMissingProviderTitle" xml:space="preserve">
+    <value>找不到 {0} CLI</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentCliMissingProviderBody" xml:space="preserve">
+    <value>請安裝 {0} CLI 或將其加入 PATH 後重試。現有終端機未被取代。</value>
+  </data>
+  <data name="QuickJumpVisitCount" xml:space="preserve">
+    <value>造訪 {0} 次</value>
+  </data>
+  <data name="QuickJumpDirReorderTip" xml:space="preserve">
+    <value>Alt+↑/↓ 調整編號順序</value>
+  </data>
+  <data name="QuickJumpOpenExplorerTip" xml:space="preserve">
+    <value>Ctrl+E 檔案總管</value>
+  </data>
 </root>

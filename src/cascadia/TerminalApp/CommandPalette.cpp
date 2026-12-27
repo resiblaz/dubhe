@@ -328,6 +328,19 @@ namespace winrt::TerminalApp::implementation
             return;
         }
 
+        if (_currentMode == CommandPaletteMode::QuickJumpMode &&
+            key == VirtualKey::E && ctrlDown && !altDown && !shiftDown)
+        {
+            if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>();
+                row && row.Item().Type() == PaletteItemType::QuickJump &&
+                winrt::get_self<QuickJumpItem>(row.Item())->Entry.Directory)
+            {
+                _invokeQuickJump(row, JumpIntent::OpenExplorer);
+                e.Handled(true);
+                return;
+            }
+        }
+
         if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly &&
             !ctrlDown && !shiftDown)
         {
@@ -381,12 +394,30 @@ namespace winrt::TerminalApp::implementation
         }
         else if (key == VirtualKey::Up)
         {
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && altDown && !ctrlDown && !shiftDown)
+            {
+                if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>())
+                {
+                    _reorderQuickJumpBookmark(row, -1);
+                    e.Handled(true);
+                    return;
+                }
+            }
             // Action Mode: Move focus to the next item in the list.
             SelectNextItem(false);
             e.Handled(true);
         }
         else if (key == VirtualKey::Down)
         {
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && altDown && !ctrlDown && !shiftDown)
+            {
+                if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>())
+                {
+                    _reorderQuickJumpBookmark(row, 1);
+                    e.Handled(true);
+                    return;
+                }
+            }
             // Action Mode: Move focus to the previous item in the list.
             SelectNextItem(true);
             e.Handled(true);

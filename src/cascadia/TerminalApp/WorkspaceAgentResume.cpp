@@ -726,6 +726,39 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                IsSupported(info.Version, info.WorkspaceId, info.Provider, info.SessionId, info.RequiresConfirmation);
     }
 
+    bool IsSupportedInteractiveResume(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info) noexcept
+    {
+        const auto normalizedProvider = toLowerAscii(info.Provider);
+        return info.Version == CurrentVersion &&
+               !info.AutoResume &&
+               info.RequiresConfirmation &&
+               info.WorkspaceId != winrt::guid{} &&
+               IsSupportedAutoResumeProvider(normalizedProvider) &&
+               IsValidSessionId(normalizedProvider, info.SessionId);
+    }
+
+    std::wstring ProviderDisplayName(const std::wstring_view provider)
+    {
+        const auto lowered = toLowerAscii(provider);
+        if (lowered == CodexProvider)
+        {
+            return L"Codex";
+        }
+        if (lowered == ClaudeProvider)
+        {
+            return L"Claude";
+        }
+        if (lowered == AgyProvider)
+        {
+            return L"AGY";
+        }
+        if (lowered == DshProvider)
+        {
+            return L"DSH";
+        }
+        return std::wstring{ provider };
+    }
+
     bool IsSupportedAutoResume(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info) noexcept
     {
         return info.Version == CurrentVersion &&
@@ -2004,6 +2037,43 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             normalizedId) };
     }
 
+    winrt::hstring BuildInteractiveResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
+                                                     const std::wstring_view defaultShellCommandline,
+                                                     const std::wstring_view commandProcessorPath,
+                                                     const std::wstring_view resolvedCliPath,
+                                                     const CapturedEnvironment& capturedEnvironment)
+    {
+        if (!IsSupportedInteractiveResume(info))
+        {
+            return {};
+        }
+
+        const auto normalizedProvider = toLowerAscii(info.Provider);
+        if (normalizedProvider == CodexProvider && info.LaunchFlags.empty())
+        {
+            return BuildInteractiveCodexResumeCommandline(
+                info,
+                defaultShellCommandline,
+                commandProcessorPath,
+                resolvedCliPath,
+                capturedEnvironment);
+        }
+
+        const auto normalizedId = NormalizeSessionId(normalizedProvider, info.SessionId);
+        if (normalizedId.empty())
+        {
+            return {};
+        }
+        const auto sanitizedFlags = SanitizeLaunchFlags(normalizedProvider, info.LaunchFlags);
+        return buildShellWrappedCommandline(
+            normalizedProvider,
+            normalizedId,
+            sanitizedFlags,
+            defaultShellCommandline,
+            resolvedCliPath,
+            capturedEnvironment);
+    }
+
     winrt::hstring BuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                               const std::wstring_view originalShellCommandline,
                                               const std::wstring_view resolvedCliPath,
@@ -2925,5 +2995,1065 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             }
         }
         return entries;
+    }
+
+    namespace
+    {
+        struct HistorySqliteDb;
+        struct HistorySqliteStmt;
+
+        constexpr int HistorySqliteOk = 0;
+        constexpr int HistorySqliteRow = 100;
+        constexpr int HistorySqliteOpenReadOnly = 0x00000001;
+        constexpr int HistorySqliteOpenUri = 0x00000040;
+        constexpr int HistorySqliteOpenNoMutex = 0x00008000;
+
+        struct HistorySqliteApi
+        {
+            using OpenV2Fn = int(WINAPI*)(const char*, HistorySqliteDb**, int, const char*);
+            using CloseFn = int(WINAPI*)(HistorySqliteDb*);
+            using BusyTimeoutFn = int(WINAPI*)(HistorySqliteDb*, int);
+            using PrepareV2Fn = int(WINAPI*)(HistorySqliteDb*, const char*, int, HistorySqliteStmt**, const char**);
+            using BindIntFn = int(WINAPI*)(HistorySqliteStmt*, int, int);
+            using StepFn = int(WINAPI*)(HistorySqliteStmt*);
+            using FinalizeFn = int(WINAPI*)(HistorySqliteStmt*);
+            using ColumnTextFn = const unsigned char*(WINAPI*)(HistorySqliteStmt*, int);
+            using ColumnBytesFn = int(WINAPI*)(HistorySqliteStmt*, int);
+
+            HMODULE Module{ nullptr };
+            OpenV2Fn OpenV2{ nullptr };
+            CloseFn Close{ nullptr };
+            BusyTimeoutFn BusyTimeout{ nullptr };
+            PrepareV2Fn PrepareV2{ nullptr };
+            BindIntFn BindInt{ nullptr };
+            StepFn Step{ nullptr };
+            FinalizeFn Finalize{ nullptr };
+            ColumnTextFn ColumnText{ nullptr };
+            ColumnBytesFn ColumnBytes{ nullptr };
+
+            bool Available() const noexcept
+            {
+                return OpenV2 && Close && BusyTimeout && PrepareV2 && BindInt && Step && Finalize && ColumnText && ColumnBytes;
+            }
+        };
+
+        const HistorySqliteApi& getHistorySqliteApi() noexcept
+        {
+            static const HistorySqliteApi api = []() {
+                HistorySqliteApi loaded{};
+                loaded.Module = LoadLibraryExW(L"winsqlite3.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                if (!loaded.Module)
+                {
+                    return loaded;
+                }
+                loaded.OpenV2 = reinterpret_cast<HistorySqliteApi::OpenV2Fn>(GetProcAddress(loaded.Module, "sqlite3_open_v2"));
+                loaded.Close = reinterpret_cast<HistorySqliteApi::CloseFn>(GetProcAddress(loaded.Module, "sqlite3_close_v2"));
+                if (!loaded.Close)
+                {
+                    loaded.Close = reinterpret_cast<HistorySqliteApi::CloseFn>(GetProcAddress(loaded.Module, "sqlite3_close"));
+                }
+                loaded.BusyTimeout = reinterpret_cast<HistorySqliteApi::BusyTimeoutFn>(GetProcAddress(loaded.Module, "sqlite3_busy_timeout"));
+                loaded.PrepareV2 = reinterpret_cast<HistorySqliteApi::PrepareV2Fn>(GetProcAddress(loaded.Module, "sqlite3_prepare_v2"));
+                loaded.BindInt = reinterpret_cast<HistorySqliteApi::BindIntFn>(GetProcAddress(loaded.Module, "sqlite3_bind_int"));
+                loaded.Step = reinterpret_cast<HistorySqliteApi::StepFn>(GetProcAddress(loaded.Module, "sqlite3_step"));
+                loaded.Finalize = reinterpret_cast<HistorySqliteApi::FinalizeFn>(GetProcAddress(loaded.Module, "sqlite3_finalize"));
+                loaded.ColumnText = reinterpret_cast<HistorySqliteApi::ColumnTextFn>(GetProcAddress(loaded.Module, "sqlite3_column_text"));
+                loaded.ColumnBytes = reinterpret_cast<HistorySqliteApi::ColumnBytesFn>(GetProcAddress(loaded.Module, "sqlite3_column_bytes"));
+                return loaded;
+            }();
+            return api;
+        }
+
+        int64_t getFileWriteTimeMs(const std::filesystem::path& filePath) noexcept
+        {
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            if (!GetFileAttributesExW(filePath.c_str(), GetFileExInfoStandard, &data))
+            {
+                return 0;
+            }
+            ULARGE_INTEGER uli{};
+            uli.LowPart = data.ftLastWriteTime.dwLowDateTime;
+            uli.HighPart = data.ftLastWriteTime.dwHighDateTime;
+            constexpr uint64_t epochDiff100ns = 116444736000000000ULL;
+            if (uli.QuadPart <= epochDiff100ns)
+            {
+                return 0;
+            }
+            return static_cast<int64_t>((uli.QuadPart - epochDiff100ns) / 10000ULL);
+        }
+
+        int64_t parseTimestampToEpochMs(const std::wstring_view raw) noexcept
+        {
+            const auto trimmed = trimWhitespace(raw);
+            if (trimmed.size() < 19)
+            {
+                return 0;
+            }
+            auto readDigits = [&](const size_t offset, const size_t count, int& out) noexcept -> bool {
+                if (offset + count > trimmed.size())
+                {
+                    return false;
+                }
+                int value = 0;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    const auto ch = trimmed[offset + i];
+                    if (ch < L'0' || ch > L'9')
+                    {
+                        return false;
+                    }
+                    value = value * 10 + (ch - L'0');
+                }
+                out = value;
+                return true;
+            };
+
+            int year{}, month{}, day{}, hour{}, minute{}, second{};
+            if (!readDigits(0, 4, year) || trimmed[4] != L'-' ||
+                !readDigits(5, 2, month) || trimmed[7] != L'-' ||
+                !readDigits(8, 2, day) || (trimmed[10] != L'T' && trimmed[10] != L't' && trimmed[10] != L' ') ||
+                !readDigits(11, 2, hour) || trimmed[13] != L':' ||
+                !readDigits(14, 2, minute) || trimmed[16] != L':' ||
+                !readDigits(17, 2, second))
+            {
+                return 0;
+            }
+
+            std::tm tmUtc{};
+            tmUtc.tm_year = year - 1900;
+            tmUtc.tm_mon = month - 1;
+            tmUtc.tm_mday = day;
+            tmUtc.tm_hour = hour;
+            tmUtc.tm_min = minute;
+            tmUtc.tm_sec = second;
+            const auto sec = _mkgmtime64(&tmUtc);
+            if (sec < 0)
+            {
+                return 0;
+            }
+
+            int64_t ms = static_cast<int64_t>(sec) * 1000LL;
+            size_t pos = 19;
+            if (pos < trimmed.size() && trimmed[pos] == L'.')
+            {
+                ++pos;
+                int fracMs = 0;
+                int scale = 100;
+                while (pos < trimmed.size() && trimmed[pos] >= L'0' && trimmed[pos] <= L'9')
+                {
+                    if (scale > 0)
+                    {
+                        fracMs += (trimmed[pos] - L'0') * scale;
+                        scale /= 10;
+                    }
+                    ++pos;
+                }
+                ms += fracMs;
+            }
+            if (pos < trimmed.size() && (trimmed[pos] == L'+' || trimmed[pos] == L'-'))
+            {
+                const int sign = trimmed[pos] == L'+' ? 1 : -1;
+                int tzH = 0, tzM = 0;
+                if (readDigits(pos + 1, 2, tzH))
+                {
+                    const size_t minOff = (pos + 3 < trimmed.size() && trimmed[pos + 3] == L':') ? pos + 4 : pos + 3;
+                    readDigits(minOff, 2, tzM);
+                    ms -= static_cast<int64_t>(sign) * (tzH * 3600LL + tzM * 60LL) * 1000LL;
+                }
+            }
+            return ms;
+        }
+
+        std::wstring formatEpochMsLocal(const int64_t epochMs)
+        {
+            if (epochMs <= 0)
+            {
+                return {};
+            }
+            const __time64_t sec = static_cast<__time64_t>(epochMs / 1000LL);
+            std::tm localTm{};
+            if (_localtime64_s(&localTm, &sec) != 0)
+            {
+                return {};
+            }
+            return fmt::format(
+                L"{:04d}-{:02d}-{:02d} {:02d}:{:02d}",
+                localTm.tm_year + 1900,
+                localTm.tm_mon + 1,
+                localTm.tm_mday,
+                localTm.tm_hour,
+                localTm.tm_min);
+        }
+
+        std::wstring cleanHistoryTitle(const std::wstring_view raw, const size_t maxChars = 110)
+        {
+            std::wstring cleaned;
+            cleaned.reserve(std::min(raw.size(), maxChars + 2));
+            bool prevSpace = true;
+            for (const auto ch : raw)
+            {
+                if (ch == L'\r' || ch == L'\n' || ch == L'\t' || ch == L' ')
+                {
+                    if (!prevSpace)
+                    {
+                        cleaned.push_back(L' ');
+                        prevSpace = true;
+                    }
+                    continue;
+                }
+                if (ch < L' ' || ch == 0x7F)
+                {
+                    continue;
+                }
+                cleaned.push_back(ch);
+                prevSpace = false;
+                if (cleaned.size() >= maxChars)
+                {
+                    // Avoid splitting a UTF-16 surrogate pair.
+                    if (cleaned.back() >= 0xD800 && cleaned.back() <= 0xDBFF)
+                    {
+                        cleaned.pop_back();
+                    }
+                    cleaned.push_back(L'\u2026');
+                    break;
+                }
+            }
+            while (!cleaned.empty() && cleaned.back() == L' ')
+            {
+                cleaned.pop_back();
+            }
+            return cleaned;
+        }
+
+        std::wstring utf8ToWide(const std::string_view utf8)
+        {
+            if (utf8.empty())
+            {
+                return {};
+            }
+            const int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), gsl::narrow_cast<int>(utf8.size()), nullptr, 0);
+            if (needed <= 0)
+            {
+                return {};
+            }
+            std::wstring wide(static_cast<size_t>(needed), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, utf8.data(), gsl::narrow_cast<int>(utf8.size()), wide.data(), needed);
+            return wide;
+        }
+
+        std::string wideToUtf8(const std::wstring_view wide)
+        {
+            if (wide.empty())
+            {
+                return {};
+            }
+            const int needed = WideCharToMultiByte(CP_UTF8, 0, wide.data(), gsl::narrow_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+            if (needed <= 0)
+            {
+                return {};
+            }
+            std::string utf8(static_cast<size_t>(needed), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, wide.data(), gsl::narrow_cast<int>(wide.size()), utf8.data(), needed, nullptr, nullptr);
+            return utf8;
+        }
+
+        std::string makeSqliteFileUri(const std::filesystem::path& path)
+        {
+            const auto utf8 = wideToUtf8(path.wstring());
+            std::string uri{ "file:" };
+            uri.reserve(utf8.size() + 16);
+            for (const unsigned char c : utf8)
+            {
+                if (c == '\\')
+                {
+                    uri.push_back('/');
+                }
+                else if (c == '?' || c == '#' || c == '%')
+                {
+                    static constexpr char hex[] = "0123456789ABCDEF";
+                    uri.push_back('%');
+                    uri.push_back(hex[(c >> 4) & 0xF]);
+                    uri.push_back(hex[c & 0xF]);
+                }
+                else
+                {
+                    uri.push_back(static_cast<char>(c));
+                }
+            }
+            return uri;
+        }
+
+        std::wstring decodeFileUriToWindowsPath(const std::wstring_view rawUri)
+        {
+            const auto utf8 = wideToUtf8(trimWhitespace(rawUri));
+            std::string_view sv{ utf8 };
+            constexpr std::string_view filePrefix{ "file://" };
+            if (sv.size() > filePrefix.size() &&
+                _strnicmp(sv.data(), filePrefix.data(), filePrefix.size()) == 0)
+            {
+                sv.remove_prefix(filePrefix.size());
+            }
+            std::string decoded;
+            decoded.reserve(sv.size());
+            auto hexVal = [](const char c) noexcept -> int {
+                if (c >= '0' && c <= '9')
+                {
+                    return c - '0';
+                }
+                if (c >= 'a' && c <= 'f')
+                {
+                    return 10 + (c - 'a');
+                }
+                if (c >= 'A' && c <= 'F')
+                {
+                    return 10 + (c - 'A');
+                }
+                return -1;
+            };
+            for (size_t i = 0; i < sv.size(); ++i)
+            {
+                if (sv[i] == '%' && i + 2 < sv.size())
+                {
+                    const int hi = hexVal(sv[i + 1]);
+                    const int lo = hexVal(sv[i + 2]);
+                    if (hi >= 0 && lo >= 0)
+                    {
+                        decoded.push_back(static_cast<char>((hi << 4) | lo));
+                        i += 2;
+                        continue;
+                    }
+                }
+                decoded.push_back(sv[i]);
+            }
+
+            std::wstring path = utf8ToWide(decoded);
+            if (path.size() >= 3 && path[0] == L'/' &&
+                ((path[1] >= L'A' && path[1] <= L'Z') || (path[1] >= L'a' && path[1] <= L'z')) &&
+                path[2] == L':')
+            {
+                path.erase(0, 1);
+            }
+            std::replace(path.begin(), path.end(), L'/', L'\\');
+            while (path.size() > 3 && path.back() == L'\\')
+            {
+                path.pop_back();
+            }
+            return isLocalDriveAbsolutePath(path) ? path : std::wstring{};
+        }
+
+        std::wstring extractFirstWorkspaceUriPath(const std::wstring_view workspaceUrisJson)
+        {
+            using namespace winrt::Windows::Data::Json;
+            if (workspaceUrisJson.empty())
+            {
+                return {};
+            }
+            JsonArray arr{ nullptr };
+            if (JsonArray::TryParse(winrt::hstring{ workspaceUrisJson }, arr) && arr)
+            {
+                for (uint32_t i = 0; i < arr.Size(); ++i)
+                {
+                    const auto val = arr.GetAt(i);
+                    if (val.ValueType() == JsonValueType::String)
+                    {
+                        if (auto resolved = decodeFileUriToWindowsPath(val.GetString()); !resolved.empty())
+                        {
+                            return resolved;
+                        }
+                    }
+                }
+            }
+            return {};
+        }
+
+        std::string readFileTailBounded(const std::filesystem::path& filePath, const size_t maxBytes)
+        {
+            std::ifstream file{ filePath, std::ios::binary | std::ios::ate };
+            if (!file)
+            {
+                return {};
+            }
+            const std::streamoff end = file.tellg();
+            if (end <= 0)
+            {
+                return {};
+            }
+            const auto size = std::min<std::streamoff>(end, static_cast<std::streamoff>(maxBytes));
+            file.seekg(end - size);
+            std::string data(static_cast<size_t>(size), '\0');
+            file.read(data.data(), size);
+            data.resize(static_cast<size_t>(file.gcount()));
+            return data;
+        }
+
+        std::string readFileHeadBounded(const std::filesystem::path& filePath, const size_t maxBytes)
+        {
+            std::ifstream file{ filePath, std::ios::binary };
+            if (!file)
+            {
+                return {};
+            }
+            std::string data(maxBytes, '\0');
+            file.read(data.data(), static_cast<std::streamsize>(maxBytes));
+            data.resize(static_cast<size_t>(file.gcount()));
+            return data;
+        }
+
+        void loadCodexHistoryRecords(const std::filesystem::path& codexHome,
+                                     const size_t maxPerProvider,
+                                     std::vector<AgentHistoryRecord>& out)
+        {
+            using namespace winrt::Windows::Data::Json;
+            if (codexHome.empty() || maxPerProvider == 0)
+            {
+                return;
+            }
+            const auto data = readFileTailBounded(codexHome / L"session_index.jsonl", 128 * 1024);
+            if (data.empty())
+            {
+                return;
+            }
+
+            std::string_view remaining{ data };
+            std::unordered_set<std::wstring> seen;
+            size_t added = 0;
+            while (!remaining.empty() && added < maxPerProvider)
+            {
+                const auto newline = remaining.rfind('\n');
+                const auto line = remaining.substr(newline == std::string_view::npos ? 0 : newline + 1);
+                remaining = remaining.substr(0, newline == std::string_view::npos ? 0 : newline);
+                if (line.empty() || line.size() > 8192)
+                {
+                    continue;
+                }
+                JsonObject obj{ nullptr };
+                if (!JsonObject::TryParse(winrt::hstring{ utf8ToWide(line) }, obj) || !obj)
+                {
+                    continue;
+                }
+                const auto rawId = readNamedStr(obj, L"id");
+                const auto normalizedId = NormalizeSessionId(CodexProvider, rawId);
+                if (normalizedId.empty() || !seen.insert(std::wstring{ normalizedId }).second)
+                {
+                    continue;
+                }
+                const auto title = cleanHistoryTitle(readNamedStr(obj, L"thread_name"));
+                if (title.empty())
+                {
+                    continue;
+                }
+                const auto updatedRaw = readNamedStr(obj, L"updated_at");
+                const auto updatedMs = parseTimestampToEpochMs(updatedRaw);
+                const auto updatedText = updatedMs > 0 ? formatEpochMsLocal(updatedMs) : std::wstring{ updatedRaw };
+
+                out.push_back(AgentHistoryRecord{
+                    .Provider = std::wstring{ CodexProvider },
+                    .SessionId = std::wstring{ normalizedId },
+                    .Title = title,
+                    .WorkingDirectory = {},
+                    .UpdatedAtText = updatedText,
+                    .UpdatedAtMs = updatedMs,
+                });
+                ++added;
+            }
+        }
+
+        std::wstring parsePbtxtTitle(const std::string_view content)
+        {
+            size_t pos = content.find("title:");
+            if (pos == std::string_view::npos)
+            {
+                return {};
+            }
+            pos = content.find('"', pos + 6);
+            if (pos == std::string_view::npos)
+            {
+                return {};
+            }
+            ++pos;
+            std::string decoded;
+            while (pos < content.size())
+            {
+                const char c = content[pos++];
+                if (c == '"')
+                {
+                    break;
+                }
+                if (c == '\\' && pos < content.size())
+                {
+                    const char esc = content[pos++];
+                    if (esc >= '0' && esc <= '7' && pos + 1 < content.size() &&
+                        content[pos] >= '0' && content[pos] <= '7' &&
+                        content[pos + 1] >= '0' && content[pos + 1] <= '7')
+                    {
+                        const int val = ((esc - '0') << 6) | ((content[pos] - '0') << 3) | (content[pos + 1] - '0');
+                        pos += 2;
+                        decoded.push_back(static_cast<char>(val & 0xFF));
+                    }
+                    else if (esc == 'n' || esc == 'r' || esc == 't')
+                    {
+                        decoded.push_back(' ');
+                    }
+                    else
+                    {
+                        decoded.push_back(esc);
+                    }
+                }
+                else
+                {
+                    decoded.push_back(c);
+                }
+            }
+            return cleanHistoryTitle(utf8ToWide(decoded));
+        }
+
+        void loadAgyHistoryRecords(const std::vector<std::filesystem::path>& agyRoots,
+                                   const size_t maxPerProvider,
+                                   std::vector<AgentHistoryRecord>& out)
+        {
+            if (agyRoots.empty() || maxPerProvider == 0)
+            {
+                return;
+            }
+            std::unordered_set<std::wstring> seen;
+            size_t added = 0;
+
+            const auto& sqlite = getHistorySqliteApi();
+            for (const auto& root : agyRoots)
+            {
+                if (added >= maxPerProvider)
+                {
+                    break;
+                }
+                const auto dbPath = root / L"conversation_summaries.db";
+                std::error_code ec;
+                if (sqlite.Available() && std::filesystem::is_regular_file(dbPath, ec) && !ec)
+                {
+                    HistorySqliteDb* db = nullptr;
+                    const auto uri = makeSqliteFileUri(dbPath);
+                    const int openRc = sqlite.OpenV2(
+                        uri.c_str(),
+                        &db,
+                        HistorySqliteOpenReadOnly | HistorySqliteOpenUri | HistorySqliteOpenNoMutex,
+                        nullptr);
+                    if (openRc == HistorySqliteOk && db)
+                    {
+                        auto closeDb = wil::scope_exit([&]() noexcept { sqlite.Close(db); });
+                        sqlite.BusyTimeout(db, 150);
+                        constexpr const char* sql =
+                            "SELECT conversation_id, title, preview, last_modified_time, workspace_uris "
+                            "FROM conversation_summaries "
+                            "WHERE non_top_level = 0 "
+                            "ORDER BY last_modified_time DESC LIMIT ?1";
+                        HistorySqliteStmt* stmt = nullptr;
+                        if (sqlite.PrepareV2(db, sql, -1, &stmt, nullptr) == HistorySqliteOk && stmt)
+                        {
+                            auto finalizeStmt = wil::scope_exit([&]() noexcept { sqlite.Finalize(stmt); });
+                            sqlite.BindInt(stmt, 1, gsl::narrow_cast<int>(maxPerProvider * 2));
+                            auto readCol = [&](const int col) -> std::wstring {
+                                const auto* ptr = sqlite.ColumnText(stmt, col);
+                                const int bytes = sqlite.ColumnBytes(stmt, col);
+                                if (!ptr || bytes <= 0)
+                                {
+                                    return {};
+                                }
+                                return utf8ToWide({ reinterpret_cast<const char*>(ptr), static_cast<size_t>(bytes) });
+                            };
+                            while (added < maxPerProvider && sqlite.Step(stmt) == HistorySqliteRow)
+                            {
+                                const auto normalizedId = NormalizeSessionId(AgyProvider, readCol(0));
+                                if (normalizedId.empty() || !seen.insert(std::wstring{ normalizedId }).second)
+                                {
+                                    continue;
+                                }
+                                auto title = cleanHistoryTitle(readCol(1));
+                                if (title.empty())
+                                {
+                                    title = cleanHistoryTitle(readCol(2));
+                                }
+                                if (title.empty())
+                                {
+                                    continue;
+                                }
+                                const auto updatedRaw = readCol(3);
+                                const auto updatedMs = parseTimestampToEpochMs(updatedRaw);
+                                const auto updatedText = updatedMs > 0 ? formatEpochMsLocal(updatedMs) : updatedRaw;
+                                const auto cwd = extractFirstWorkspaceUriPath(readCol(4));
+                                out.push_back(AgentHistoryRecord{
+                                    .Provider = std::wstring{ AgyProvider },
+                                    .SessionId = std::wstring{ normalizedId },
+                                    .Title = std::move(title),
+                                    .WorkingDirectory = cwd,
+                                    .UpdatedAtText = updatedText,
+                                    .UpdatedAtMs = updatedMs,
+                                });
+                                ++added;
+                            }
+                        }
+                    }
+                    else if (db)
+                    {
+                        sqlite.Close(db);
+                    }
+                }
+
+                // Fallback: annotations/*.pbtxt when conversation_summaries.db is absent
+                const auto annDir = root / L"annotations";
+                if (added < maxPerProvider && std::filesystem::is_directory(annDir, ec) && !ec)
+                {
+                    struct FileEntry
+                    {
+                        std::filesystem::path Path;
+                        int64_t MtimeMs{ 0 };
+                    };
+                    std::vector<FileEntry> files;
+                    for (const auto& entry : std::filesystem::directory_iterator(annDir, std::filesystem::directory_options::skip_permission_denied, ec))
+                    {
+                        if (ec)
+                        {
+                            break;
+                        }
+                        std::error_code eec;
+                        if (!entry.is_regular_file(eec) || eec ||
+                            toLowerAscii(entry.path().extension().wstring()) != L".pbtxt")
+                        {
+                            continue;
+                        }
+                        files.push_back({ entry.path(), getFileWriteTimeMs(entry.path()) });
+                    }
+                    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.MtimeMs > b.MtimeMs; });
+                    for (const auto& f : files)
+                    {
+                        if (added >= maxPerProvider)
+                        {
+                            break;
+                        }
+                        const auto normalizedId = NormalizeSessionId(AgyProvider, f.Path.stem().wstring());
+                        if (normalizedId.empty() || !seen.insert(std::wstring{ normalizedId }).second)
+                        {
+                            continue;
+                        }
+                        const auto raw = readFileHeadBounded(f.Path, 4096);
+                        const auto title = parsePbtxtTitle(raw);
+                        if (title.empty())
+                        {
+                            continue;
+                        }
+                        out.push_back(AgentHistoryRecord{
+                            .Provider = std::wstring{ AgyProvider },
+                            .SessionId = std::wstring{ normalizedId },
+                            .Title = title,
+                            .WorkingDirectory = {},
+                            .UpdatedAtText = formatEpochMsLocal(f.MtimeMs),
+                            .UpdatedAtMs = f.MtimeMs,
+                        });
+                        ++added;
+                    }
+                }
+            }
+        }
+
+        bool isClaudeBoilerplatePrompt(const std::wstring_view text) noexcept
+        {
+            const auto t = trimWhitespace(text);
+            return t.empty() ||
+                   t.starts_with(L"<command-name>") ||
+                   t.starts_with(L"<local-command") ||
+                   t.starts_with(L"<system-reminder>") ||
+                   t.starts_with(L"[Request interrupted");
+        }
+
+        std::wstring extractClaudeUserText(const winrt::Windows::Data::Json::JsonObject& obj)
+        {
+            using namespace winrt::Windows::Data::Json;
+            const auto message = tryGetNamedObj(obj, L"message");
+            if (!message || !message.HasKey(L"content"))
+            {
+                return {};
+            }
+            const auto contentVal = message.GetNamedValue(L"content");
+            if (contentVal.ValueType() == JsonValueType::String)
+            {
+                const auto s = contentVal.GetString();
+                if (!isClaudeBoilerplatePrompt(s))
+                {
+                    return cleanHistoryTitle(s);
+                }
+                return {};
+            }
+            if (contentVal.ValueType() == JsonValueType::Array)
+            {
+                const auto arr = contentVal.GetArray();
+                for (uint32_t i = 0; i < arr.Size(); ++i)
+                {
+                    const auto elem = arr.GetAt(i);
+                    if (elem.ValueType() == JsonValueType::Object)
+                    {
+                        const auto block = elem.GetObject();
+                        if (readNamedStr(block, L"type") == L"text")
+                        {
+                            const auto text = readNamedStr(block, L"text");
+                            if (!isClaudeBoilerplatePrompt(text))
+                            {
+                                return cleanHistoryTitle(text);
+                            }
+                        }
+                    }
+                }
+            }
+            return {};
+        }
+
+        void loadClaudeHistoryRecords(const std::filesystem::path& claudeDir,
+                                      const size_t maxPerProvider,
+                                      std::vector<AgentHistoryRecord>& out)
+        {
+            using namespace winrt::Windows::Data::Json;
+            if (claudeDir.empty() || maxPerProvider == 0)
+            {
+                return;
+            }
+            std::unordered_set<std::wstring> seen;
+            size_t added = 0;
+
+            const auto projectsDir = claudeDir / L"projects";
+            std::error_code ec;
+            if (std::filesystem::is_directory(projectsDir, ec) && !ec)
+            {
+                struct FileEntry
+                {
+                    std::filesystem::path Path;
+                    int64_t MtimeMs{ 0 };
+                };
+                std::vector<FileEntry> files;
+                for (const auto& projEntry : std::filesystem::directory_iterator(projectsDir, std::filesystem::directory_options::skip_permission_denied, ec))
+                {
+                    if (ec)
+                    {
+                        break;
+                    }
+                    std::error_code pec;
+                    if (!projEntry.is_directory(pec) || pec)
+                    {
+                        continue;
+                    }
+                    for (const auto& fileEntry : std::filesystem::directory_iterator(projEntry.path(), std::filesystem::directory_options::skip_permission_denied, pec))
+                    {
+                        if (pec)
+                        {
+                            break;
+                        }
+                        std::error_code fec;
+                        if (!fileEntry.is_regular_file(fec) || fec ||
+                            toLowerAscii(fileEntry.path().extension().wstring()) != L".jsonl")
+                        {
+                            continue;
+                        }
+                        const auto stem = fileEntry.path().stem().wstring();
+                        if (!IsValidSessionId(ClaudeProvider, stem))
+                        {
+                            continue;
+                        }
+                        files.push_back({ fileEntry.path(), getFileWriteTimeMs(fileEntry.path()) });
+                    }
+                }
+                std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.MtimeMs > b.MtimeMs; });
+
+                const size_t inspectLimit = std::min(files.size(), maxPerProvider * 2);
+                for (size_t i = 0; i < inspectLimit && added < maxPerProvider; ++i)
+                {
+                    const auto& f = files[i];
+                    const auto normalizedId = NormalizeSessionId(ClaudeProvider, f.Path.stem().wstring());
+                    if (normalizedId.empty() || seen.contains(std::wstring{ normalizedId }))
+                    {
+                        continue;
+                    }
+
+                    std::wstring customTitle;
+                    std::wstring summaryTitle;
+                    std::wstring firstPrompt;
+                    std::wstring cwd;
+
+                    auto scanChunk = [&](const std::string_view chunk) {
+                        size_t pos = 0;
+                        while (pos < chunk.size())
+                        {
+                            const auto nl = chunk.find('\n', pos);
+                            const auto line = chunk.substr(pos, nl == std::string_view::npos ? chunk.size() - pos : nl - pos);
+                            pos = nl == std::string_view::npos ? chunk.size() : nl + 1;
+                            if (line.empty() || line.size() > 65536 || line.front() != '{')
+                            {
+                                continue;
+                            }
+                            JsonObject obj{ nullptr };
+                            if (!JsonObject::TryParse(winrt::hstring{ utf8ToWide(line) }, obj) || !obj)
+                            {
+                                continue;
+                            }
+                            if (cwd.empty())
+                            {
+                                const auto rawCwd = readNamedStr(obj, L"cwd");
+                                if (isLocalDriveAbsolutePath(rawCwd))
+                                {
+                                    cwd = rawCwd;
+                                }
+                            }
+                            const auto type = readNamedStr(obj, L"type");
+                            if (const auto ct = cleanHistoryTitle(readNamedStr(obj, L"customTitle")); !ct.empty())
+                            {
+                                customTitle = ct;
+                            }
+                            if (type == L"summary")
+                            {
+                                if (const auto st = cleanHistoryTitle(readNamedStr(obj, L"summary")); !st.empty())
+                                {
+                                    summaryTitle = st;
+                                }
+                            }
+                            else if (firstPrompt.empty() && type == L"user")
+                            {
+                                firstPrompt = extractClaudeUserText(obj);
+                            }
+                        }
+                    };
+
+                    const auto head = readFileHeadBounded(f.Path, 32 * 1024);
+                    scanChunk(head);
+                    if (customTitle.empty() && summaryTitle.empty())
+                    {
+                        const auto tail = readFileTailBounded(f.Path, 16 * 1024);
+                        if (tail.size() > 0 && tail != head)
+                        {
+                            scanChunk(tail);
+                        }
+                    }
+
+                    auto title = !customTitle.empty() ? customTitle : (!summaryTitle.empty() ? summaryTitle : firstPrompt);
+                    if (title.empty())
+                    {
+                        continue;
+                    }
+                    seen.insert(std::wstring{ normalizedId });
+                    out.push_back(AgentHistoryRecord{
+                        .Provider = std::wstring{ ClaudeProvider },
+                        .SessionId = std::wstring{ normalizedId },
+                        .Title = std::move(title),
+                        .WorkingDirectory = cwd,
+                        .UpdatedAtText = formatEpochMsLocal(f.MtimeMs),
+                        .UpdatedAtMs = f.MtimeMs,
+                    });
+                    ++added;
+                }
+            }
+
+            // Secondary source: ~/.claude/history.jsonl (if entries include sessionId)
+            if (added < maxPerProvider)
+            {
+                const auto tail = readFileTailBounded(claudeDir / L"history.jsonl", 128 * 1024);
+                std::string_view remaining{ tail };
+                while (!remaining.empty() && added < maxPerProvider)
+                {
+                    const auto newline = remaining.rfind('\n');
+                    const auto line = remaining.substr(newline == std::string_view::npos ? 0 : newline + 1);
+                    remaining = remaining.substr(0, newline == std::string_view::npos ? 0 : newline);
+                    if (line.empty() || line.size() > 8192 || line.front() != '{')
+                    {
+                        continue;
+                    }
+                    JsonObject obj{ nullptr };
+                    if (!JsonObject::TryParse(winrt::hstring{ utf8ToWide(line) }, obj) || !obj)
+                    {
+                        continue;
+                    }
+                    const auto normalizedId = NormalizeSessionId(ClaudeProvider, readNamedStr(obj, L"sessionId"));
+                    if (normalizedId.empty() || !seen.insert(std::wstring{ normalizedId }).second)
+                    {
+                        continue;
+                    }
+                    const auto display = cleanHistoryTitle(readNamedStr(obj, L"display"));
+                    if (display.empty() || isClaudeBoilerplatePrompt(display))
+                    {
+                        continue;
+                    }
+                    const auto rawProject = readNamedStr(obj, L"project");
+                    const auto cwd = isLocalDriveAbsolutePath(rawProject) ? rawProject : std::wstring{};
+                    const auto tsMs = static_cast<int64_t>(readNamedNum(obj, L"timestamp", 0.0));
+                    out.push_back(AgentHistoryRecord{
+                        .Provider = std::wstring{ ClaudeProvider },
+                        .SessionId = std::wstring{ normalizedId },
+                        .Title = display,
+                        .WorkingDirectory = cwd,
+                        .UpdatedAtText = formatEpochMsLocal(tsMs),
+                        .UpdatedAtMs = tsMs,
+                    });
+                    ++added;
+                }
+            }
+        }
+
+        void loadDshHistoryRecords(const std::filesystem::path& dshHome,
+                                   const size_t maxPerProvider,
+                                   std::vector<AgentHistoryRecord>& out)
+        {
+            if (dshHome.empty() || maxPerProvider == 0)
+            {
+                return;
+            }
+            const auto sessionsDir = dshHome / L"storages" / L"session_projcache" / L"sessions";
+            std::error_code ec;
+            if (!std::filesystem::is_directory(sessionsDir, ec) || ec)
+            {
+                return;
+            }
+            struct FileEntry
+            {
+                std::filesystem::path Path;
+                int64_t MtimeMs{ 0 };
+            };
+            std::vector<FileEntry> files;
+            for (const auto& entry : std::filesystem::directory_iterator(sessionsDir, std::filesystem::directory_options::skip_permission_denied, ec))
+            {
+                if (ec)
+                {
+                    break;
+                }
+                std::error_code eec;
+                if (!entry.is_regular_file(eec) || eec ||
+                    toLowerAscii(entry.path().extension().wstring()) != L".json")
+                {
+                    continue;
+                }
+                const auto stem = entry.path().stem().wstring();
+                if (!IsValidSessionId(DshProvider, stem))
+                {
+                    continue;
+                }
+                files.push_back({ entry.path(), getFileWriteTimeMs(entry.path()) });
+            }
+            std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return a.MtimeMs > b.MtimeMs; });
+
+            std::unordered_set<std::wstring> seen;
+            size_t added = 0;
+            for (const auto& f : files)
+            {
+                if (added >= maxPerProvider)
+                {
+                    break;
+                }
+                const auto stem = f.Path.stem().wstring();
+                const auto activity = ReadDshSessionActivity(dshHome, stem);
+                if (!activity.Valid || activity.SessionId.empty() || !seen.insert(activity.SessionId).second)
+                {
+                    continue;
+                }
+                const auto title = cleanHistoryTitle(activity.Title);
+                if (title.empty())
+                {
+                    continue;
+                }
+                out.push_back(AgentHistoryRecord{
+                    .Provider = std::wstring{ DshProvider },
+                    .SessionId = activity.SessionId,
+                    .Title = title,
+                    .WorkingDirectory = isLocalDriveAbsolutePath(activity.WorkingDirectory) ? activity.WorkingDirectory : std::wstring{},
+                    .UpdatedAtText = formatEpochMsLocal(f.MtimeMs),
+                    .UpdatedAtMs = f.MtimeMs,
+                });
+                ++added;
+            }
+        }
+    }
+
+    std::vector<AgentHistoryRecord> LoadAgentHistory(const AgentHistoryRoots& roots,
+                                                     const size_t maxPerProvider,
+                                                     const size_t maxTotal) noexcept
+    try
+    {
+        std::vector<AgentHistoryRecord> records;
+        records.reserve(maxPerProvider * 4);
+        loadCodexHistoryRecords(roots.CodexHome, maxPerProvider, records);
+        loadClaudeHistoryRecords(roots.ClaudeConfigDir, maxPerProvider, records);
+        loadAgyHistoryRecords(roots.AgyRoots, maxPerProvider, records);
+        loadDshHistoryRecords(roots.DshHome, maxPerProvider, records);
+
+        std::stable_sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
+            return a.UpdatedAtMs > b.UpdatedAtMs;
+        });
+        if (records.size() > maxTotal)
+        {
+            records.resize(maxTotal);
+        }
+        return records;
+    }
+    catch (...)
+    {
+        LOG_CAUGHT_EXCEPTION();
+        return {};
+    }
+
+    std::vector<AgentHistoryRecord> LoadAgentHistory(const size_t maxPerProvider,
+                                                     const size_t maxTotal) noexcept
+    try
+    {
+        AgentHistoryRoots roots{};
+        const auto userProfile = tryReadEnvVar(L"USERPROFILE");
+        const std::filesystem::path homeDir{ userProfile };
+
+        if (const auto codexEnv = tryReadEnvVar(L"CODEX_HOME"); !codexEnv.empty() && isLocalDriveAbsolutePath(codexEnv))
+        {
+            roots.CodexHome = codexEnv;
+        }
+        else if (!homeDir.empty())
+        {
+            roots.CodexHome = homeDir / L".codex";
+        }
+
+        if (const auto claudeEnv = tryReadEnvVar(L"CLAUDE_CONFIG_DIR"); !claudeEnv.empty() && isLocalDriveAbsolutePath(claudeEnv))
+        {
+            roots.ClaudeConfigDir = claudeEnv;
+        }
+        else if (!homeDir.empty())
+        {
+            roots.ClaudeConfigDir = homeDir / L".claude";
+        }
+
+        std::unordered_set<std::wstring> seenAgy;
+        auto pushAgyRoot = [&](const std::filesystem::path& candidate) {
+            if (candidate.empty())
+            {
+                return;
+            }
+            std::error_code ec;
+            if (!std::filesystem::is_directory(candidate, ec) || ec)
+            {
+                return;
+            }
+            const auto key = toLowerAscii(candidate.wstring());
+            if (seenAgy.insert(key).second)
+            {
+                roots.AgyRoots.push_back(candidate);
+            }
+        };
+        if (const auto geminiEnv = tryReadEnvVar(L"GEMINI_CLI_HOME"); !geminiEnv.empty() && isLocalDriveAbsolutePath(geminiEnv))
+        {
+            pushAgyRoot(std::filesystem::path{ geminiEnv });
+            pushAgyRoot(std::filesystem::path{ geminiEnv } / L".gemini" / L"antigravity-cli");
+        }
+        if (!homeDir.empty())
+        {
+            const auto geminiDir = homeDir / L".gemini";
+            for (const auto* sub : { L"antigravity-cli", L"antigravity", L"antigravity-ide", L"antigravity-insiders", L"antigravity-acp" })
+            {
+                pushAgyRoot(geminiDir / sub);
+            }
+        }
+
+        roots.DshHome = DefaultDshHomeDir();
+        return LoadAgentHistory(roots, maxPerProvider, maxTotal);
+    }
+    catch (...)
+    {
+        LOG_CAUGHT_EXCEPTION();
+        return {};
     }
 }

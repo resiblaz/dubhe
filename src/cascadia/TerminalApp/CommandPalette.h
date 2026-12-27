@@ -51,6 +51,7 @@ namespace winrt::TerminalApp::implementation
         std::function<std::vector<JumpEntry>()> QuickJumpSource;
         std::function<bool()> QuickJumpBookmarkCurrent;
         std::function<void()> QuickJumpEditCurrent;
+        std::function<bool(const winrt::hstring&, int)> QuickJumpReorderBookmark;
         void RefreshQuickJumpPreview();
         void AppendQuickJumpHistory(std::vector<JumpEntry> entries);
 
@@ -115,6 +116,7 @@ namespace winrt::TerminalApp::implementation
         void _invokeQuickJump(const winrt::TerminalApp::FilteredCommand& item, JumpIntent intent);
         bool _tryInvokeQuickJumpHotkey(wchar_t key);
         void _quickJumpBookmarkCurrent();
+        void _reorderQuickJumpBookmark(const winrt::TerminalApp::FilteredCommand& row, int delta);
         void _collectQuickJump(std::vector<winrt::TerminalApp::FilteredCommand>& results);
 
         void _filterTextChanged(const Windows::Foundation::IInspectable& sender,

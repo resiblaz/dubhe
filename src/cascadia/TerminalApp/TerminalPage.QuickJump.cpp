@@ -7,6 +7,7 @@
 #include "WorkspaceListeningPorts.h"
 #include "CommandPalette.h"
 #include "../../types/inc/utils.hpp"
+#include <shellapi.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Data.Json.h>
 #include <filesystem>
@@ -39,17 +40,34 @@ namespace winrt::TerminalApp::implementation
             return alias.empty() ? path : alias + L" | " + path;
         }
 
+        int64_t currentEpochSec() noexcept
+        {
+            return std::chrono::duration_cast<std::chrono::seconds>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        }
+
         void rememberDirectory(const hstring& path)
         {
             const auto state = ApplicationState::SharedInstance();
-            auto entries = strings(state.QuickJumpRecentDirectories());
-            std::erase_if(entries, [&](const auto& value) { return samePath(path, value); });
-            entries.insert(entries.begin(), path);
-            if (entries.size() > 12)
+            const auto raw = strings(state.QuickJumpRecentDirectories());
+            std::vector<std::wstring> entries;
+            entries.reserve(raw.size() + 1);
+            for (const auto& item : raw)
             {
-                entries.resize(12);
+                entries.emplace_back(item);
             }
-            state.QuickJumpRecentDirectories(single_threaded_vector(std::move(entries)));
+            if (!RecordQuickJumpFrecency(entries, path, currentEpochSec()))
+            {
+                return;
+            }
+            std::vector<hstring> updated;
+            updated.reserve(entries.size());
+            for (const auto& item : entries)
+            {
+                updated.emplace_back(item);
+            }
+            state.QuickJumpRecentDirectories(single_threaded_vector(std::move(updated)));
         }
 
         HANDLE rootProcess(const Control::TermControl& control)
@@ -256,6 +274,51 @@ namespace winrt::TerminalApp::implementation
         _QuickJumpDirectory({}, JumpIntent::Edit);
     }
 
+    bool TerminalPage::_ReorderQuickJumpBookmark(const hstring& path, const int delta)
+    {
+        const auto state = ApplicationState::SharedInstance();
+        const auto raw = strings(state.QuickJumpDirectories());
+        std::vector<std::wstring> entries;
+        entries.reserve(raw.size());
+        for (const auto& item : raw)
+        {
+            entries.emplace_back(item);
+        }
+        if (!ReorderJumpDirectoryBookmark(entries, path, delta))
+        {
+            return false;
+        }
+        std::vector<hstring> updated;
+        updated.reserve(entries.size());
+        for (const auto& item : entries)
+        {
+            updated.emplace_back(item);
+        }
+        state.QuickJumpDirectories(single_threaded_vector(std::move(updated)));
+        return true;
+    }
+
+    void TerminalPage::_RecordQuickJumpDirectoryVisit(const hstring& path)
+    {
+        const auto parsed = JumpDirectory::Parse(path);
+        if (!parsed)
+        {
+            return;
+        }
+        const auto nowSec = currentEpochSec();
+        if (samePath(_lastRecordedJumpDir, parsed->Path) && (nowSec - _lastRecordedJumpDirSec) < 3)
+        {
+            return;
+        }
+        if (!Utils::IsValidDirectory(parsed->Path.c_str()))
+        {
+            return;
+        }
+        _lastRecordedJumpDir = parsed->Path;
+        _lastRecordedJumpDirSec = nowSec;
+        rememberDirectory(hstring{ parsed->Path });
+    }
+
     void TerminalPage::_QuickJumpDirectory(const hstring& path, const JumpIntent intent, const hstring& alias)
     {
         if (intent == JumpIntent::Remove)
@@ -334,6 +397,12 @@ namespace winrt::TerminalApp::implementation
         if (!directory || !Utils::IsValidDirectory(directory->Path.c_str()))
         {
             _ShowControlNoticeDialog(RS_(L"QuickJumpTitle"), RS_(L"QuickJumpInvalid"));
+            return;
+        }
+
+        if (intent == JumpIntent::OpenExplorer)
+        {
+            ShellExecuteW(nullptr, L"open", directory->Path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             return;
         }
 
@@ -651,7 +720,7 @@ namespace winrt::TerminalApp::implementation
         }
 
         std::vector<hstring> seen;
-        const auto addDirectory = [&](const hstring& value, const bool favorite) {
+        const auto addDirectory = [&](const hstring& value, const bool favorite, const uint32_t visits = 0) {
             const auto directory = JumpDirectory::Parse(value);
             if (!directory || std::any_of(seen.begin(), seen.end(), [&](const auto& other) { return samePath(other, directory->Path); }))
             {
@@ -662,21 +731,47 @@ namespace winrt::TerminalApp::implementation
             const auto parsedDir = *directory;
             seen.push_back(path);
             const auto name = std::filesystem::path{ directory->Path }.filename().wstring();
+            const hstring visitHint = !favorite && visits >= 2 ?
+                                          hstring{ RS_fmt(L"QuickJumpVisitCount", visits) } :
+                                          hstring{};
             items.push_back({
                 .Scope = JumpScope::Directories,
                 .Name = alias.empty() ? (name.empty() ? path : hstring{ name }) : alias,
                 .Subtitle = path,
                 .Icon = favorite ? L"\xE735" : L"\xE8B7",
                 .Keywords = RS_(L"QuickJumpDirectories") + L" cd directory folder " + alias + L" " + path,
-                .Hint = favorite ? RS_(L"QuickJumpBookmark") : hstring{},
+                .Hint = favorite ? RS_(L"QuickJumpBookmark") : visitHint,
                 .Invoke = [weak, path, alias](auto intent, auto) {
                     if (const auto page = weak.get())
                     {
                         page->_QuickJumpDirectory(path, intent, alias);
                     }
                 },
-                .Preview = [makeDirectoryPreview, parsedDir, path](auto) {
-                    return makeDirectoryPreview(parsedDir, path);
+                .Preview = [makeDirectoryPreview, parsedDir, path, favorite, visitHint](auto) {
+                    auto preview = makeDirectoryPreview(parsedDir, path);
+                    std::wstring extra;
+                    if (!visitHint.empty())
+                    {
+                        extra.append(visitHint);
+                    }
+                    if (favorite)
+                    {
+                        if (!extra.empty())
+                        {
+                            extra.append(L"  ·  ");
+                        }
+                        extra.append(RS_(L"QuickJumpDirReorderTip"));
+                    }
+                    if (!extra.empty())
+                    {
+                        extra.append(L"  ·  ");
+                    }
+                    extra.append(RS_(L"QuickJumpOpenExplorerTip"));
+                    if (!extra.empty())
+                    {
+                        preview.Details = preview.Details + L"\n" + hstring{ extra };
+                    }
+                    return preview;
                 },
                 .Directory = true,
                 .Favorite = favorite,
@@ -700,9 +795,17 @@ namespace winrt::TerminalApp::implementation
                 }
             }
         });
-        for (const auto& path : recentRaw)
         {
-            addDirectory(path, false);
+            std::vector<std::wstring> recentList;
+            recentList.reserve(recentRaw.size());
+            for (const auto& r : recentRaw)
+            {
+                recentList.emplace_back(r);
+            }
+            for (const auto& frec : SortQuickJumpFrecency(recentList, currentEpochSec()))
+            {
+                addDirectory(hstring{ frec.Path }, false, frec.Visits);
+            }
         }
 
         if (const auto current = _WorkspaceItemForTab(_GetFocusedTab()))
@@ -852,94 +955,104 @@ namespace winrt::TerminalApp::implementation
         const auto dispatcher = Dispatcher();
         co_await winrt::resume_background();
 
-        // Read a bounded tail of the local title index, never the conversation transcripts.
-        std::vector<JumpEntry> entries;
-        try
-        {
-            const auto env = [](const wchar_t* key) {
-                std::wstring value(GetEnvironmentVariableW(key, nullptr, 0), L'\0');
-                const auto count = GetEnvironmentVariableW(key, value.data(), gsl::narrow_cast<DWORD>(value.size()));
-                value.resize(count < value.size() ? count : 0);
-                return value;
-            };
-            std::filesystem::path home{ env(L"CODEX_HOME") };
-            if (home.empty())
-            {
-                home = std::filesystem::path{ env(L"USERPROFILE") } / L".codex";
-            }
-            std::ifstream file{ home / L"session_index.jsonl", std::ios::binary | std::ios::ate };
-            if (!file)
-            {
-                co_return;
-            }
-            const std::streamoff end = file.tellg();
-            if (end <= 0)
-            {
-                co_return;
-            }
-            const auto size = std::min<std::streamoff>(end, 128 * 1024);
-            file.seekg(end - size);
-            std::string data(static_cast<size_t>(size), '\0');
-            file.read(data.data(), size);
-            data.resize(static_cast<size_t>(file.gcount()));
-            std::string_view remaining{ data };
-            std::unordered_set<hstring> seen;
-            while (!remaining.empty() && entries.size() < 40)
-            {
-                const auto newline = remaining.rfind('\n');
-                const auto line = remaining.substr(newline == std::string_view::npos ? 0 : newline + 1);
-                remaining = remaining.substr(0, newline == std::string_view::npos ? 0 : newline);
-                if (line.empty() || line.size() > 4096)
-                {
-                    continue;
-                }
-                Windows::Data::Json::JsonObject object{ nullptr };
-                if (!Windows::Data::Json::JsonObject::TryParse(to_hstring(line), object))
-                {
-                    continue;
-                }
-                const auto id = object.GetNamedString(L"id", L"");
-                const auto title = object.GetNamedString(L"thread_name", L"");
-                if (title.empty() || !WorkspaceAgentResume::IsValidCodexSessionId(id) || !seen.insert(id).second)
-                {
-                    continue;
-                }
-                entries.push_back({
-                    .Scope = JumpScope::History,
-                    .Name = title,
-                    .Subtitle = object.GetNamedString(L"updated_at", L""),
-                    .Icon = L"\xE81C",
-                    .Keywords = L"历史 历程 歷程 会话 历史记录 Codex history " + title,
-                    .Invoke = [weak, id](auto, auto) {
-                        if (const auto page = weak.get())
-                        {
-                            if (const auto item = page->_WorkspaceItemForTab(page->_GetFocusedTab()))
-                            {
-                                AgentResumeInfo info{};
-                                info.Version = WorkspaceAgentResume::CurrentVersion;
-                                info.WorkspaceId = item.WorkspaceId();
-                                info.Provider = L"codex";
-                                info.SessionId = id;
-                                info.WorkingDirectory = item.WorkingDirectory();
-                                info.RequiresConfirmation = true;
-                                page->_ResumeWorkspaceAgent(std::move(info));
-                            }
-                        }
-                    },
-                    .Preview = [id](auto) { return JumpPreview{ {}, RS_(L"QuickJumpResume") + L"\n\n" + id, {} }; }
-                });
-            }
-        }
-        CATCH_LOG()
+        // Read bounded session title metadata across Codex, Claude, AGY, and DSH.
+        const auto records = WorkspaceAgentResume::LoadAgentHistory(25, 80);
 
         co_await wil::resume_foreground(dispatcher);
         if (const auto page = weak.get(); page && generation == page->_quickJumpGeneration)
         {
-            if (const auto palette = page->CommandPaletteElement())
+            if (const auto palette = page->CommandPaletteElement(); palette && !records.empty())
             {
-                for (auto& entry : entries)
+                std::vector<JumpEntry> entries;
+                entries.reserve(records.size());
+                const auto resumeTip = RS_(L"QuickJumpResume");
+                for (const auto& rec : records)
                 {
-                    entry.Subtitle = RS_(L"QuickJumpCodex") + L" · " + entry.Subtitle;
+                    const hstring provider{ rec.Provider };
+                    const hstring sessionId{ rec.SessionId };
+                    const hstring workingDir{ rec.WorkingDirectory };
+                    const hstring providerLabel{ WorkspaceAgentResume::ProviderDisplayName(rec.Provider) };
+
+                    std::wstring subtitle{ providerLabel };
+                    if (!rec.UpdatedAtText.empty())
+                    {
+                        subtitle.append(L" · ");
+                        subtitle.append(rec.UpdatedAtText);
+                    }
+                    std::wstring leaf;
+                    if (!rec.WorkingDirectory.empty())
+                    {
+                        leaf = std::filesystem::path{ rec.WorkingDirectory }.filename().wstring();
+                        if (!leaf.empty())
+                        {
+                            subtitle.append(L" · ");
+                            subtitle.append(leaf);
+                        }
+                    }
+
+                    std::wstring keywords = L"历史 历程 歷程 会话 历史记录 history session ";
+                    keywords.append(rec.Provider);
+                    keywords.push_back(L' ');
+                    keywords.append(providerLabel);
+                    if (rec.Provider == WorkspaceAgentResume::AgyProvider)
+                    {
+                        keywords.append(L" antigravity");
+                    }
+                    else if (rec.Provider == WorkspaceAgentResume::DshProvider)
+                    {
+                        keywords.append(L" deepseek dsh-tui");
+                    }
+                    keywords.push_back(L' ');
+                    keywords.append(rec.Title);
+                    if (!rec.WorkingDirectory.empty())
+                    {
+                        keywords.push_back(L' ');
+                        keywords.append(rec.WorkingDirectory);
+                    }
+
+                    entries.push_back({
+                        .Scope = JumpScope::History,
+                        .Name = hstring{ rec.Title },
+                        .Subtitle = hstring{ subtitle },
+                        .Icon = L"\xE81C",
+                        .Keywords = hstring{ keywords },
+                        .Hint = providerLabel,
+                        .Invoke = [weak, provider, sessionId, workingDir](auto, auto) {
+                            if (const auto p = weak.get())
+                            {
+                                if (const auto item = p->_WorkspaceItemForTab(p->_GetFocusedTab()))
+                                {
+                                    AgentResumeInfo info{};
+                                    info.Version = WorkspaceAgentResume::CurrentVersion;
+                                    info.WorkspaceId = item.WorkspaceId();
+                                    info.Provider = provider;
+                                    info.SessionId = sessionId;
+                                    info.WorkingDirectory = !workingDir.empty() && Utils::IsValidDirectory(workingDir.c_str()) ?
+                                                                workingDir :
+                                                                item.WorkingDirectory();
+                                    info.RequiresConfirmation = true;
+                                    p->_ResumeWorkspaceAgent(std::move(info));
+                                }
+                            }
+                        },
+                        .Preview = [providerLabel, sessionId, workingDir, updated = hstring{ rec.UpdatedAtText }, resumeTip](auto) {
+                            std::wstring details{ resumeTip };
+                            if (!workingDir.empty())
+                            {
+                                details.append(L"\n\n");
+                                details.append(workingDir);
+                            }
+                            details.append(L"\n");
+                            details.append(sessionId);
+                            if (!updated.empty())
+                            {
+                                details.append(L"\n");
+                                details.append(updated);
+                            }
+                            return JumpPreview{ providerLabel, hstring{ details }, {} };
+                        },
+                        .Provider = provider,
+                    });
                 }
                 winrt::get_self<implementation::CommandPalette>(palette)->AppendQuickJumpHistory(std::move(entries));
             }

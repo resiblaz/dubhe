@@ -166,7 +166,7 @@ namespace winrt::TerminalApp::implementation
         case JumpScope::Directories:
             return entry.PreviousDirectory ? purple : amber;
         case JumpScope::History:
-            return purple;
+            return !entry.Provider.empty() ? providerColor(entry.Provider) : purple;
         default:
             return blue;
         }
@@ -1151,6 +1151,43 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
+    void CommandPalette::_reorderQuickJumpBookmark(const winrt::TerminalApp::FilteredCommand& row, const int delta)
+    {
+        const auto entry = jumpEntry(row);
+        if (!entry || !entry->Directory || !entry->Favorite || entry->PreviousDirectory || !QuickJumpReorderBookmark)
+        {
+            return;
+        }
+        const auto targetIdentity = entry->Identity;
+        if (!QuickJumpReorderBookmark(targetIdentity, delta))
+        {
+            return;
+        }
+        _jumpItems.clear();
+        if (QuickJumpSource)
+        {
+            for (auto& item : QuickJumpSource())
+            {
+                _jumpItems.emplace_back(winrt::make<FilteredCommand>(winrt::make<QuickJumpItem>(std::move(item))));
+            }
+        }
+        _filterTextChanged(nullptr, nullptr);
+        for (uint32_t i = 0; i < _filteredActions.Size(); ++i)
+        {
+            const auto candidate = _filteredActions.GetAt(i);
+            if (const auto candidateEntry = jumpEntry(candidate);
+                candidateEntry && candidateEntry->Directory && candidateEntry->Favorite &&
+                candidateEntry->Identity == targetIdentity)
+            {
+                _filteredActionsView().SelectedIndex(static_cast<int32_t>(i));
+                _filteredActionsView().ScrollIntoView(candidate);
+                break;
+            }
+        }
+        RefreshQuickJumpPreview();
+        _searchBox().Focus(FocusState::Programmatic);
+    }
+
     void CommandPalette::_invokeQuickJump(const winrt::TerminalApp::FilteredCommand& row, const JumpIntent intent)
     {
         if (const auto entry = jumpEntry(row))
@@ -1159,7 +1196,8 @@ namespace winrt::TerminalApp::implementation
             const auto invoke = entry->Invoke;
             const auto range = _jumpRange;
             const auto target = entry->Directory ? intent : JumpIntent::Open;
-            if (intent != JumpIntent::Remove && intent != JumpIntent::Edit && intent != JumpIntent::CopyCommand)
+            if (intent != JumpIntent::Remove && intent != JumpIntent::Edit &&
+                intent != JumpIntent::CopyCommand && intent != JumpIntent::OpenExplorer)
             {
                 _rememberJump(row);
             }

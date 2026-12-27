@@ -1975,4 +1975,25 @@
   <data name="QuickJumpPrevDirName" xml:space="preserve">
     <value>返回上一目录 · {0}</value>
   </data>
+  <data name="WorkspaceSidebar_AgentResumeProviderTitle" xml:space="preserve">
+    <value>恢复 {0} 会话？</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentResumeProviderBody" xml:space="preserve">
+    <value>会话：{1}&#x0A;工作目录：{2}&#x0A;&#x0A;将在新分屏中运行固定的 {0} 恢复命令。</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentCliMissingProviderTitle" xml:space="preserve">
+    <value>未找到 {0} CLI</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentCliMissingProviderBody" xml:space="preserve">
+    <value>请安装 {0} CLI 或将其加入 PATH 后重试。现有终端未被替换。</value>
+  </data>
+  <data name="QuickJumpVisitCount" xml:space="preserve">
+    <value>访问 {0} 次</value>
+  </data>
+  <data name="QuickJumpDirReorderTip" xml:space="preserve">
+    <value>Alt+↑/↓ 调整编号顺序</value>
+  </data>
+  <data name="QuickJumpOpenExplorerTip" xml:space="preserve">
+    <value>Ctrl+E 资源管理器</value>
+  </data>
 </root>

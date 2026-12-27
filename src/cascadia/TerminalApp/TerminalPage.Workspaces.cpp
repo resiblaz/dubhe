@@ -1368,7 +1368,7 @@ namespace winrt::TerminalApp::implementation
 
     safe_void_coroutine TerminalPage::_ResumeWorkspaceAgent(AgentResumeInfo info)
     {
-        if (!WorkspaceAgentResume::IsSupported(info))
+        if (!WorkspaceAgentResume::IsSupportedInteractiveResume(info))
         {
             co_return;
         }
@@ -1381,11 +1381,13 @@ namespace winrt::TerminalApp::implementation
 
         const auto workingDirectory = info.WorkingDirectory;
         const auto workspaceId = info.WorkspaceId;
+        const auto providerName = WorkspaceAgentResume::ProviderDisplayName(info.Provider);
+        const auto displayDir = workingDirectory.empty() ? RS_(L"WorkspaceSidebar_AgentDefaultDirectory") : workingDirectory;
         const auto weakThis = get_weak();
 
         ContentDialog dialog{};
-        dialog.Title(box_value(RS_(L"WorkspaceSidebar_AgentResumeDialogTitle")));
-        dialog.Content(box_value(RS_fmt(L"WorkspaceSidebar_AgentResumeDialogBody", info.SessionId)));
+        dialog.Title(box_value(RS_fmt(L"WorkspaceSidebar_AgentResumeProviderTitle", providerName)));
+        dialog.Content(box_value(RS_fmt(L"WorkspaceSidebar_AgentResumeProviderBody", providerName, info.SessionId, displayDir)));
         dialog.PrimaryButtonText(RS_(L"WorkspaceSidebar_AgentResumeDialogConfirm"));
         dialog.CloseButtonText(RS_(L"WorkspaceSidebar_AgentDialogCancel"));
         dialog.DefaultButton(ContentDialogButton::Close);
@@ -1394,13 +1396,13 @@ namespace winrt::TerminalApp::implementation
             co_return;
         }
 
-        const auto codexCliPath = WorkspaceAgentResume::ResolveCodexCliPath();
+        const auto cliPath = WorkspaceAgentResume::ResolveAgentCliPath(info.Provider, false);
         const auto commandProcessorPath = WorkspaceAgentResume::ResolveSystemCommandProcessorPath();
-        if (codexCliPath.empty() || commandProcessorPath.empty())
+        if (cliPath.empty() || commandProcessorPath.empty())
         {
             ContentDialog errorDialog{};
-            errorDialog.Title(box_value(RS_(L"WorkspaceSidebar_AgentCliMissingDialogTitle")));
-            errorDialog.Content(box_value(RS_(L"WorkspaceSidebar_AgentCliMissingDialogBody")));
+            errorDialog.Title(box_value(RS_fmt(L"WorkspaceSidebar_AgentCliMissingProviderTitle", providerName)));
+            errorDialog.Content(box_value(RS_fmt(L"WorkspaceSidebar_AgentCliMissingProviderBody", providerName)));
             errorDialog.CloseButtonText(RS_(L"Ok"));
             co_await presenter.ShowDialog(errorDialog);
             co_return;
@@ -1438,12 +1440,12 @@ namespace winrt::TerminalApp::implementation
         const auto proxyEnv = WorkspaceProxyConfig::ToEnvironmentMap(
             WorkspaceProxyConfig::ResolveForAgent(
                 WorkspaceProxyConfig::CaptureFromGlobalSettings(page->_settings.GlobalSettings()),
-                WorkspaceAgentResume::CodexProvider));
-        const auto resumeCommandline = WorkspaceAgentResume::BuildInteractiveCodexResumeCommandline(
+                info.Provider));
+        const auto resumeCommandline = WorkspaceAgentResume::BuildInteractiveResumeCommandline(
             info,
             defaultShellCommandline,
             commandProcessorPath,
-            codexCliPath,
+            cliPath,
             proxyEnv);
         if (resumeCommandline.empty())
         {

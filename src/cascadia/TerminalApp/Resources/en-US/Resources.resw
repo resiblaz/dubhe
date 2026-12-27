@@ -2044,4 +2044,25 @@ For all available options, run 'wt new-tab --help'.</value>
   <data name="QuickJumpPrevDirName" xml:space="preserve">
     <value>Previous · {0}</value>
   </data>
+  <data name="WorkspaceSidebar_AgentResumeProviderTitle" xml:space="preserve">
+    <value>Resume {0} session?</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentResumeProviderBody" xml:space="preserve">
+    <value>Session: {1}&#x0A;Working directory: {2}&#x0A;&#x0A;A new pane will run the fixed {0} resume command.</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentCliMissingProviderTitle" xml:space="preserve">
+    <value>{0} CLI not found</value>
+  </data>
+  <data name="WorkspaceSidebar_AgentCliMissingProviderBody" xml:space="preserve">
+    <value>Install {0} CLI or add it to PATH, then try again. The existing terminal was left unchanged.</value>
+  </data>
+  <data name="QuickJumpVisitCount" xml:space="preserve">
+    <value>{0} visits</value>
+  </data>
+  <data name="QuickJumpDirReorderTip" xml:space="preserve">
+    <value>Alt+↑/↓ reorder</value>
+  </data>
+  <data name="QuickJumpOpenExplorerTip" xml:space="preserve">
+    <value>Ctrl+E Explorer</value>
+  </data>
 </root>

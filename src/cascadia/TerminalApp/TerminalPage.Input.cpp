@@ -803,6 +803,10 @@ namespace winrt::TerminalApp::implementation
                 {
                     page->_UpdateTitle(*tab);
                 }
+                else if (propertyName == L"WorkingDirectory")
+                {
+                    page->_RecordQuickJumpDirectoryVisit(tab->WorkingDirectory());
+                }
                 else if (propertyName == L"Content")
                 {
                     if (*tab == page->_GetFocusedTab())
@@ -941,6 +945,13 @@ namespace winrt::TerminalApp::implementation
             {
                 page->_QuickJumpEditCurrentDirectory();
             }
+        };
+        paletteImpl->QuickJumpReorderBookmark = [weak = get_weak()](const hstring& path, const int delta) -> bool {
+            if (const auto page = weak.get())
+            {
+                return page->_ReorderQuickJumpBookmark(path, delta);
+            }
+            return false;
         };
         p.SetActionMap(_settings.ActionMap());
 

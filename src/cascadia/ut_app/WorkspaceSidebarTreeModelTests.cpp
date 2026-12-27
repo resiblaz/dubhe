@@ -41,6 +41,7 @@ namespace TerminalAppUnitTests
         TEST_METHOD(QuickJumpShellDetectionAndCdCommands);
         TEST_METHOD(QuickJumpTerminalStateClassification);
         TEST_METHOD(QuickJumpDirectoryHotkeysAndPreviousDir);
+        TEST_METHOD(QuickJumpFrecencyAndBookmarkReorder);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -280,6 +281,62 @@ namespace TerminalAppUnitTests
 
         const std::vector<std::wstring> onlySame{ L"F:\\PARA\\01_Projects\\dubhe" };
         VERIFY_IS_FALSE(FindPreviousJumpDirectory(L"f:\\para\\01_projects\\dubhe\\", onlySame).has_value());
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpFrecencyAndBookmarkReorder()
+    {
+        // Parse/Serialize round-trip + legacy plain-path compatibility
+        const auto parsed = JumpDirectoryFrecency::Parse(L"frec|7|1798358400|F:\\PARA\\01_Projects\\dubhe");
+        VERIFY_IS_TRUE(parsed.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\01_Projects\\dubhe" }, parsed->Path);
+        VERIFY_ARE_EQUAL(7u, parsed->Visits);
+        VERIFY_ARE_EQUAL(1798358400LL, parsed->LastEpochSec);
+        VERIFY_ARE_EQUAL(std::wstring{ L"frec|7|1798358400|F:\\PARA\\01_Projects\\dubhe" }, parsed->Serialize());
+
+        const auto legacy = JumpDirectoryFrecency::Parse(L"D:/Projects/app/");
+        VERIFY_IS_TRUE(legacy.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"D:\\Projects\\app" }, legacy->Path);
+        VERIFY_ARE_EQUAL(1u, legacy->Visits);
+        VERIFY_ARE_EQUAL(0LL, legacy->LastEpochSec);
+        VERIFY_IS_FALSE(JumpDirectoryFrecency::Parse(L"frec|bad|100|D:\\app").has_value());
+
+        // RecordQuickJumpFrecency increments visits, debounces <3s repeats, preserves MRU front order
+        std::vector<std::wstring> recent;
+        const int64_t t0 = 1798350000LL;
+        VERIFY_IS_TRUE(RecordQuickJumpFrecency(recent, L"F:\\PARA\\01_Projects\\dubhe", t0));
+        VERIFY_IS_FALSE(RecordQuickJumpFrecency(recent, L"f:/para/01_projects/dubhe/", t0 + 2)); // debounced
+        VERIFY_IS_TRUE(RecordQuickJumpFrecency(recent, L"F:\\PARA\\01_Projects\\dubhe", t0 + 10));
+        VERIFY_IS_TRUE(RecordQuickJumpFrecency(recent, L"F:\\PARA\\01_Projects\\dubhe", t0 + 20));
+        VERIFY_IS_TRUE(RecordQuickJumpFrecency(recent, L"F:\\PARA\\02_Areas\\quant", t0 + 30));
+        VERIFY_ARE_EQUAL(static_cast<size_t>(2), recent.size());
+
+        // Storage stays chronological MRU so FindPreviousJumpDirectory returns the literal previous dir
+        const auto prev = FindPreviousJumpDirectory(L"F:\\PARA\\02_Areas\\quant", recent);
+        VERIFY_IS_TRUE(prev.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\01_Projects\\dubhe" }, prev->Path);
+
+        // SortQuickJumpFrecency ranks frequent recent directory ahead of one-off visit
+        const auto ranked = SortQuickJumpFrecency(recent, t0 + 40);
+        VERIFY_ARE_EQUAL(static_cast<size_t>(2), ranked.size());
+        VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\01_Projects\\dubhe" }, ranked[0].Path);
+        VERIFY_ARE_EQUAL(3u, ranked[0].Visits);
+        VERIFY_ARE_EQUAL(std::wstring{ L"F:\\PARA\\02_Areas\\quant" }, ranked[1].Path);
+        VERIFY_ARE_EQUAL(1u, ranked[1].Visits);
+
+        // ReorderJumpDirectoryBookmark swaps bookmarked entries cleanly with boundary guards
+        std::vector<std::wstring> bookmarks{
+            L"dubhe | F:\\PARA\\01_Projects\\dubhe",
+            L"quant | F:\\PARA\\02_Areas\\quant",
+            L"D:\\Users\\Desktop\\TODO"
+        };
+        VERIFY_IS_FALSE(ReorderJumpDirectoryBookmark(bookmarks, L"F:\\PARA\\01_Projects\\dubhe", -1));
+        VERIFY_IS_FALSE(ReorderJumpDirectoryBookmark(bookmarks, L"D:\\Users\\Desktop\\TODO", 1));
+        VERIFY_IS_TRUE(ReorderJumpDirectoryBookmark(bookmarks, L"f:\\para\\02_areas\\quant", -1));
+        VERIFY_ARE_EQUAL(std::wstring{ L"quant | F:\\PARA\\02_Areas\\quant" }, bookmarks[0]);
+        VERIFY_ARE_EQUAL(std::wstring{ L"dubhe | F:\\PARA\\01_Projects\\dubhe" }, bookmarks[1]);
+        VERIFY_IS_TRUE(ReorderJumpDirectoryBookmark(bookmarks, L"F:\\PARA\\02_Areas\\quant", 1));
+        VERIFY_ARE_EQUAL(std::wstring{ L"dubhe | F:\\PARA\\01_Projects\\dubhe" }, bookmarks[0]);
+        VERIFY_ARE_EQUAL(std::wstring{ L"quant | F:\\PARA\\02_Areas\\quant" }, bookmarks[1]);
     }
 
     void WorkspaceSidebarTreeModelTests::ProjectsThreeLevelTreeWhenSurfaceHasMultiplePanes()

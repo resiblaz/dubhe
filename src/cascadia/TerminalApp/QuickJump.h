@@ -32,6 +32,7 @@ namespace winrt::TerminalApp::implementation
         SplitPane,
         ClearAndJump,
         CopyCommand,
+        OpenExplorer,
         NewTab,
         NewWorkspace,
         Edit,
@@ -522,6 +523,232 @@ namespace winrt::TerminalApp::implementation
         return std::wstring(1, digit);
     }
 
+    struct JumpDirectoryFrecency
+    {
+        std::wstring Path;
+        uint32_t Visits{ 1 };
+        int64_t LastEpochSec{ 0 };
+
+        static std::optional<JumpDirectoryFrecency> Parse(const std::wstring_view raw)
+        {
+            constexpr std::wstring_view prefix{ L"frec|" };
+            if (raw.starts_with(prefix))
+            {
+                const auto rest = raw.substr(prefix.size());
+                const auto sep1 = rest.find(L'|');
+                if (sep1 == std::wstring_view::npos)
+                {
+                    return std::nullopt;
+                }
+                const auto sep2 = rest.find(L'|', sep1 + 1);
+                if (sep2 == std::wstring_view::npos)
+                {
+                    return std::nullopt;
+                }
+                const auto visitsView = rest.substr(0, sep1);
+                const auto epochView = rest.substr(sep1 + 1, sep2 - sep1 - 1);
+                const auto pathView = rest.substr(sep2 + 1);
+                const auto dir = JumpDirectory::Parse(pathView);
+                if (!dir)
+                {
+                    return std::nullopt;
+                }
+                auto parseU64 = [](const std::wstring_view sv) noexcept -> std::optional<uint64_t> {
+                    if (sv.empty() || sv.size() > 18)
+                    {
+                        return std::nullopt;
+                    }
+                    uint64_t v = 0;
+                    for (const auto ch : sv)
+                    {
+                        if (ch < L'0' || ch > L'9')
+                        {
+                            return std::nullopt;
+                        }
+                        v = v * 10 + static_cast<uint64_t>(ch - L'0');
+                    }
+                    return v;
+                };
+                const auto parsedVisits = parseU64(visitsView);
+                const auto parsedEpoch = parseU64(epochView);
+                if (!parsedVisits || !parsedEpoch)
+                {
+                    return std::nullopt;
+                }
+                const auto visits = static_cast<uint32_t>(std::clamp<uint64_t>(*parsedVisits, 1ULL, 9999ULL));
+                return JumpDirectoryFrecency{
+                    .Path = dir->Path,
+                    .Visits = visits,
+                    .LastEpochSec = static_cast<int64_t>(*parsedEpoch),
+                };
+            }
+
+            // Backwards-compatible legacy plain-path entry.
+            if (const auto dir = JumpDirectory::Parse(raw))
+            {
+                return JumpDirectoryFrecency{
+                    .Path = dir->Path,
+                    .Visits = 1,
+                    .LastEpochSec = 0,
+                };
+            }
+            return std::nullopt;
+        }
+
+        std::wstring Serialize() const
+        {
+            return L"frec|" + std::to_wstring(std::max<uint32_t>(1u, Visits)) + L"|" +
+                   std::to_wstring(std::max<int64_t>(0, LastEpochSec)) + L"|" + Path;
+        }
+
+        double Score(const int64_t nowEpochSec) const noexcept
+        {
+            const double weight = static_cast<double>(std::max<uint32_t>(1u, Visits));
+            if (LastEpochSec <= 0 || nowEpochSec <= 0)
+            {
+                return weight * 0.5;
+            }
+            const int64_t ageSec = std::max<int64_t>(0, nowEpochSec - LastEpochSec);
+            if (ageSec <= 3600)
+            {
+                return weight * 4.0;
+            }
+            if (ageSec <= 86400)
+            {
+                return weight * 2.0;
+            }
+            if (ageSec <= 604800)
+            {
+                return weight * 1.0;
+            }
+            return weight * 0.5;
+        }
+    };
+
+    inline bool RecordQuickJumpFrecency(
+        std::vector<std::wstring>& entries,
+        const std::wstring_view rawPath,
+        const int64_t nowEpochSec,
+        const size_t maxEntries = 64)
+    {
+        const auto parsedDir = JumpDirectory::Parse(rawPath);
+        if (!parsedDir)
+        {
+            return false;
+        }
+
+        uint32_t visits = 1;
+        int64_t prevEpoch = 0;
+        bool found = false;
+        size_t foundIndex = 0;
+        for (size_t i = 0; i < entries.size(); ++i)
+        {
+            if (const auto rec = JumpDirectoryFrecency::Parse(entries[i]);
+                rec && til::equals_insensitive_ascii(rec->Path, parsedDir->Path))
+            {
+                visits = rec->Visits;
+                prevEpoch = rec->LastEpochSec;
+                found = true;
+                foundIndex = i;
+                break;
+            }
+        }
+
+        if (found && foundIndex == 0 && prevEpoch > 0 && nowEpochSec >= prevEpoch && (nowEpochSec - prevEpoch) < 3)
+        {
+            return false;
+        }
+
+        if (found)
+        {
+            if (prevEpoch <= 0 || nowEpochSec < prevEpoch || (nowEpochSec - prevEpoch) >= 3)
+            {
+                visits = std::min<uint32_t>(visits + 1u, 9999u);
+            }
+        }
+
+        std::erase_if(entries, [&](const std::wstring& value) {
+            const auto rec = JumpDirectoryFrecency::Parse(value);
+            return rec && til::equals_insensitive_ascii(rec->Path, parsedDir->Path);
+        });
+
+        JumpDirectoryFrecency updated{
+            .Path = parsedDir->Path,
+            .Visits = visits,
+            .LastEpochSec = std::max<int64_t>(0, nowEpochSec),
+        };
+        entries.insert(entries.begin(), updated.Serialize());
+        if (entries.size() > maxEntries)
+        {
+            entries.resize(maxEntries);
+        }
+        return true;
+    }
+
+    inline std::vector<JumpDirectoryFrecency> SortQuickJumpFrecency(
+        const std::vector<std::wstring>& rawEntries,
+        const int64_t nowEpochSec)
+    {
+        std::vector<JumpDirectoryFrecency> ranked;
+        ranked.reserve(rawEntries.size());
+        for (const auto& raw : rawEntries)
+        {
+            const auto rec = JumpDirectoryFrecency::Parse(raw);
+            if (!rec)
+            {
+                continue;
+            }
+            const bool dup = std::any_of(ranked.begin(), ranked.end(), [&](const auto& existing) {
+                return til::equals_insensitive_ascii(existing.Path, rec->Path);
+            });
+            if (!dup)
+            {
+                ranked.push_back(*rec);
+            }
+        }
+        std::stable_sort(ranked.begin(), ranked.end(), [&](const auto& a, const auto& b) {
+            const auto sa = a.Score(nowEpochSec);
+            const auto sb = b.Score(nowEpochSec);
+            if (sa != sb)
+            {
+                return sa > sb;
+            }
+            return a.LastEpochSec > b.LastEpochSec;
+        });
+        return ranked;
+    }
+
+    inline bool ReorderJumpDirectoryBookmark(
+        std::vector<std::wstring>& entries,
+        const std::wstring_view targetPath,
+        const int delta)
+    {
+        if (delta == 0 || entries.size() < 2)
+        {
+            return false;
+        }
+        const auto target = JumpDirectory::Parse(targetPath);
+        if (!target)
+        {
+            return false;
+        }
+        for (size_t i = 0; i < entries.size(); ++i)
+        {
+            if (const auto candidate = JumpDirectory::Parse(entries[i]);
+                candidate && til::equals_insensitive_ascii(candidate->Path, target->Path))
+            {
+                const int nextIdx = static_cast<int>(i) + (delta < 0 ? -1 : 1);
+                if (nextIdx < 0 || nextIdx >= static_cast<int>(entries.size()))
+                {
+                    return false;
+                }
+                std::swap(entries[i], entries[static_cast<size_t>(nextIdx)]);
+                return true;
+            }
+        }
+        return false;
+    }
+
     inline std::optional<JumpDirectory> FindPreviousJumpDirectory(
         const std::wstring_view currentWorkingDirectory,
         const std::vector<std::wstring>& recentDirectories)
@@ -529,16 +756,16 @@ namespace winrt::TerminalApp::implementation
         const auto current = JumpDirectory::Parse(currentWorkingDirectory);
         for (const auto& entry : recentDirectories)
         {
-            const auto candidate = JumpDirectory::Parse(entry);
-            if (!candidate)
+            const auto rec = JumpDirectoryFrecency::Parse(entry);
+            if (!rec)
             {
                 continue;
             }
-            if (current && til::equals_insensitive_ascii(current->Path, candidate->Path))
+            if (current && til::equals_insensitive_ascii(current->Path, rec->Path))
             {
                 continue;
             }
-            return candidate;
+            return JumpDirectory{ {}, rec->Path };
         }
         return std::nullopt;
     }

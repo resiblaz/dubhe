@@ -442,12 +442,16 @@ namespace winrt::TerminalApp::implementation
         void _QuickJumpDirectory(const winrt::hstring& path, JumpIntent intent, const winrt::hstring& alias = {});
         bool _QuickJumpBookmarkCurrentDirectory();
         void _QuickJumpEditCurrentDirectory();
+        bool _ReorderQuickJumpBookmark(const winrt::hstring& path, int delta);
+        void _RecordQuickJumpDirectoryVisit(const winrt::hstring& path);
         JumpTerminalContext _InspectQuickJumpTerminal() const;
         std::optional<Microsoft::Terminal::Settings::Model::SplitDirection> _CanSplitQuickJumpTab(const winrt::com_ptr<Tab>& tabImpl) const;
         safe_void_coroutine _SendClearAndCdAsync(Microsoft::Terminal::Control::TermControl control, std::wstring command);
         bool _CanJumpInPlace() const;
         safe_void_coroutine _LoadQuickJumpHistory(uint64_t generation);
         uint64_t _quickJumpGeneration{};
+        std::wstring _lastRecordedJumpDir;
+        int64_t _lastRecordedJumpDirSec{};
         bool _commandPaletteIs(winrt::Windows::UI::Xaml::Visibility visibility);
         __declspec(noinline) SuggestionsControl _loadSuggestionsElementSlowPath();
         bool _suggestionsControlIs(winrt::Windows::UI::Xaml::Visibility visibility);

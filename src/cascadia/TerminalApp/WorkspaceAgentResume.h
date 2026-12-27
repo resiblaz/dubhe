@@ -113,7 +113,9 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                      std::wstring_view sessionId,
                      bool requiresConfirmation) noexcept;
     bool IsSupported(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info) noexcept;
+    bool IsSupportedInteractiveResume(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info) noexcept;
     bool IsSupportedAutoResume(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info) noexcept;
+    std::wstring ProviderDisplayName(std::wstring_view provider);
 
     bool IsSafeResolvedCliPath(std::wstring_view path) noexcept;
     bool IsSafeAutoResumeCliPath(std::wstring_view path) noexcept;
@@ -140,6 +142,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                                                           std::wstring_view commandProcessorPath,
                                                           std::wstring_view resolvedCliPath,
                                                           const CapturedEnvironment& capturedEnvironment = {});
+    winrt::hstring BuildInteractiveResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
+                                                     std::wstring_view defaultShellCommandline,
+                                                     std::wstring_view commandProcessorPath,
+                                                     std::wstring_view resolvedCliPath,
+                                                     const CapturedEnvironment& capturedEnvironment = {});
     winrt::hstring BuildAutoResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                               std::wstring_view originalShellCommandline,
                                               std::wstring_view resolvedCliPath,
@@ -181,4 +188,28 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         const DshMountState& mountState,
         const std::filesystem::path& dshHomeDir = {},
         const WorkspaceListeningPorts::RunningAgentCommandsByRoot& runningAgentCommandsByRootPid = {});
+
+    struct AgentHistoryRecord
+    {
+        std::wstring Provider;
+        std::wstring SessionId;
+        std::wstring Title;
+        std::wstring WorkingDirectory;
+        std::wstring UpdatedAtText;
+        int64_t UpdatedAtMs{ 0 };
+    };
+
+    struct AgentHistoryRoots
+    {
+        std::filesystem::path CodexHome;
+        std::filesystem::path ClaudeConfigDir;
+        std::vector<std::filesystem::path> AgyRoots;
+        std::filesystem::path DshHome;
+    };
+
+    std::vector<AgentHistoryRecord> LoadAgentHistory(const AgentHistoryRoots& roots,
+                                                     size_t maxPerProvider = 25,
+                                                     size_t maxTotal = 80) noexcept;
+    std::vector<AgentHistoryRecord> LoadAgentHistory(size_t maxPerProvider = 25,
+                                                     size_t maxTotal = 80) noexcept;
 }
