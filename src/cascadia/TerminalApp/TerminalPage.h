@@ -444,7 +444,7 @@ namespace winrt::TerminalApp::implementation
         void _QuickJumpEditCurrentDirectory();
         bool _ReorderQuickJumpBookmark(const winrt::hstring& path, int delta);
         void _RecordQuickJumpDirectoryVisit(const winrt::hstring& path);
-        void _QuickJumpAgentPreset(const winrt::hstring& presetId, JumpIntent intent);
+        void _QuickJumpAgentPreset(const winrt::hstring& presetId, JumpIntent intent, const winrt::hstring& directoryOverride = {});
         bool _ReorderQuickJumpAgentPreset(const winrt::hstring& presetId, int delta);
         safe_void_coroutine _OpenAgentPresetEditor(winrt::hstring presetId);
         JumpTerminalContext _InspectQuickJumpTerminal() const;

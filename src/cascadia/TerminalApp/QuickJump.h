@@ -273,12 +273,16 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring Hint;
         std::function<void(JumpIntent, std::wstring_view)> Invoke;
         std::function<JumpPreview(std::wstring_view)> Preview;
+        std::function<JumpPreview(const winrt::hstring&)> PreviewInDirectory;
         bool Directory{};
         bool Favorite{};
         bool PreviousDirectory{};
         bool AgentPreset{};
         winrt::hstring Provider;
         winrt::hstring Identity;
+        winrt::hstring DirectoryPath;
+        winrt::hstring RememberedPresetId;
+        winrt::hstring RememberedPresetName;
     };
 
     struct JumpDirectory
@@ -1191,6 +1195,85 @@ namespace winrt::TerminalApp::implementation
             return line;
         }
 
+        std::wstring InPlaceCommandForShellInDirectory(const JumpShellKind shell, const std::wstring_view targetDir, const bool needCd) const
+        {
+            if (!needCd || targetDir.empty())
+            {
+                return InPlaceCommandForShell(shell);
+            }
+            if (shell != JumpShellKind::PowerShell && shell != JumpShellKind::Cmd && shell != JumpShellKind::Bash)
+            {
+                return {};
+            }
+            const auto dir = JumpDirectory::Parse(targetDir);
+            if (!dir)
+            {
+                return {};
+            }
+            auto cdCmd = dir->CdCommandForShell(shell, false);
+            auto agentCmd = InPlaceCommandForShell(shell);
+            if (cdCmd.empty() || agentCmd.empty())
+            {
+                return {};
+            }
+            if (cdCmd.back() == L'\r')
+            {
+                cdCmd.pop_back();
+            }
+            if (agentCmd.back() == L'\r')
+            {
+                agentCmd.pop_back();
+            }
+            if (shell == JumpShellKind::PowerShell)
+            {
+                return cdCmd + L"; if ($?) { " + agentCmd + L" }\r";
+            }
+            if (shell == JumpShellKind::Cmd)
+            {
+                if (!DshPermissionEnvValue().empty())
+                {
+                    return cdCmd + L" && (" + agentCmd + L")\r";
+                }
+                return cdCmd + L" && " + agentCmd + L"\r";
+            }
+            return cdCmd + L" && " + agentCmd + L"\r";
+        }
+
+        std::wstring PreviewCommandInDirectory(const JumpShellKind shell, const std::wstring_view targetDir, const bool needCd) const
+        {
+            if (!needCd || targetDir.empty())
+            {
+                return PreviewCommand();
+            }
+            const auto displayShell = (shell == JumpShellKind::Cmd || shell == JumpShellKind::Bash) ?
+                                          shell :
+                                          JumpShellKind::PowerShell;
+            const auto dir = JumpDirectory::Parse(targetDir);
+            if (!dir)
+            {
+                return PreviewCommand();
+            }
+            auto cdPreview = dir->CdCommandForShell(displayShell, true);
+            auto agentCmd = InPlaceCommandForShell(displayShell);
+            if (cdPreview.empty() || agentCmd.empty())
+            {
+                return PreviewCommand();
+            }
+            if (agentCmd.back() == L'\r')
+            {
+                agentCmd.pop_back();
+            }
+            if (displayShell == JumpShellKind::PowerShell)
+            {
+                return cdPreview + L"; " + agentCmd;
+            }
+            if (displayShell == JumpShellKind::Cmd && !DshPermissionEnvValue().empty())
+            {
+                return cdPreview + L" && (" + agentCmd + L")";
+            }
+            return cdPreview + L" && " + agentCmd;
+        }
+
         static std::vector<JumpAgentPreset> DefaultPresets()
         {
             return {
@@ -1226,4 +1309,188 @@ namespace winrt::TerminalApp::implementation
             return false;
         }
     };
+
+    inline constexpr std::wstring_view QuickJumpPresetsCustomizedMarker{ L"presets_customized" };
+
+    struct JumpDirectoryAgentBinding
+    {
+        std::wstring DirectoryPath;
+        std::wstring PresetId;
+
+        static std::optional<JumpDirectoryAgentBinding> Parse(const std::wstring_view raw)
+        {
+            constexpr std::wstring_view prefix{ L"diragent|" };
+            if (!raw.starts_with(prefix))
+            {
+                return std::nullopt;
+            }
+            const auto rest = raw.substr(prefix.size());
+            const auto sep = rest.find(L'|');
+            if (sep == std::wstring_view::npos)
+            {
+                return std::nullopt;
+            }
+            const auto presetId = JumpAgentPreset::SanitizeLabel(rest.substr(0, sep));
+            const auto dir = JumpDirectory::Parse(rest.substr(sep + 1));
+            if (presetId.empty() || !dir)
+            {
+                return std::nullopt;
+            }
+            return JumpDirectoryAgentBinding{
+                .DirectoryPath = dir->Path,
+                .PresetId = presetId,
+            };
+        }
+
+        std::wstring Serialize() const
+        {
+            const auto presetId = JumpAgentPreset::SanitizeLabel(PresetId);
+            const auto dir = JumpDirectory::Parse(DirectoryPath);
+            if (presetId.empty() || !dir)
+            {
+                return {};
+            }
+            return L"diragent|" + presetId + L"|" + dir->Path;
+        }
+    };
+
+    inline std::vector<JumpAgentPreset> ParseStoredAgentPresets(
+        const std::vector<std::wstring>& rawEntries,
+        const bool hasStoredValue)
+    {
+        if (!hasStoredValue)
+        {
+            return JumpAgentPreset::DefaultPresets();
+        }
+        bool customized = false;
+        std::vector<JumpAgentPreset> list;
+        for (const auto& item : rawEntries)
+        {
+            if (item == QuickJumpPresetsCustomizedMarker)
+            {
+                customized = true;
+                continue;
+            }
+            if (std::wstring_view{ item }.starts_with(L"preset|"))
+            {
+                customized = true;
+                if (auto parsed = JumpAgentPreset::Parse(item))
+                {
+                    list.emplace_back(std::move(*parsed));
+                }
+            }
+        }
+        if (!customized)
+        {
+            return JumpAgentPreset::DefaultPresets();
+        }
+        return list;
+    }
+
+    inline std::vector<std::wstring> BuildStoredAgentPresetsState(
+        const std::vector<JumpAgentPreset>& presets,
+        const std::vector<std::wstring>& existingRaw)
+    {
+        std::vector<std::wstring> out;
+        out.reserve(presets.size() + existingRaw.size() + 1);
+        out.emplace_back(QuickJumpPresetsCustomizedMarker);
+        for (const auto& preset : presets)
+        {
+            out.emplace_back(preset.Serialize());
+        }
+        for (const auto& item : existingRaw)
+        {
+            if (JumpDirectoryAgentBinding::Parse(item).has_value())
+            {
+                out.emplace_back(item);
+            }
+        }
+        return out;
+    }
+
+    inline std::optional<std::wstring> FindRememberedAgentForDirectory(
+        const std::vector<std::wstring>& rawEntries,
+        const std::wstring_view dirPath)
+    {
+        const auto dir = JumpDirectory::Parse(dirPath);
+        if (!dir)
+        {
+            return std::nullopt;
+        }
+        for (const auto& item : rawEntries)
+        {
+            if (const auto binding = JumpDirectoryAgentBinding::Parse(item);
+                binding && til::equals_insensitive_ascii(binding->DirectoryPath, dir->Path))
+            {
+                return binding->PresetId;
+            }
+        }
+        return std::nullopt;
+    }
+
+    inline bool RecordDirectoryAgentMemory(
+        std::vector<std::wstring>& rawEntries,
+        const std::wstring_view dirPath,
+        const std::wstring_view presetId,
+        const size_t maxEntries = 64)
+    {
+        const auto dir = JumpDirectory::Parse(dirPath);
+        const auto id = JumpAgentPreset::SanitizeLabel(presetId);
+        if (!dir || id.empty() || maxEntries == 0)
+        {
+            return false;
+        }
+        std::vector<std::wstring> nonBindings;
+        std::vector<std::wstring> bindings;
+        for (const auto& item : rawEntries)
+        {
+            if (const auto parsed = JumpDirectoryAgentBinding::Parse(item))
+            {
+                if (!til::equals_insensitive_ascii(parsed->DirectoryPath, dir->Path))
+                {
+                    bindings.emplace_back(item);
+                }
+            }
+            else
+            {
+                nonBindings.emplace_back(item);
+            }
+        }
+        const JumpDirectoryAgentBinding fresh{ .DirectoryPath = dir->Path, .PresetId = id };
+        bindings.insert(bindings.begin(), fresh.Serialize());
+        if (bindings.size() > maxEntries)
+        {
+            bindings.resize(maxEntries);
+        }
+        rawEntries.clear();
+        rawEntries.reserve(nonBindings.size() + bindings.size());
+        for (auto& item : nonBindings)
+        {
+            rawEntries.emplace_back(std::move(item));
+        }
+        for (auto& item : bindings)
+        {
+            rawEntries.emplace_back(std::move(item));
+        }
+        return true;
+    }
+
+    inline std::vector<JumpAgentPreset> OrderPresetsForDirectory(
+        std::vector<JumpAgentPreset> presets,
+        const std::wstring_view rememberedPresetId)
+    {
+        if (rememberedPresetId.empty() || presets.size() < 2)
+        {
+            return presets;
+        }
+        for (size_t i = 1; i < presets.size(); ++i)
+        {
+            if (presets[i].Id == rememberedPresetId)
+            {
+                std::rotate(presets.begin(), presets.begin() + i, presets.begin() + i + 1);
+                break;
+            }
+        }
+        return presets;
+    }
 }

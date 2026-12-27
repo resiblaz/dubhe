@@ -2027,7 +2027,7 @@ For all available options, run 'wt new-tab --help'.</value>
     <value>Bookmark current</value>
   </data>
   <data name="QuickJumpDirHintEmpty" xml:space="preserve">
-    <value>1-9 instant jump · - previous dir</value>
+    <value>1-9 jump · Tab start Agent · Ctrl+R resume</value>
   </data>
   <data name="QuickJumpDirHintFilter" xml:space="preserve">
     <value>Alt+1-9 instant jump while filtering</value>
@@ -2081,7 +2081,7 @@ For all available options, run 'wt new-tab --help'.</value>
     <value>Launch presets · 1-9</value>
   </data>
   <data name="QuickJumpAgentHintEmpty" xml:space="preserve">
-    <value>1-9 instant launch · Alt+↑/↓ reorder</value>
+    <value>1-9 launch · Tab pick dir · Alt+↑/↓ reorder</value>
   </data>
   <data name="QuickJumpAgentHintFilter" xml:space="preserve">
     <value>Alt+1-9 instant launch while filtering</value>
@@ -2202,5 +2202,62 @@ For all available options, run 'wt new-tab --help'.</value>
   </data>
   <data name="QuickJumpAgentPermDshDanger" xml:space="preserve">
     <value>Full access (DSH_PERMISSION_MODE=danger-full-access)</value>
+  </data>
+  <data name="QuickJumpAgentModeCdAndRun" xml:space="preserve">
+    <value>Current idle terminal (cd + run)</value>
+  </data>
+  <data name="QuickJumpChainMemoryTip" xml:space="preserve">
+    <value>Remembered automatically for this directory</value>
+  </data>
+  <data name="QuickJumpAgentTabDirTip" xml:space="preserve">
+    <value>Tab pick directory</value>
+  </data>
+  <data name="QuickJumpDirTabAgentTip" xml:space="preserve">
+    <value>Tab start Agent here</value>
+  </data>
+  <data name="QuickJumpDirRememberedAgentTip" xml:space="preserve">
+    <value>Last Agent: {0}  ·  Ctrl+R resume  ·  Tab switch</value>
+  </data>
+  <data name="QuickJumpChainDirToAgentSearch" xml:space="preserve">
+    <value>Press 1-9 to launch Agent in {0}, or search (Backspace to return)...</value>
+  </data>
+  <data name="QuickJumpChainAgentToDirSearch" xml:space="preserve">
+    <value>Pick directory for {0} (1-9 to launch, Backspace to return)...</value>
+  </data>
+  <data name="QuickJumpChainBackDirs" xml:space="preserve">
+    <value>Directories</value>
+  </data>
+  <data name="QuickJumpChainBackAgents" xml:space="preserve">
+    <value>Presets</value>
+  </data>
+  <data name="QuickJumpChainDirToAgentGroup" xml:space="preserve">
+    <value>Start Agent in {0} · 1-9</value>
+  </data>
+  <data name="QuickJumpChainDirToAgentRememberedGroup" xml:space="preserve">
+    <value>Start Agent in {0} · #1 last used</value>
+  </data>
+  <data name="QuickJumpChainAgentToDirGroup" xml:space="preserve">
+    <value>Pick directory for {0} · 1-9</value>
+  </data>
+  <data name="QuickJumpChainRememberedBadge" xml:space="preserve">
+    <value>Last used</value>
+  </data>
+  <data name="QuickJumpChainHintEmpty" xml:space="preserve">
+    <value>1-9 launch · Alt/Ctrl/Shift ↵ target · Backspace back</value>
+  </data>
+  <data name="QuickJumpChainHintFilter" xml:space="preserve">
+    <value>Alt+1-9 launch while filtering · Backspace back</value>
+  </data>
+  <data name="QuickJumpDirResumeLastBtn" xml:space="preserve">
+    <value>Resume</value>
+  </data>
+  <data name="QuickJumpDirResumeLastTooltip" xml:space="preserve">
+    <value>Resume {0} here (Ctrl+R) or press Tab for other Agents</value>
+  </data>
+  <data name="QuickJumpDirStartAgentBtn" xml:space="preserve">
+    <value>Agent</value>
+  </data>
+  <data name="QuickJumpAgentPickDirBtn" xml:space="preserve">
+    <value>Pick dir</value>
   </data>
 </root>

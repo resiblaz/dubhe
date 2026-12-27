@@ -1032,12 +1032,6 @@
   <data name="WinmuxApplicationDisplayNameUnpackaged" xml:space="preserve">
     <value>Winmux</value>
   </data>
-  <data name="Q" xml:space="preserve">
-    <value>u</value>
-  </data>
-  <data name="O" xml:space="preserve">
-    <value>p</value>
-  </data>
   <data name="QuickJumpDirectoriesCommandKey" xml:space="preserve">
     <value>Open quick directory jump</value>
   </data>

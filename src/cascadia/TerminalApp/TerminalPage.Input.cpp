@@ -966,6 +966,12 @@ namespace winrt::TerminalApp::implementation
             }
             return false;
         };
+        paletteImpl->QuickJumpLaunchAgentInDirectory = [weak = get_weak()](const hstring& presetId, const hstring& dirPath, const JumpIntent intent) {
+            if (const auto page = weak.get())
+            {
+                page->_QuickJumpAgentPreset(presetId, intent, dirPath);
+            }
+        };
         p.SetActionMap(_settings.ActionMap());
 
         // When the visibility of the command palette changes to "collapsed",

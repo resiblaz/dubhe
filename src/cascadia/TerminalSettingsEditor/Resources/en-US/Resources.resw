@@ -2967,12 +2967,6 @@
     <value>High risk. Allows processes running as your Windows user to read bounded recent content from an explicitly targeted terminal pane. Disabled by default.</value>
     <comment>Description for the high-risk workspace automation content read permission.</comment>
   </data>
-  <data name="A" xml:space="preserve">
-    <value>c</value>
-  </data>
-  <data name="Q" xml:space="preserve">
-    <value>u</value>
-  </data>
   <data name="Actions_CommandPaletteLaunchModeQuickJumpDirectories.Content" xml:space="preserve">
     <value>Quick directory jump</value>
   </data>

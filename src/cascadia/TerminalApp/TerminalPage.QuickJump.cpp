@@ -113,35 +113,62 @@ namespace winrt::TerminalApp::implementation
             Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
         }
 
-        std::vector<JumpAgentPreset> loadAgentPresets()
+        std::vector<std::wstring> loadRawAgentPresetState(bool& hasStoredValue)
         {
-            const auto state = ApplicationState::SharedInstance();
-            const auto stored = state.QuickJumpAgentPresets();
-            if (!stored)
+            const auto stored = ApplicationState::SharedInstance().QuickJumpAgentPresets();
+            hasStoredValue = static_cast<bool>(stored);
+            std::vector<std::wstring> raw;
+            if (stored)
             {
-                return JumpAgentPreset::DefaultPresets();
-            }
-            std::vector<JumpAgentPreset> list;
-            list.reserve(stored.Size());
-            for (const auto& raw : stored)
-            {
-                if (auto parsed = JumpAgentPreset::Parse(raw))
+                raw.reserve(stored.Size());
+                for (const auto& item : stored)
                 {
-                    list.emplace_back(std::move(*parsed));
+                    raw.emplace_back(item);
                 }
             }
-            return list;
+            return raw;
+        }
+
+        std::vector<JumpAgentPreset> loadAgentPresets()
+        {
+            bool hasStored = false;
+            const auto raw = loadRawAgentPresetState(hasStored);
+            return ParseStoredAgentPresets(raw, hasStored);
         }
 
         void saveAgentPresets(const std::vector<JumpAgentPreset>& presets)
         {
+            bool hasStored = false;
+            const auto existingRaw = loadRawAgentPresetState(hasStored);
+            const auto merged = BuildStoredAgentPresetsState(presets, existingRaw);
             std::vector<hstring> serialized;
-            serialized.reserve(presets.size());
-            for (const auto& preset : presets)
+            serialized.reserve(merged.size());
+            for (const auto& item : merged)
             {
-                serialized.emplace_back(preset.Serialize());
+                serialized.emplace_back(item);
             }
             ApplicationState::SharedInstance().QuickJumpAgentPresets(single_threaded_vector(std::move(serialized)));
+        }
+
+        void rememberDirectoryAgent(const std::wstring_view dirPath, const std::wstring_view presetId)
+        {
+            if (dirPath.empty() || presetId.empty())
+            {
+                return;
+            }
+            bool hasStored = false;
+            auto raw = loadRawAgentPresetState(hasStored);
+            if (!RecordDirectoryAgentMemory(raw, dirPath, presetId))
+            {
+                return;
+            }
+            std::vector<hstring> updated;
+            updated.reserve(raw.size());
+            for (const auto& item : raw)
+            {
+                updated.emplace_back(item);
+            }
+            ApplicationState::SharedInstance().QuickJumpAgentPresets(single_threaded_vector(std::move(updated)));
         }
 
         struct PermOptionDef
@@ -673,7 +700,7 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
-    void TerminalPage::_QuickJumpAgentPreset(const hstring& presetId, const JumpIntent intent)
+    void TerminalPage::_QuickJumpAgentPreset(const hstring& presetId, const JumpIntent intent, const hstring& directoryOverride)
     {
         if (intent == JumpIntent::Edit)
         {
@@ -696,18 +723,21 @@ namespace winrt::TerminalApp::implementation
         }
         const auto preset = *it;
 
-        if (intent == JumpIntent::CopyCommand)
-        {
-            try
-            {
-                copyTextToClipboard(preset.PreviewCommand());
-            }
-            CATCH_LOG()
-            return;
-        }
+        const auto activeControl = _GetActiveControl();
+        const auto activeCwd = activeControl ? JumpDirectory::Parse(activeControl.WorkingDirectory()) : std::nullopt;
 
         std::wstring targetDir;
-        if (!preset.WorkingDirectory.empty())
+        if (!directoryOverride.empty())
+        {
+            const auto parsedOverride = JumpDirectory::Parse(directoryOverride);
+            if (!parsedOverride || !Utils::IsValidDirectory(parsedOverride->Path.c_str()))
+            {
+                _ShowControlNoticeDialog(RS_(L"QuickJumpAgentTitle"), RS_(L"QuickJumpInvalid"));
+                return;
+            }
+            targetDir = parsedOverride->Path;
+        }
+        else if (!preset.WorkingDirectory.empty())
         {
             if (!Utils::IsValidDirectory(preset.WorkingDirectory.c_str()))
             {
@@ -716,13 +746,23 @@ namespace winrt::TerminalApp::implementation
             }
             targetDir = preset.WorkingDirectory;
         }
-        else if (const auto control = _GetActiveControl())
+        else if (activeCwd && Utils::IsValidDirectory(activeCwd->Path.c_str()))
         {
-            if (const auto cwd = JumpDirectory::Parse(control.WorkingDirectory());
-                cwd && Utils::IsValidDirectory(cwd->Path.c_str()))
+            targetDir = activeCwd->Path;
+        }
+
+        const bool sameDir = targetDir.empty() || (activeCwd && samePath(activeCwd->Path, targetDir));
+        const bool needCd = !sameDir && !targetDir.empty();
+
+        if (intent == JumpIntent::CopyCommand)
+        {
+            try
             {
-                targetDir = cwd->Path;
+                const auto ctx = _InspectQuickJumpTerminal();
+                copyTextToClipboard(preset.PreviewCommandInDirectory(ctx.Shell, targetDir, needCd));
             }
+            CATCH_LOG()
+            return;
         }
 
         const auto effectiveTarget =
@@ -736,14 +776,21 @@ namespace winrt::TerminalApp::implementation
             if (effectiveTarget == JumpAgentTarget::Smart)
             {
                 const auto ctx = _InspectQuickJumpTerminal();
-                const auto control = _GetActiveControl();
-                const auto activeCwd = control ? JumpDirectory::Parse(control.WorkingDirectory()) : std::nullopt;
-                const bool sameDir = preset.WorkingDirectory.empty() ||
-                                     (activeCwd && samePath(activeCwd->Path, preset.WorkingDirectory));
-                const auto inPlaceCmd = sameDir && ctx.CanCdInPlace() ? preset.InPlaceCommandForShell(ctx.Shell) : std::wstring{};
-                if (control && !inPlaceCmd.empty())
+                const auto inPlaceCmd = ctx.CanCdInPlace() ?
+                                            preset.InPlaceCommandForShellInDirectory(ctx.Shell, targetDir, needCd) :
+                                            std::wstring{};
+                if (activeControl && !inPlaceCmd.empty())
                 {
-                    control.SendInput(hstring{ inPlaceCmd });
+                    if (needCd && activeCwd)
+                    {
+                        rememberDirectory(hstring{ activeCwd->Path });
+                    }
+                    activeControl.SendInput(hstring{ inPlaceCmd });
+                    if (!targetDir.empty())
+                    {
+                        rememberDirectory(hstring{ targetDir });
+                        rememberDirectoryAgent(targetDir, preset.Id);
+                    }
                     return;
                 }
             }
@@ -789,17 +836,20 @@ namespace winrt::TerminalApp::implementation
                 args.StartingDirectory(hstring{ targetDir });
             }
 
+            bool launched = false;
             if (effectiveTarget == JumpAgentTarget::NewWorkspace)
             {
                 const auto id = _ReserveWorkspaceIdForNewTab();
                 if (auto pane = _MakePane(args, nullptr, nullptr, true, id))
                 {
                     _CreateNewTabFromPane(std::move(pane), -1, id);
+                    launched = true;
                 }
             }
             else if (effectiveTarget == JumpAgentTarget::NewTab)
             {
                 THROW_IF_FAILED(_OpenNewTab(args));
+                launched = true;
             }
             else
             {
@@ -812,12 +862,20 @@ namespace winrt::TerminalApp::implementation
                     if (auto pane = _MakePane(args, nullptr, nullptr, true, workspaceId))
                     {
                         _SplitPane(tabImpl, *splitDir, 0.5f, std::move(pane), workspaceId);
+                        launched = true;
                     }
                 }
                 else
                 {
                     THROW_IF_FAILED(_OpenNewTab(args));
+                    launched = true;
                 }
+            }
+
+            if (launched && !targetDir.empty())
+            {
+                rememberDirectory(hstring{ targetDir });
+                rememberDirectoryAgent(targetDir, preset.Id);
             }
         }
         catch (...)
@@ -1121,7 +1179,87 @@ namespace winrt::TerminalApp::implementation
         const auto activeControl = _GetActiveControl();
         const auto activeCwd = activeControl ? JumpDirectory::Parse(activeControl.WorkingDirectory()) : std::nullopt;
 
-        for (const auto& preset : loadAgentPresets())
+        bool hasStoredAgentState = false;
+        const auto rawAgentState = loadRawAgentPresetState(hasStoredAgentState);
+        const auto loadedPresets = ParseStoredAgentPresets(rawAgentState, hasStoredAgentState);
+        std::unordered_map<std::wstring, std::wstring> presetNamesById;
+        presetNamesById.reserve(loadedPresets.size());
+        for (const auto& preset : loadedPresets)
+        {
+            presetNamesById.emplace(preset.Id, preset.Name);
+        }
+
+        const auto lookupRememberedAgent = [&](const std::wstring_view dirPath) -> std::pair<hstring, hstring> {
+            if (const auto rememberedId = FindRememberedAgentForDirectory(rawAgentState, dirPath))
+            {
+                if (const auto found = presetNamesById.find(*rememberedId); found != presetNamesById.end())
+                {
+                    return { hstring{ *rememberedId }, hstring{ found->second } };
+                }
+            }
+            return {};
+        };
+
+        const auto buildPresetPreview = [terminalContext, activeCwd](
+                                            const JumpAgentPreset& preset,
+                                            const std::wstring& providerName,
+                                            const std::wstring_view dirOverride) -> JumpPreview {
+            JumpPreview preview;
+            const auto risk = preset.Risk();
+            preview.StatusTone = risk == JumpAgentRisk::Danger ? JumpStatusTone::Danger :
+                                 risk == JumpAgentRisk::Auto ? JumpStatusTone::Warning :
+                                 JumpStatusTone::Ready;
+            preview.StatusBadge = risk == JumpAgentRisk::Danger ? RS_(L"QuickJumpAgentBadgeDanger") :
+                                  risk == JumpAgentRisk::Auto ? RS_(L"QuickJumpAgentBadgeAuto") :
+                                  RS_(L"QuickJumpAgentBadgeSafe");
+
+            const std::wstring resolvedDirPath = !dirOverride.empty() ? std::wstring{ dirOverride } :
+                                                 !preset.WorkingDirectory.empty() ? preset.WorkingDirectory :
+                                                 (activeCwd ? activeCwd->Path : std::wstring{});
+            const bool sameDir = resolvedDirPath.empty() ||
+                                 (activeCwd && samePath(activeCwd->Path, resolvedDirPath));
+            const bool needCd = !sameDir && !resolvedDirPath.empty();
+            const bool willRunInPlace = preset.Target == JumpAgentTarget::Smart &&
+                                        terminalContext.CanCdInPlace() &&
+                                        !preset.InPlaceCommandForShellInDirectory(terminalContext.Shell, resolvedDirPath, needCd).empty();
+
+            preview.CommandPreview = hstring{ preset.PreviewCommandInDirectory(terminalContext.Shell, resolvedDirPath, willRunInPlace && needCd) };
+
+            hstring modeDesc;
+            if (willRunInPlace)
+            {
+                preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunInPlace");
+                preview.PrimaryActionAccent = true;
+                modeDesc = needCd ? RS_(L"QuickJumpAgentModeCdAndRun") : RS_(L"QuickJumpAgentModeInPlace");
+            }
+            else if (preset.Target == JumpAgentTarget::NewWorkspace)
+            {
+                preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunWorkspace");
+                modeDesc = RS_(L"QuickJumpAgentTargetWorkspace");
+            }
+            else if (preset.Target == JumpAgentTarget::NewTab || !terminalContext.CanSplitPane)
+            {
+                preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunTab");
+                modeDesc = RS_(L"QuickJumpAgentTargetTab");
+            }
+            else
+            {
+                preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunSplit");
+                modeDesc = RS_(L"QuickJumpAgentTargetSplit");
+            }
+
+            const auto resolvedDir = !resolvedDirPath.empty() ?
+                                         hstring{ resolvedDirPath } :
+                                         RS_(L"QuickJumpAgentDirCurrent");
+            const auto footerTip = !dirOverride.empty() ?
+                                       RS_(L"QuickJumpChainMemoryTip") :
+                                       (RS_(L"QuickJumpAgentTabDirTip") + L"  ·  " + RS_(L"QuickJumpDirReorderTip"));
+            preview.Details = hstring{ RS_fmt(L"QuickJumpAgentPreviewDetails", providerName, resolvedDir, modeDesc) } +
+                              L"\n\n" + footerTip;
+            return preview;
+        };
+
+        for (const auto& preset : loadedPresets)
         {
             const hstring presetId{ preset.Id };
             const hstring provider{ preset.Provider };
@@ -1170,52 +1308,11 @@ namespace winrt::TerminalApp::implementation
                         page->_QuickJumpAgentPreset(presetId, intent);
                     }
                 },
-                .Preview = [preset, providerName, previewCmd, risk, terminalContext, activeCwd](auto) {
-                    JumpPreview preview;
-                    preview.CommandPreview = hstring{ previewCmd };
-                    preview.StatusTone = risk == JumpAgentRisk::Danger ? JumpStatusTone::Danger :
-                                         risk == JumpAgentRisk::Auto ? JumpStatusTone::Warning :
-                                         JumpStatusTone::Ready;
-                    preview.StatusBadge = risk == JumpAgentRisk::Danger ? RS_(L"QuickJumpAgentBadgeDanger") :
-                                          risk == JumpAgentRisk::Auto ? RS_(L"QuickJumpAgentBadgeAuto") :
-                                          RS_(L"QuickJumpAgentBadgeSafe");
-
-                    const bool sameDir = preset.WorkingDirectory.empty() ||
-                                         (activeCwd && samePath(activeCwd->Path, preset.WorkingDirectory));
-                    const bool willRunInPlace = preset.Target == JumpAgentTarget::Smart &&
-                                                sameDir &&
-                                                terminalContext.CanCdInPlace() &&
-                                                !preset.InPlaceCommandForShell(terminalContext.Shell).empty();
-
-                    hstring modeDesc;
-                    if (willRunInPlace)
-                    {
-                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunInPlace");
-                        preview.PrimaryActionAccent = true;
-                        modeDesc = RS_(L"QuickJumpAgentModeInPlace");
-                    }
-                    else if (preset.Target == JumpAgentTarget::NewWorkspace)
-                    {
-                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunWorkspace");
-                        modeDesc = RS_(L"QuickJumpAgentTargetWorkspace");
-                    }
-                    else if (preset.Target == JumpAgentTarget::NewTab || !terminalContext.CanSplitPane)
-                    {
-                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunTab");
-                        modeDesc = RS_(L"QuickJumpAgentTargetTab");
-                    }
-                    else
-                    {
-                        preview.PrimaryActionLabel = RS_(L"QuickJumpAgentRunSplit");
-                        modeDesc = RS_(L"QuickJumpAgentTargetSplit");
-                    }
-
-                    const auto resolvedDir = !preset.WorkingDirectory.empty() ?
-                                                 hstring{ preset.WorkingDirectory } :
-                                                 (activeCwd ? hstring{ activeCwd->Path } : RS_(L"QuickJumpAgentDirCurrent"));
-                    preview.Details = hstring{ RS_fmt(L"QuickJumpAgentPreviewDetails", providerName, resolvedDir, modeDesc) } +
-                                      L"\n\n" + RS_(L"QuickJumpDirReorderTip");
-                    return preview;
+                .Preview = [buildPresetPreview, preset, providerName](auto) {
+                    return buildPresetPreview(preset, providerName, {});
+                },
+                .PreviewInDirectory = [buildPresetPreview, preset, providerName](const hstring& dirPath) {
+                    return buildPresetPreview(preset, providerName, dirPath);
                 },
                 .AgentPreset = true,
                 .Provider = provider,
@@ -1307,6 +1404,7 @@ namespace winrt::TerminalApp::implementation
                 const auto parsedPrev = *previousDir;
                 const auto leaf = std::filesystem::path{ previousDir->Path }.filename().wstring();
                 const auto displayLeaf = leaf.empty() ? previousDir->Path : leaf;
+                const auto [rememberedId, rememberedName] = lookupRememberedAgent(previousDir->Path);
                 items.push_back({
                     .Scope = JumpScope::Directories,
                     .Name = hstring{ RS_fmt(L"QuickJumpPrevDirName", displayLeaf) },
@@ -1320,13 +1418,21 @@ namespace winrt::TerminalApp::implementation
                             page->_QuickJumpDirectory(prevPath, intent, {});
                         }
                     },
-                    .Preview = [makeDirectoryPreview, parsedPrev, prevPath](auto) {
-                        return makeDirectoryPreview(parsedPrev, prevPath);
+                    .Preview = [makeDirectoryPreview, parsedPrev, prevPath, rememberedName](auto) {
+                        auto preview = makeDirectoryPreview(parsedPrev, prevPath);
+                        const auto agentTip = !rememberedName.empty() ?
+                                                  hstring{ RS_fmt(L"QuickJumpDirRememberedAgentTip", rememberedName) } :
+                                                  RS_(L"QuickJumpDirTabAgentTip");
+                        preview.Details = preview.Details + L"\n" + agentTip;
+                        return preview;
                     },
                     .Directory = true,
                     .Favorite = false,
                     .PreviousDirectory = true,
-                    .Identity = L"prev:" + prevPath
+                    .Identity = L"prev:" + prevPath,
+                    .DirectoryPath = prevPath,
+                    .RememberedPresetId = rememberedId,
+                    .RememberedPresetName = rememberedName
                 });
             }
         }
@@ -1346,12 +1452,14 @@ namespace winrt::TerminalApp::implementation
             const hstring visitHint = !favorite && visits >= 2 ?
                                           hstring{ RS_fmt(L"QuickJumpVisitCount", visits) } :
                                           hstring{};
+            const auto [rememberedId, rememberedName] = lookupRememberedAgent(directory->Path);
             items.push_back({
                 .Scope = JumpScope::Directories,
                 .Name = alias.empty() ? (name.empty() ? path : hstring{ name }) : alias,
                 .Subtitle = path,
                 .Icon = favorite ? L"\xE735" : L"\xE8B7",
-                .Keywords = RS_(L"QuickJumpDirectories") + L" cd directory folder " + alias + L" " + path,
+                .Keywords = RS_(L"QuickJumpDirectories") + L" cd directory folder " + alias + L" " + path +
+                            (rememberedName.empty() ? hstring{} : L" " + rememberedName),
                 .Hint = favorite ? RS_(L"QuickJumpBookmark") : visitHint,
                 .Invoke = [weak, path, alias](auto intent, auto) {
                     if (const auto page = weak.get())
@@ -1359,35 +1467,33 @@ namespace winrt::TerminalApp::implementation
                         page->_QuickJumpDirectory(path, intent, alias);
                     }
                 },
-                .Preview = [makeDirectoryPreview, parsedDir, path, favorite, visitHint](auto) {
+                .Preview = [makeDirectoryPreview, parsedDir, path, favorite, visitHint, rememberedName](auto) {
                     auto preview = makeDirectoryPreview(parsedDir, path);
-                    std::wstring extra;
+                    const auto agentTip = !rememberedName.empty() ?
+                                              hstring{ RS_fmt(L"QuickJumpDirRememberedAgentTip", rememberedName) } :
+                                              RS_(L"QuickJumpDirTabAgentTip");
+                    std::wstring extra{ agentTip };
                     if (!visitHint.empty())
                     {
+                        extra.append(L"\n");
                         extra.append(visitHint);
                     }
                     if (favorite)
                     {
-                        if (!extra.empty())
-                        {
-                            extra.append(L"  ·  ");
-                        }
+                        extra.append(visitHint.empty() ? L"\n" : L"  ·  ");
                         extra.append(RS_(L"QuickJumpDirReorderTip"));
                     }
-                    if (!extra.empty())
-                    {
-                        extra.append(L"  ·  ");
-                    }
+                    extra.append((visitHint.empty() && !favorite) ? L"\n" : L"  ·  ");
                     extra.append(RS_(L"QuickJumpOpenExplorerTip"));
-                    if (!extra.empty())
-                    {
-                        preview.Details = preview.Details + L"\n" + hstring{ extra };
-                    }
+                    preview.Details = preview.Details + L"\n" + hstring{ extra };
                     return preview;
                 },
                 .Directory = true,
                 .Favorite = favorite,
-                .Identity = path
+                .Identity = path,
+                .DirectoryPath = path,
+                .RememberedPresetId = rememberedId,
+                .RememberedPresetName = rememberedName
             });
         };
         for (const auto& path : strings(state.QuickJumpDirectories()))

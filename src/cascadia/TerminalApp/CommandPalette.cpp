@@ -343,7 +343,7 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly &&
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpDirectoriesOnly && _jumpChainMode == JumpChainMode::None &&
             key == VirtualKey::D && ctrlDown && !altDown && !shiftDown)
         {
             _quickJumpBookmarkCurrent();
@@ -351,7 +351,7 @@ namespace winrt::TerminalApp::implementation
             return;
         }
 
-        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpAgentsOnly &&
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpAgentsOnly && _jumpChainMode == JumpChainMode::None &&
             key == VirtualKey::N && ctrlDown && !altDown && !shiftDown)
         {
             if (QuickJumpNewAgentPreset)
@@ -364,7 +364,18 @@ namespace winrt::TerminalApp::implementation
             return;
         }
 
-        if (_currentMode == CommandPaletteMode::QuickJumpMode &&
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpChainMode == JumpChainMode::None &&
+            key == VirtualKey::R && ctrlDown && !altDown && !shiftDown)
+        {
+            if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>();
+                row && _launchRememberedAgentForDirectory(row))
+            {
+                e.Handled(true);
+                return;
+            }
+        }
+
+        if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpChainMode == JumpChainMode::None &&
             key == VirtualKey::E && ctrlDown && !altDown && !shiftDown)
         {
             if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>();
@@ -380,6 +391,8 @@ namespace winrt::TerminalApp::implementation
         if (_currentMode == CommandPaletteMode::QuickJumpMode && (_jumpDirectoriesOnly || _jumpAgentsOnly) &&
             !ctrlDown && !shiftDown)
         {
+            const bool allowPrevDirHotkey = (_jumpDirectoriesOnly && _jumpChainMode == JumpChainMode::None) ||
+                                            _jumpChainMode == JumpChainMode::AgentToDir;
             wchar_t quickKey = 0;
             if (key >= VirtualKey::Number1 && key <= VirtualKey::Number9)
             {
@@ -389,7 +402,7 @@ namespace winrt::TerminalApp::implementation
             {
                 quickKey = static_cast<wchar_t>(L'1' + (static_cast<int>(key) - static_cast<int>(VirtualKey::NumberPad1)));
             }
-            else if (_jumpDirectoriesOnly && !altDown && (static_cast<uint32_t>(key) == VK_OEM_MINUS || key == VirtualKey::Subtract))
+            else if (allowPrevDirHotkey && !altDown && (static_cast<uint32_t>(key) == VK_OEM_MINUS || key == VirtualKey::Subtract))
             {
                 quickKey = L'-';
             }
@@ -410,7 +423,18 @@ namespace winrt::TerminalApp::implementation
 
         if (key == VirtualKey::Tab && !ctrlDown && !altDown && _currentMode == CommandPaletteMode::QuickJumpMode && !_nestedActionStack.Size())
         {
-            if (!_jumpDirectoriesOnly && !_jumpAgentsOnly)
+            if (_jumpChainMode != JumpChainMode::None)
+            {
+                _exitQuickJumpChain();
+            }
+            else if (_jumpDirectoriesOnly || _jumpAgentsOnly)
+            {
+                if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>())
+                {
+                    _enterQuickJumpChain(row);
+                }
+            }
+            else
             {
                 constexpr auto count = static_cast<int>(JumpScope::Count);
                 const auto scope = JumpQuery::Parse(_getTrimmedInput(), _jumpScope, _jumpRange).Scope;
@@ -430,7 +454,7 @@ namespace winrt::TerminalApp::implementation
         }
         else if (key == VirtualKey::Up)
         {
-            if (_currentMode == CommandPaletteMode::QuickJumpMode && altDown && !ctrlDown && !shiftDown)
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpChainMode == JumpChainMode::None && altDown && !ctrlDown && !shiftDown)
             {
                 if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>())
                 {
@@ -445,7 +469,7 @@ namespace winrt::TerminalApp::implementation
         }
         else if (key == VirtualKey::Down)
         {
-            if (_currentMode == CommandPaletteMode::QuickJumpMode && altDown && !ctrlDown && !shiftDown)
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpChainMode == JumpChainMode::None && altDown && !ctrlDown && !shiftDown)
             {
                 if (const auto row = _filteredActionsView().SelectedItem().try_as<winrt::TerminalApp::FilteredCommand>())
                 {
@@ -517,6 +541,19 @@ namespace winrt::TerminalApp::implementation
                 e.Handled(true);
                 return;
             }
+            if (_currentMode == CommandPaletteMode::QuickJumpMode && _jumpChainMode != JumpChainMode::None)
+            {
+                if (!_searchBox().Text().empty())
+                {
+                    _searchBox().Text(L"");
+                }
+                else
+                {
+                    _exitQuickJumpChain();
+                }
+                e.Handled(true);
+                return;
+            }
             // Dismiss the palette if the text is empty; otherwise, clear the
             // search string.
             if (_searchBox().Text().empty() || _currentMode == CommandPaletteMode::QuickJumpMode)
@@ -528,6 +565,12 @@ namespace winrt::TerminalApp::implementation
                 _searchBox().Text(L"");
             }
 
+            e.Handled(true);
+        }
+        else if (key == VirtualKey::Back && _searchBox().Text().empty() && _lastFilterTextWasEmpty &&
+                 _currentMode == CommandPaletteMode::QuickJumpMode && _jumpChainMode != JumpChainMode::None)
+        {
+            _exitQuickJumpChain();
             e.Handled(true);
         }
         else if (key == VirtualKey::Back && _searchBox().Text().empty() && _lastFilterTextWasEmpty && _currentMode == CommandPaletteMode::ActionMode)
@@ -1606,6 +1649,7 @@ namespace winrt::TerminalApp::implementation
         _filteredActionsView().SelectedIndex(-1);
         if (_currentMode == CommandPaletteMode::QuickJumpMode)
         {
+            _clearQuickJumpChain();
             _jumpItems.clear();
             _filteredActions.Clear();
         }

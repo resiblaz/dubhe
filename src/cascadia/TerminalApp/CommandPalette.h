@@ -54,6 +54,7 @@ namespace winrt::TerminalApp::implementation
         std::function<bool(const winrt::hstring&, int)> QuickJumpReorderBookmark;
         std::function<void()> QuickJumpNewAgentPreset;
         std::function<bool(const winrt::hstring&, int)> QuickJumpReorderAgentPreset;
+        std::function<void(const winrt::hstring&, const winrt::hstring&, JumpIntent)> QuickJumpLaunchAgentInDirectory;
         void RefreshQuickJumpPreview();
         void AppendQuickJumpHistory(std::vector<JumpEntry> entries);
 
@@ -102,8 +103,22 @@ namespace winrt::TerminalApp::implementation
         bool _jumpCompact{};
         bool _jumpShowPreview{};
         bool _jumpNarrow{};
+        enum class JumpChainMode
+        {
+            None = 0,
+            DirToAgent,
+            AgentToDir
+        };
+
         bool _jumpDirectoriesOnly{};
         bool _jumpAgentsOnly{};
+        JumpChainMode _jumpChainMode{ JumpChainMode::None };
+        winrt::hstring _jumpLockedDirPath;
+        winrt::hstring _jumpLockedDirName;
+        winrt::hstring _jumpLockedDirRememberedPresetId;
+        winrt::hstring _jumpLockedPresetId;
+        winrt::hstring _jumpLockedPresetName;
+        Windows::UI::Xaml::Controls::Button _jumpChainActionBtn{ nullptr };
         bool _jumpCanClearAndCd{};
         bool _jumpOpenAccent{};
         double _jumpWidth{};
@@ -120,6 +135,10 @@ namespace winrt::TerminalApp::implementation
         bool _tryInvokeQuickJumpHotkey(wchar_t key);
         void _quickJumpBookmarkCurrent();
         void _reorderQuickJumpBookmark(const winrt::TerminalApp::FilteredCommand& row, int delta);
+        void _clearQuickJumpChain();
+        bool _enterQuickJumpChain(const winrt::TerminalApp::FilteredCommand& row);
+        void _exitQuickJumpChain();
+        bool _launchRememberedAgentForDirectory(const winrt::TerminalApp::FilteredCommand& row);
         void _collectQuickJump(std::vector<winrt::TerminalApp::FilteredCommand>& results);
 
         void _filterTextChanged(const Windows::Foundation::IInspectable& sender,

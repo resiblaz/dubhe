@@ -43,6 +43,7 @@ namespace TerminalAppUnitTests
         TEST_METHOD(QuickJumpDirectoryHotkeysAndPreviousDir);
         TEST_METHOD(QuickJumpFrecencyAndBookmarkReorder);
         TEST_METHOD(QuickJumpAgentPresetsModelAndCommands);
+        TEST_METHOD(QuickJumpDirectoryAgentMemoryAndComboCommands);
 
     private:
         static winrt::guid _makeGuid(uint32_t seed)
@@ -423,6 +424,89 @@ namespace TerminalAppUnitTests
         VERIFY_IS_TRUE(JumpAgentPreset::ReorderPresets(defaults, secondId, 1));
         VERIFY_ARE_EQUAL(firstId, defaults[0].Id);
         VERIFY_ARE_EQUAL(secondId, defaults[1].Id);
+    }
+
+    void WorkspaceSidebarTreeModelTests::QuickJumpDirectoryAgentMemoryAndComboCommands()
+    {
+        // 1. Directory-Agent binding parse/serialize + validation
+        const auto binding = JumpDirectoryAgentBinding::Parse(L"diragent|builtin:agy-skip|f:/para/01_projects/dubhe/");
+        VERIFY_IS_TRUE(binding.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"builtin:agy-skip" }, binding->PresetId);
+        VERIFY_ARE_EQUAL(std::wstring{ L"f:\\para\\01_projects\\dubhe" }, binding->DirectoryPath);
+        VERIFY_ARE_EQUAL(std::wstring{ L"diragent|builtin:agy-skip|f:\\para\\01_projects\\dubhe" }, binding->Serialize());
+        VERIFY_IS_FALSE(JumpDirectoryAgentBinding::Parse(L"diragent||D:\\app").has_value());
+        VERIFY_IS_FALSE(JumpDirectoryAgentBinding::Parse(L"diragent|id|relative\\dir").has_value());
+
+        // 2. Recording directory memory before customizing presets preserves built-in defaults
+        std::vector<std::wstring> rawState;
+        VERIFY_IS_TRUE(RecordDirectoryAgentMemory(rawState, L"F:/PARA/01_Projects/dubhe/", L"builtin:agy-skip"));
+        VERIFY_IS_TRUE(RecordDirectoryAgentMemory(rawState, L"F:\\PARA\\02_Areas\\quant", L"builtin:claude-skip"));
+        const auto stillDefaults = ParseStoredAgentPresets(rawState, true);
+        VERIFY_IS_TRUE(stillDefaults.size() >= 6u);
+
+        const auto foundDubhe = FindRememberedAgentForDirectory(rawState, L"f:\\para\\01_projects\\dubhe\\");
+        VERIFY_IS_TRUE(foundDubhe.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"builtin:agy-skip" }, *foundDubhe);
+
+        // Updating memory for same directory replaces without duplicates and honors cap
+        VERIFY_IS_TRUE(RecordDirectoryAgentMemory(rawState, L"F:\\PARA\\01_Projects\\dubhe", L"builtin:codex-full-auto", 2));
+        const auto updatedDubhe = FindRememberedAgentForDirectory(rawState, L"F:\\PARA\\01_Projects\\dubhe");
+        VERIFY_IS_TRUE(updatedDubhe.has_value());
+        VERIFY_ARE_EQUAL(std::wstring{ L"builtin:codex-full-auto" }, *updatedDubhe);
+        VERIFY_IS_TRUE(RecordDirectoryAgentMemory(rawState, L"D:\\Work\\third", L"builtin:dsh-auto", 2));
+        VERIFY_IS_FALSE(FindRememberedAgentForDirectory(rawState, L"F:\\PARA\\02_Areas\\quant").has_value());
+
+        // 3. Saving custom (or empty) presets preserves existing diragent memory records
+        const auto emptyCustomState = BuildStoredAgentPresetsState({}, rawState);
+        VERIFY_IS_TRUE(ParseStoredAgentPresets(emptyCustomState, true).empty());
+        VERIFY_IS_TRUE(FindRememberedAgentForDirectory(emptyCustomState, L"F:\\PARA\\01_Projects\\dubhe").has_value());
+        VERIFY_IS_TRUE(FindRememberedAgentForDirectory(emptyCustomState, L"D:\\Work\\third").has_value());
+
+        // 4. OrderPresetsForDirectory promotes remembered preset to index 0 (hotkey 1)
+        const auto ordered = OrderPresetsForDirectory(JumpAgentPreset::DefaultPresets(), L"builtin:dsh-auto");
+        VERIFY_ARE_EQUAL(std::wstring{ L"builtin:dsh-auto" }, ordered[0].Id);
+        VERIFY_ARE_EQUAL(std::wstring{ L"builtin:agy-skip" }, ordered[1].Id);
+
+        // 5. One-step combo in-place commands (cd + agent) across PowerShell / CMD / Bash
+        const JumpAgentPreset agySkip{
+            .Id = L"builtin:agy-skip",
+            .Name = L"AGY · 免审批",
+            .Provider = L"agy",
+            .PermissionMode = L"skip",
+            .Target = JumpAgentTarget::Smart,
+        };
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'F:\\PARA\\01_Projects\\dubhe'; if ($?) { agy --dangerously-skip-permissions }\r" },
+            agySkip.InPlaceCommandForShellInDirectory(JumpShellKind::PowerShell, L"F:\\PARA\\01_Projects\\dubhe", true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd /d \"F:\\PARA\\01_Projects\\dubhe\" && agy --dangerously-skip-permissions\r" },
+            agySkip.InPlaceCommandForShellInDirectory(JumpShellKind::Cmd, L"F:\\PARA\\01_Projects\\dubhe", true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd '/f/PARA/01_Projects/dubhe' && agy --dangerously-skip-permissions\r" },
+            agySkip.InPlaceCommandForShellInDirectory(JumpShellKind::Bash, L"F:\\PARA\\01_Projects\\dubhe", true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"Set-Location -LiteralPath 'F:\\PARA\\01_Projects\\dubhe'; agy --dangerously-skip-permissions" },
+            agySkip.PreviewCommandInDirectory(JumpShellKind::PowerShell, L"F:\\PARA\\01_Projects\\dubhe", true));
+        VERIFY_IS_TRUE(agySkip.InPlaceCommandForShellInDirectory(JumpShellKind::Wsl, L"F:\\PARA\\01_Projects\\dubhe", true).empty());
+        VERIFY_IS_TRUE(agySkip.InPlaceCommandForShellInDirectory(JumpShellKind::Cmd, L"D:\\a\\%TEMP%", true).empty());
+
+        // DSH combo commands properly parenthesize set & invoke in CMD and export env in PS/Bash
+        const JumpAgentPreset dshAuto{
+            .Id = L"builtin:dsh-auto",
+            .Name = L"DSH · 自动模式",
+            .Provider = L"dsh",
+            .PermissionMode = L"auto",
+            .Target = JumpAgentTarget::Smart,
+        };
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"Microsoft.PowerShell.Management\\Set-Location -LiteralPath 'F:\\PARA\\01_Projects\\dubhe'; if ($?) { $env:DSH_PERMISSION_MODE='auto'; dsh-tui }\r" },
+            dshAuto.InPlaceCommandForShellInDirectory(JumpShellKind::PowerShell, L"F:\\PARA\\01_Projects\\dubhe", true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd /d \"F:\\PARA\\01_Projects\\dubhe\" && (set \"DSH_PERMISSION_MODE=auto\" & dsh-tui)\r" },
+            dshAuto.InPlaceCommandForShellInDirectory(JumpShellKind::Cmd, L"F:\\PARA\\01_Projects\\dubhe", true));
+        VERIFY_ARE_EQUAL(
+            std::wstring{ L"cd '/f/PARA/01_Projects/dubhe' && DSH_PERMISSION_MODE='auto' dsh-tui\r" },
+            dshAuto.InPlaceCommandForShellInDirectory(JumpShellKind::Bash, L"F:\\PARA\\01_Projects\\dubhe", true));
     }
 
     void WorkspaceSidebarTreeModelTests::ProjectsThreeLevelTreeWhenSurfaceHasMultiplePanes()

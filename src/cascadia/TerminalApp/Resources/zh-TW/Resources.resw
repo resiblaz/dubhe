@@ -1523,7 +1523,7 @@
     <value>收藏目前</value>
   </data>
   <data name="QuickJumpDirHintEmpty" xml:space="preserve">
-    <value>空輸入按 1~9 秒切 · 按 - 回上個目錄</value>
+    <value>1~9 秒跳 · Tab 在此啟 Agent · Ctrl+R 續用上次</value>
   </data>
   <data name="QuickJumpDirHintFilter" xml:space="preserve">
     <value>篩選中：按 Alt+1~9 直接跳轉</value>
@@ -1577,7 +1577,7 @@
     <value>啟動預設 · 按 1~9 秒啟</value>
   </data>
   <data name="QuickJumpAgentHintEmpty" xml:space="preserve">
-    <value>空輸入按 1~9 秒啟 · Alt+↑/↓ 調序</value>
+    <value>1~9 秒啟 · Tab 選目標目錄 · Alt+↑/↓ 調序</value>
   </data>
   <data name="QuickJumpAgentHintFilter" xml:space="preserve">
     <value>篩選中：按 Alt+1~9 直接啟動</value>
@@ -1698,5 +1698,62 @@
   </data>
   <data name="QuickJumpAgentPermDshDanger" xml:space="preserve">
     <value>全權限 (DSH_PERMISSION_MODE=danger-full-access)</value>
+  </data>
+  <data name="QuickJumpAgentModeCdAndRun" xml:space="preserve">
+    <value>目前閒置終端機一步 cd 並原地啟動</value>
+  </data>
+  <data name="QuickJumpChainMemoryTip" xml:space="preserve">
+    <value>啟動後自動記住本目錄上次使用的 Agent</value>
+  </data>
+  <data name="QuickJumpAgentTabDirTip" xml:space="preserve">
+    <value>Tab 選擇目標目錄啟動</value>
+  </data>
+  <data name="QuickJumpDirTabAgentTip" xml:space="preserve">
+    <value>Tab 在此目錄啟動 Agent</value>
+  </data>
+  <data name="QuickJumpDirRememberedAgentTip" xml:space="preserve">
+    <value>上次 Agent：{0}  ·  Ctrl+R 一鍵續用  ·  Tab 選其他</value>
+  </data>
+  <data name="QuickJumpChainDirToAgentSearch" xml:space="preserve">
+    <value>在 {0} 中按 1~9 啟動 Agent，或輸入篩選（Backspace 返回）…</value>
+  </data>
+  <data name="QuickJumpChainAgentToDirSearch" xml:space="preserve">
+    <value>為 {0} 選擇目錄，按 1~9 直接啟動（Backspace 返回）…</value>
+  </data>
+  <data name="QuickJumpChainBackDirs" xml:space="preserve">
+    <value>返回目錄</value>
+  </data>
+  <data name="QuickJumpChainBackAgents" xml:space="preserve">
+    <value>返回預設</value>
+  </data>
+  <data name="QuickJumpChainDirToAgentGroup" xml:space="preserve">
+    <value>在 {0} 啟動 Agent · 按 1~9 秒啟</value>
+  </data>
+  <data name="QuickJumpChainDirToAgentRememberedGroup" xml:space="preserve">
+    <value>在 {0} 啟動 Agent · 1 號位為本目錄上次</value>
+  </data>
+  <data name="QuickJumpChainAgentToDirGroup" xml:space="preserve">
+    <value>選擇目錄啟動 {0} · 按 1~9 秒啟</value>
+  </data>
+  <data name="QuickJumpChainRememberedBadge" xml:space="preserve">
+    <value>本目錄上次</value>
+  </data>
+  <data name="QuickJumpChainHintEmpty" xml:space="preserve">
+    <value>按 1~9 秒啟 · Alt/Ctrl/Shift ↵ 換方式 · Backspace 返回</value>
+  </data>
+  <data name="QuickJumpChainHintFilter" xml:space="preserve">
+    <value>篩選中：按 Alt+1~9 直接啟動 · Backspace 返回</value>
+  </data>
+  <data name="QuickJumpDirResumeLastBtn" xml:space="preserve">
+    <value>續用上次</value>
+  </data>
+  <data name="QuickJumpDirResumeLastTooltip" xml:space="preserve">
+    <value>在此目錄續用 {0}（Ctrl+R），或按 Tab 選擇其他 Agent</value>
+  </data>
+  <data name="QuickJumpDirStartAgentBtn" xml:space="preserve">
+    <value>啟 Agent</value>
+  </data>
+  <data name="QuickJumpAgentPickDirBtn" xml:space="preserve">
+    <value>選目錄</value>
   </data>
 </root>

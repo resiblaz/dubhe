@@ -259,6 +259,7 @@ namespace winrt::TerminalApp::implementation
 
     void CommandPalette::_setupQuickJump(const bool enabled)
     {
+        _clearQuickJumpChain();
         _jumpItems.clear();
         const bool dedicated = _jumpDirectoriesOnly || _jumpAgentsOnly;
         _jumpScope = _jumpDirectoriesOnly ? JumpScope::Directories : (_jumpAgentsOnly ? JumpScope::Actions : JumpScope::All);
@@ -364,6 +365,19 @@ namespace winrt::TerminalApp::implementation
             _jumpNewTab().Content(box_value(L"Ctrl ↵  " + RS_(L"QuickJumpOpenTab")));
             _jumpNewWorkspace().Content(box_value(L"Shift ↵  " + RS_(L"QuickJumpOpenWork")));
             _jumpCopyCd().Content(box_value(L"Ctrl+C  " + RS_(L"QuickJumpCopyCdShort")));
+            if (const auto actionBar = _jumpOpen().Parent().try_as<StackPanel>(); actionBar && !_jumpChainActionBtn)
+            {
+                Button chainBtn;
+                chainBtn.Style(Resources().Lookup(box_value(L"JumpButton")).as<Windows::UI::Xaml::Style>());
+                chainBtn.Foreground(Brush{ Color{ 255, 233, 221, 255 } });
+                chainBtn.Background(Brush{ Color{ 44, 184, 159, 255 } });
+                chainBtn.BorderBrush(Brush{ Color{ 122, 184, 159, 255 } });
+                chainBtn.Visibility(Visibility::Collapsed);
+                chainBtn.Click({ get_weak(), &CommandPalette::_quickJumpClick });
+                const auto insertAt = actionBar.Children().Size() > 0 ? actionBar.Children().Size() - 1 : 0u;
+                actionBar.Children().InsertAt(insertAt, chainBtn);
+                _jumpChainActionBtn = chainBtn;
+            }
             key(L"↑");
             key(L"↓");
             hint(RS_(L"QuickJumpSelect"));
@@ -500,7 +514,11 @@ namespace winrt::TerminalApp::implementation
         }
         else if (sender == _jumpQuickBookmarkBtn())
         {
-            if (_jumpAgentsOnly)
+            if (_jumpChainMode != JumpChainMode::None)
+            {
+                _exitQuickJumpChain();
+            }
+            else if (_jumpAgentsOnly)
             {
                 if (QuickJumpNewAgentPreset)
                 {
@@ -512,6 +530,20 @@ namespace winrt::TerminalApp::implementation
             else
             {
                 _quickJumpBookmarkCurrent();
+            }
+        }
+        else if (_jumpChainActionBtn && sender == _jumpChainActionBtn)
+        {
+            if (_jumpChainMode == JumpChainMode::None && row)
+            {
+                if (_jumpDirectoriesOnly)
+                {
+                    _launchRememberedAgentForDirectory(row);
+                }
+                else if (_jumpAgentsOnly)
+                {
+                    _enterQuickJumpChain(row);
+                }
             }
         }
         else if (sender == _jumpSplitPane())
@@ -571,10 +603,15 @@ namespace winrt::TerminalApp::implementation
         const auto nested = _nestedActionStack.Size() != 0;
         const auto rawInput = _getTrimmedInput();
         JumpQuery parsed = JumpQuery::Parse(rawInput, _jumpScope, _jumpRange);
-        if (_jumpDirectoriesOnly && !nested)
+        const bool showChainAgents = !nested && _jumpChainMode == JumpChainMode::DirToAgent;
+        const bool showChainDirs = !nested && _jumpChainMode == JumpChainMode::AgentToDir;
+        const bool listDirsOnly = (!nested && _jumpDirectoriesOnly && _jumpChainMode == JumpChainMode::None) || showChainDirs;
+        const bool listAgentsOnly = (!nested && _jumpAgentsOnly && _jumpChainMode == JumpChainMode::None) || showChainAgents;
+
+        if (listDirsOnly)
         {
             std::wstring_view trimmed{ rawInput };
-            if (!trimmed.empty() && trimmed.front() == L'/')
+            if (!showChainDirs && !trimmed.empty() && trimmed.front() == L'/')
             {
                 trimmed.remove_prefix(1);
                 const auto start = trimmed.find_first_not_of(L" \t");
@@ -583,7 +620,7 @@ namespace winrt::TerminalApp::implementation
             parsed.Scope = JumpScope::Directories;
             parsed.Text = std::wstring{ trimmed };
         }
-        else if (_jumpAgentsOnly && !nested)
+        else if (listAgentsOnly)
         {
             parsed.Scope = JumpScope::Actions;
             parsed.Text = rawInput;
@@ -639,9 +676,17 @@ namespace winrt::TerminalApp::implementation
             for (const auto& row : _jumpItems)
             {
                 const auto entry = jumpEntry(row);
-                if (_jumpAgentsOnly)
+                if (listAgentsOnly)
                 {
                     if (entry->AgentPreset)
+                    {
+                        append(row);
+                    }
+                    continue;
+                }
+                if (showChainDirs)
+                {
+                    if (entry->Directory && !entry->DirectoryPath.empty())
                     {
                         append(row);
                     }
@@ -660,7 +705,7 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        if (!_jumpAgentsOnly && (scope == JumpScope::All || scope == JumpScope::Actions))
+        if (!listAgentsOnly && !showChainDirs && (scope == JumpScope::All || scope == JumpScope::Actions))
         {
             for (const auto& action : nested ? _currentNestedCommands : _allCommands)
             {
@@ -705,7 +750,7 @@ namespace winrt::TerminalApp::implementation
         {
             std::stable_sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.Weight() > b.Weight(); });
         }
-        if (!nested && _jumpDirectoriesOnly)
+        if (!nested && listDirsOnly)
         {
             if (text.empty())
             {
@@ -746,12 +791,36 @@ namespace winrt::TerminalApp::implementation
                         }
                     }
                 };
-                pushGroup(prevRows, RS_(L"QuickJumpDirGroupBack"), L"\xE72B");
-                pushGroup(favRows, RS_(L"QuickJumpDirGroupFav"), L"\xE735");
-                pushGroup(recentRows, RS_(L"QuickJumpDirGroupRecent"), L"\xE8B7");
-                for (auto& item : otherRows)
+                if (showChainDirs)
                 {
-                    results.push_back(std::move(item));
+                    for (auto& item : prevRows)
+                    {
+                        results.push_back(std::move(item));
+                    }
+                    for (auto& item : favRows)
+                    {
+                        results.push_back(std::move(item));
+                    }
+                    for (auto& item : recentRows)
+                    {
+                        results.push_back(std::move(item));
+                    }
+                    if (!results.empty())
+                    {
+                        const auto first = winrt::get_self<FilteredCommand>(results.front());
+                        first->JumpGroup(hstring{ RS_fmt(L"QuickJumpChainAgentToDirGroup", _jumpLockedPresetName) });
+                        first->JumpGroupGlyph(L"\xE8B7");
+                    }
+                }
+                else
+                {
+                    pushGroup(prevRows, RS_(L"QuickJumpDirGroupBack"), L"\xE72B");
+                    pushGroup(favRows, RS_(L"QuickJumpDirGroupFav"), L"\xE735");
+                    pushGroup(recentRows, RS_(L"QuickJumpDirGroupRecent"), L"\xE8B7");
+                    for (auto& item : otherRows)
+                    {
+                        results.push_back(std::move(item));
+                    }
                 }
             }
             else if (!results.empty())
@@ -775,14 +844,39 @@ namespace winrt::TerminalApp::implementation
                 }
             }
         }
-        else if (!nested && _jumpAgentsOnly)
+        else if (!nested && listAgentsOnly)
         {
+            bool promotedRemembered = false;
+            if (showChainAgents && text.empty() && !_jumpLockedDirRememberedPresetId.empty() && !results.empty())
+            {
+                for (size_t i = 0; i < results.size(); ++i)
+                {
+                    if (const auto e = jumpEntry(results[i]); e && e->AgentPreset && e->Identity == _jumpLockedDirRememberedPresetId)
+                    {
+                        if (i > 0)
+                        {
+                            std::rotate(results.begin(), results.begin() + i, results.begin() + i + 1);
+                        }
+                        promotedRemembered = true;
+                        break;
+                    }
+                }
+            }
             if (!results.empty())
             {
                 const auto first = winrt::get_self<FilteredCommand>(results.front());
                 if (text.empty())
                 {
-                    first->JumpGroup(RS_(L"QuickJumpAgentGroup"));
+                    if (showChainAgents)
+                    {
+                        first->JumpGroup(hstring{ promotedRemembered ?
+                                                      RS_fmt(L"QuickJumpChainDirToAgentRememberedGroup", _jumpLockedDirName) :
+                                                      RS_fmt(L"QuickJumpChainDirToAgentGroup", _jumpLockedDirName) });
+                    }
+                    else
+                    {
+                        first->JumpGroup(RS_(L"QuickJumpAgentGroup"));
+                    }
                     first->JumpGroupGlyph(L"\xE945");
                 }
                 else
@@ -1012,17 +1106,45 @@ namespace winrt::TerminalApp::implementation
         const auto entry = jumpEntry(row);
         const auto directory = entry && entry->Directory;
         const auto agentPreset = entry && entry->AgentPreset;
-        const auto multiAction = directory || agentPreset;
+        const bool chained = _jumpChainMode != JumpChainMode::None;
+        const auto multiAction = directory || agentPreset || chained;
         const auto usage = entry && entry->Scope == JumpScope::Usage;
         const auto showDetail = row && (!_jumpNarrow || _jumpShowPreview);
         list.Visibility(showDetail && _jumpNarrow ? Visibility::Collapsed : Visibility::Visible);
         _jumpPreview().Visibility(showDetail ? Visibility::Visible : Visibility::Collapsed);
         _jumpPeek().Visibility(row && _jumpNarrow ? Visibility::Visible : Visibility::Collapsed);
         _jumpPeek().Content(box_value(_jumpShowPreview ? RS_(L"QuickJumpBack") : RS_(L"QuickJumpPreview")));
-        _jumpEdit().Visibility(multiAction ? Visibility::Visible : Visibility::Collapsed);
-        _jumpRemove().Visibility(((directory && entry->Favorite) || agentPreset) ? Visibility::Visible : Visibility::Collapsed);
+        _jumpEdit().Visibility(!chained && (directory || agentPreset) ? Visibility::Visible : Visibility::Collapsed);
+        _jumpRemove().Visibility(!chained && ((directory && entry->Favorite) || agentPreset) ? Visibility::Visible : Visibility::Collapsed);
         _jumpEdit().Content(box_value((agentPreset || (entry && entry->Favorite)) ? RS_(L"QuickJumpEdit") : RS_(L"QuickJumpBookmark")));
         _jumpRemove().Content(box_value(RS_(L"QuickJumpRemove")));
+        if (_jumpChainActionBtn)
+        {
+            if (!chained && !_jumpNarrow && _jumpDirectoriesOnly && directory && !entry->DirectoryPath.empty())
+            {
+                const bool hasRemembered = !entry->RememberedPresetName.empty();
+                _jumpChainActionBtn.Visibility(Visibility::Visible);
+                _jumpChainActionBtn.Content(box_value(
+                    hasRemembered ?
+                        (L"\u26A1 " + RS_(L"QuickJumpDirResumeLastBtn") + L"  Ctrl+R") :
+                        (L"\u26A1 " + RS_(L"QuickJumpDirStartAgentBtn") + L"  Tab")));
+                ToolTipService::SetToolTip(
+                    _jumpChainActionBtn,
+                    box_value(hasRemembered ?
+                                  hstring{ RS_fmt(L"QuickJumpDirResumeLastTooltip", entry->RememberedPresetName) } :
+                                  RS_(L"QuickJumpDirTabAgentTip")));
+            }
+            else if (!chained && !_jumpNarrow && _jumpAgentsOnly && agentPreset)
+            {
+                _jumpChainActionBtn.Visibility(Visibility::Visible);
+                _jumpChainActionBtn.Content(box_value(RS_(L"QuickJumpAgentPickDirBtn") + L"  Tab"));
+                ToolTipService::SetToolTip(_jumpChainActionBtn, box_value(RS_(L"QuickJumpAgentTabDirTip")));
+            }
+            else
+            {
+                _jumpChainActionBtn.Visibility(Visibility::Collapsed);
+            }
+        }
         _jumpCount().Visibility(_jumpNarrow && multiAction ? Visibility::Collapsed : Visibility::Visible);
         _jumpCount().Text(hstring{ fmt::format(L"{} / {}", list.SelectedIndex() + 1, _filteredActions.Size()) });
         _jumpKeys().Visibility(_jumpNarrow || multiAction ? Visibility::Collapsed : Visibility::Visible);
@@ -1032,7 +1154,31 @@ namespace winrt::TerminalApp::implementation
         _jumpTitle().Text(entry && entry->Provider == L"all" ? RS_(L"QuickJumpTrend") : row ? row.Item().Name() : hstring{});
         _jumpPreviewIcon().Glyph(usage ? L"\xE9D9" : row ? row.JumpGlyph() : hstring{});
         JumpPreview preview;
-        if (entry && entry->Preview)
+        if (_jumpChainMode == JumpChainMode::DirToAgent && agentPreset && entry->PreviewInDirectory)
+        {
+            preview = entry->PreviewInDirectory(_jumpLockedDirPath);
+            _jumpTitle().Text(_jumpLockedDirName + L"  \u00D7  " + row.Item().Name());
+            _jumpPreviewIcon().Glyph(L"\xE945");
+            if (!_jumpLockedDirRememberedPresetId.empty() && entry->Identity == _jumpLockedDirRememberedPresetId && !preview.StatusBadge.empty())
+            {
+                preview.StatusBadge = L"\u2605 " + RS_(L"QuickJumpChainRememberedBadge") + L" \u00B7 " + preview.StatusBadge;
+            }
+        }
+        else if (_jumpChainMode == JumpChainMode::AgentToDir && directory && !entry->DirectoryPath.empty())
+        {
+            for (const auto& candidate : _jumpItems)
+            {
+                if (const auto presetEntry = jumpEntry(candidate);
+                    presetEntry && presetEntry->AgentPreset && presetEntry->Identity == _jumpLockedPresetId && presetEntry->PreviewInDirectory)
+                {
+                    preview = presetEntry->PreviewInDirectory(entry->DirectoryPath);
+                    break;
+                }
+            }
+            _jumpTitle().Text(row.Item().Name() + L"  \u00D7  " + _jumpLockedPresetName);
+            _jumpPreviewIcon().Glyph(L"\xE945");
+        }
+        else if (entry && entry->Preview)
         {
             preview = entry->Preview(_jumpRange);
         }
@@ -1041,7 +1187,7 @@ namespace winrt::TerminalApp::implementation
             preview.Details = row.Item().Subtitle();
             preview.Summary = row.JumpBadge();
         }
-        _jumpCanClearAndCd = directory && preview.CanClearAndCd;
+        _jumpCanClearAndCd = !chained && directory && preview.CanClearAndCd;
         if (multiAction)
         {
             _jumpSplitPane().Content(box_value(L"Alt ↵  " + (_jumpCanClearAndCd ? RS_(L"QuickJumpClearAndCdShort") : RS_(L"QuickJumpSplitShort"))));
@@ -1057,7 +1203,7 @@ namespace winrt::TerminalApp::implementation
                 _jumpSplitPane().ClearValue(Control::BorderBrushProperty());
                 _jumpSplitPane().ClearValue(Control::BackgroundProperty());
             }
-            _jumpCopyCd().Content(box_value(L"Ctrl+C  " + (agentPreset ? RS_(L"QuickJumpCopyCmdShort") : RS_(L"QuickJumpCopyCdShort"))));
+            _jumpCopyCd().Content(box_value(L"Ctrl+C  " + ((agentPreset || chained) ? RS_(L"QuickJumpCopyCmdShort") : RS_(L"QuickJumpCopyCdShort"))));
             _jumpCopyCd().Visibility(preview.CommandPreview.empty() ? Visibility::Collapsed : Visibility::Visible);
         }
 
@@ -1118,7 +1264,24 @@ namespace winrt::TerminalApp::implementation
             _jumpStatusPill().BorderBrush(Brush{ Color{ 108, tone.R, tone.G, tone.B } });
         }
 
-        if (_jumpDirectoriesOnly)
+        if (chained)
+        {
+            _jumpDirModeChipText().Foreground(Brush{ purple });
+            _jumpDirModeChip().Background(Brush{ Color{ 44, purple.R, purple.G, purple.B } });
+            _jumpDirModeChip().BorderBrush(Brush{ Color{ 126, purple.R, purple.G, purple.B } });
+            _jumpDirHeaderStatusPill().Visibility(hasStatus ? Visibility::Visible : Visibility::Collapsed);
+            if (hasStatus)
+            {
+                const auto tone = statusColor(preview.StatusTone);
+                _jumpDirHeaderStatusText().Text(preview.StatusBadge);
+                _jumpDirHeaderStatusText().Foreground(Brush{ tone });
+                _jumpDirHeaderStatusDot().Background(Brush{ tone });
+                _jumpDirHeaderStatusPill().Background(Brush{ Color{ 36, tone.R, tone.G, tone.B } });
+                _jumpDirHeaderStatusPill().BorderBrush(Brush{ Color{ 108, tone.R, tone.G, tone.B } });
+            }
+            _jumpDirHeaderHint().Text(_getTrimmedInput().empty() ? RS_(L"QuickJumpChainHintEmpty") : RS_(L"QuickJumpChainHintFilter"));
+        }
+        else if (_jumpDirectoriesOnly)
         {
             auto headerBadge = preview.StatusBadge;
             auto headerTone = preview.StatusTone;
@@ -1190,7 +1353,11 @@ namespace winrt::TerminalApp::implementation
 
     bool CommandPalette::_tryInvokeQuickJumpHotkey(const wchar_t key)
     {
-        if (key == L'-' && _jumpDirectoriesOnly)
+        const bool activeAgentList = (_jumpAgentsOnly && _jumpChainMode == JumpChainMode::None) ||
+                                     _jumpChainMode == JumpChainMode::DirToAgent;
+        const bool activeDirList = (_jumpDirectoriesOnly && _jumpChainMode == JumpChainMode::None) ||
+                                   _jumpChainMode == JumpChainMode::AgentToDir;
+        if (key == L'-' && activeDirList)
         {
             for (const auto& row : _filteredActions)
             {
@@ -1211,7 +1378,7 @@ namespace winrt::TerminalApp::implementation
         for (const auto& row : _filteredActions)
         {
             const auto e = jumpEntry(row);
-            const bool matches = _jumpAgentsOnly ?
+            const bool matches = activeAgentList ?
                                      (e && e->AgentPreset) :
                                      (e && e->Directory && !e->PreviousDirectory);
             if (matches)
@@ -1224,6 +1391,126 @@ namespace winrt::TerminalApp::implementation
             }
         }
         return false;
+    }
+
+    void CommandPalette::_clearQuickJumpChain()
+    {
+        _jumpChainMode = JumpChainMode::None;
+        _jumpLockedDirPath = {};
+        _jumpLockedDirName = {};
+        _jumpLockedDirRememberedPresetId = {};
+        _jumpLockedPresetId = {};
+        _jumpLockedPresetName = {};
+    }
+
+    bool CommandPalette::_enterQuickJumpChain(const winrt::TerminalApp::FilteredCommand& row)
+    {
+        const auto entry = jumpEntry(row);
+        if (!entry)
+        {
+            return false;
+        }
+        if (_jumpDirectoriesOnly && entry->Directory && !entry->DirectoryPath.empty())
+        {
+            _jumpLockedDirPath = entry->DirectoryPath;
+            _jumpLockedDirName = entry->Name;
+            _jumpLockedDirRememberedPresetId = entry->RememberedPresetId;
+            _jumpLockedPresetId = {};
+            _jumpLockedPresetName = {};
+            _jumpChainMode = JumpChainMode::DirToAgent;
+            SearchBoxPlaceholderText(hstring{ RS_fmt(L"QuickJumpChainDirToAgentSearch", _jumpLockedDirName) });
+            _jumpDirModeChipText().Text(_jumpLockedDirName + L"  \u2192  Agent");
+            _jumpQuickBookmarkBtn().Content(box_value(L"\u2190 " + RS_(L"QuickJumpChainBackDirs") + L"  Backspace"));
+        }
+        else if (_jumpAgentsOnly && entry->AgentPreset && !entry->Identity.empty())
+        {
+            _jumpLockedPresetId = entry->Identity;
+            _jumpLockedPresetName = entry->Name;
+            _jumpLockedDirPath = {};
+            _jumpLockedDirName = {};
+            _jumpLockedDirRememberedPresetId = {};
+            _jumpChainMode = JumpChainMode::AgentToDir;
+            SearchBoxPlaceholderText(hstring{ RS_fmt(L"QuickJumpChainAgentToDirSearch", _jumpLockedPresetName) });
+            _jumpDirModeChipText().Text(_jumpLockedPresetName + L"  \u2192  " + RS_(L"QuickJumpDirectories"));
+            _jumpQuickBookmarkBtn().Content(box_value(L"\u2190 " + RS_(L"QuickJumpChainBackAgents") + L"  Backspace"));
+        }
+        else
+        {
+            return false;
+        }
+
+        _jumpShowPreview = false;
+        _searchBox().Text(L"");
+        _lastFilterTextWasEmpty = true;
+        _filterTextChanged(nullptr, nullptr);
+        _searchBox().Focus(FocusState::Programmatic);
+        return true;
+    }
+
+    void CommandPalette::_exitQuickJumpChain()
+    {
+        if (_jumpChainMode == JumpChainMode::None)
+        {
+            return;
+        }
+        const auto restoreDirPath = _jumpLockedDirPath;
+        const auto restorePresetId = _jumpLockedPresetId;
+        const bool wasDirToAgent = _jumpChainMode == JumpChainMode::DirToAgent;
+        _clearQuickJumpChain();
+
+        if (_jumpDirectoriesOnly)
+        {
+            SearchBoxPlaceholderText(RS_(L"QuickJumpDirSearch"));
+            _jumpDirModeChipText().Text(RS_(L"QuickJumpDirChip"));
+            _jumpQuickBookmarkBtn().Content(box_value(L"\u2605 " + RS_(L"QuickJumpBookmarkCurrent") + L"  Ctrl+D"));
+        }
+        else if (_jumpAgentsOnly)
+        {
+            SearchBoxPlaceholderText(RS_(L"QuickJumpAgentSearch"));
+            _jumpDirModeChipText().Text(RS_(L"QuickJumpAgentChip"));
+            _jumpQuickBookmarkBtn().Content(box_value(L"\uFF0B " + RS_(L"QuickJumpAgentNewBtn") + L"  Ctrl+N"));
+        }
+
+        _jumpShowPreview = false;
+        _searchBox().Text(L"");
+        _lastFilterTextWasEmpty = true;
+        _filterTextChanged(nullptr, nullptr);
+
+        for (uint32_t i = 0; i < _filteredActions.Size(); ++i)
+        {
+            const auto candidate = _filteredActions.GetAt(i);
+            const auto candidateEntry = jumpEntry(candidate);
+            const bool matched = wasDirToAgent ?
+                                     (candidateEntry && candidateEntry->Directory && candidateEntry->DirectoryPath == restoreDirPath) :
+                                     (candidateEntry && candidateEntry->AgentPreset && candidateEntry->Identity == restorePresetId);
+            if (matched)
+            {
+                _filteredActionsView().SelectedIndex(static_cast<int32_t>(i));
+                _filteredActionsView().ScrollIntoView(candidate);
+                break;
+            }
+        }
+        RefreshQuickJumpPreview();
+        _searchBox().Focus(FocusState::Programmatic);
+    }
+
+    bool CommandPalette::_launchRememberedAgentForDirectory(const winrt::TerminalApp::FilteredCommand& row)
+    {
+        const auto entry = jumpEntry(row);
+        if (!entry || !entry->Directory || entry->DirectoryPath.empty())
+        {
+            return false;
+        }
+        if (!entry->RememberedPresetId.empty() && QuickJumpLaunchAgentInDirectory)
+        {
+            const auto launch = QuickJumpLaunchAgentInDirectory;
+            const auto presetId = entry->RememberedPresetId;
+            const auto dirPath = entry->DirectoryPath;
+            _close();
+            launch(presetId, dirPath, JumpIntent::Open);
+            return true;
+        }
+        return _enterQuickJumpChain(row);
     }
 
     void CommandPalette::_quickJumpBookmarkCurrent()
@@ -1301,6 +1588,33 @@ namespace winrt::TerminalApp::implementation
     {
         if (const auto entry = jumpEntry(row))
         {
+            if (_jumpChainMode == JumpChainMode::DirToAgent && entry->AgentPreset && QuickJumpLaunchAgentInDirectory)
+            {
+                const auto launch = QuickJumpLaunchAgentInDirectory;
+                const auto presetId = entry->Identity;
+                const auto dirPath = _jumpLockedDirPath;
+                const auto target = (intent == JumpIntent::SplitPane || intent == JumpIntent::NewTab ||
+                                     intent == JumpIntent::NewWorkspace || intent == JumpIntent::CopyCommand) ?
+                                        intent :
+                                        JumpIntent::Open;
+                _close();
+                launch(presetId, dirPath, target);
+                return;
+            }
+            if (_jumpChainMode == JumpChainMode::AgentToDir && entry->Directory && !entry->DirectoryPath.empty() && QuickJumpLaunchAgentInDirectory)
+            {
+                const auto launch = QuickJumpLaunchAgentInDirectory;
+                const auto presetId = _jumpLockedPresetId;
+                const auto dirPath = entry->DirectoryPath;
+                const auto target = (intent == JumpIntent::SplitPane || intent == JumpIntent::NewTab ||
+                                     intent == JumpIntent::NewWorkspace || intent == JumpIntent::CopyCommand) ?
+                                        intent :
+                                        JumpIntent::Open;
+                _close();
+                launch(presetId, dirPath, target);
+                return;
+            }
+
             // Closing clears both vectors, and the callback may open another overlay.
             const auto invoke = entry->Invoke;
             const auto range = _jumpRange;
