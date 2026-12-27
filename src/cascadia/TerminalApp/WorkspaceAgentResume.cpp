@@ -110,9 +110,169 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             if (provider == DshProvider)
             {
                 return upperKey == L"DSH_HOME" ||
-                       upperKey == L"DEEPSEEK_BASE_URL";
+                       upperKey == L"DEEPSEEK_BASE_URL" ||
+                       upperKey == L"DSH_PERMISSION_MODE" ||
+                       upperKey == L"DSH_TUI_CLAUDE_PERMISSION_MODE";
             }
             return false;
+        }
+
+        std::wstring canonicalAgyMode(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"accept-edits" || lowered == L"auto" || lowered == L"plan")
+            {
+                return lowered;
+            }
+            return {};
+        }
+
+        std::wstring canonicalClaudePermissionMode(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"default")
+            {
+                return L"default";
+            }
+            if (lowered == L"acceptedits")
+            {
+                return L"acceptEdits";
+            }
+            if (lowered == L"auto")
+            {
+                return L"auto";
+            }
+            if (lowered == L"bypasspermissions")
+            {
+                return L"bypassPermissions";
+            }
+            if (lowered == L"dontask")
+            {
+                return L"dontAsk";
+            }
+            if (lowered == L"manual")
+            {
+                return L"manual";
+            }
+            if (lowered == L"plan")
+            {
+                return L"plan";
+            }
+            return {};
+        }
+
+        std::wstring canonicalCodexSandbox(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"read-only" || lowered == L"workspace-write" || lowered == L"danger-full-access")
+            {
+                return lowered;
+            }
+            return {};
+        }
+
+        std::wstring canonicalCodexApproval(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"on-request" || lowered == L"never" || lowered == L"untrusted" || lowered == L"on-failure")
+            {
+                return lowered;
+            }
+            return {};
+        }
+
+        std::wstring canonicalDshPermissionMode(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"read-only" || lowered == L"workspace-write" || lowered == L"danger-full-access" || lowered == L"auto")
+            {
+                return lowered;
+            }
+            return {};
+        }
+
+        std::wstring canonicalDshClaudePermissionMode(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"default")
+            {
+                return L"default";
+            }
+            if (lowered == L"acceptedits")
+            {
+                return L"acceptEdits";
+            }
+            if (lowered == L"plan")
+            {
+                return L"plan";
+            }
+            if (lowered == L"dontask")
+            {
+                return L"dontAsk";
+            }
+            if (lowered == L"bypasspermissions")
+            {
+                return L"bypassPermissions";
+            }
+            return {};
+        }
+
+        std::wstring canonicalDshBackendId(const std::wstring_view rawValue)
+        {
+            const auto trimmed = trimWhitespace(rawValue);
+            if (trimmed.empty() || trimmed.size() > 32)
+            {
+                return {};
+            }
+            const auto lowered = toLowerAscii(trimmed);
+            const auto first = lowered.front();
+            if (!((first >= L'a' && first <= L'z') || (first >= L'0' && first <= L'9')))
+            {
+                return {};
+            }
+            for (const auto ch : lowered)
+            {
+                const auto ok = (ch >= L'a' && ch <= L'z') || (ch >= L'0' && ch <= L'9') || ch == L'-';
+                if (!ok)
+                {
+                    return {};
+                }
+            }
+            return lowered;
+        }
+
+        std::wstring canonicalDshProfileName(const std::wstring_view rawValue)
+        {
+            const auto trimmed = trimWhitespace(rawValue);
+            if (trimmed.empty() || trimmed.size() > 64)
+            {
+                return {};
+            }
+            const auto lowered = toLowerAscii(trimmed);
+            if (lowered == L"dsh-tui" || lowered == L"tui")
+            {
+                return {};
+            }
+            const auto first = trimmed.front();
+            const auto firstOk = (first >= L'a' && first <= L'z') ||
+                                 (first >= L'A' && first <= L'Z') ||
+                                 (first >= L'0' && first <= L'9');
+            if (!firstOk)
+            {
+                return {};
+            }
+            for (const auto ch : trimmed)
+            {
+                const auto ok = (ch >= L'a' && ch <= L'z') ||
+                                (ch >= L'A' && ch <= L'Z') ||
+                                (ch >= L'0' && ch <= L'9') ||
+                                ch == L'.' || ch == L'_' || ch == L'-';
+                if (!ok)
+                {
+                    return {};
+                }
+            }
+            return std::wstring{ trimmed };
         }
 
         std::wstring sanitizeCapturedEnvValue(const std::wstring_view upperKey, const std::wstring_view rawValue)
@@ -220,6 +380,16 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                     return lowered;
                 }
                 return {};
+            }
+
+            if (upperKey == L"DSH_PERMISSION_MODE")
+            {
+                return canonicalDshPermissionMode(value);
+            }
+
+            if (upperKey == L"DSH_TUI_CLAUDE_PERMISSION_MODE")
+            {
+                return canonicalDshClaudePermissionMode(value);
             }
 
             return {};
@@ -552,6 +722,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     bool IsSupported(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info) noexcept
     {
         return !info.AutoResume &&
+               info.LaunchFlags.empty() &&
                IsSupported(info.Version, info.WorkspaceId, info.Provider, info.SessionId, info.RequiresConfirmation);
     }
 
@@ -659,8 +830,756 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
 
     namespace
     {
+        std::wstring lowerBaseProgramName(const std::wstring_view rawPath)
+        {
+            std::wstring_view view{ trimWhitespace(rawPath) };
+            while (!view.empty() && (view.front() == L'"' || view.front() == L'\''))
+            {
+                view.remove_prefix(1);
+            }
+            while (!view.empty() && (view.back() == L'"' || view.back() == L'\''))
+            {
+                view.remove_suffix(1);
+            }
+            if (const auto slash = view.find_last_of(L"\\/"); slash != std::wstring_view::npos)
+            {
+                view = view.substr(slash + 1);
+            }
+            auto lower = toLowerAscii(view);
+            for (const std::wstring_view ext : { L".exe", L".cmd", L".bat", L".ps1", L".mjs", L".cjs", L".js", L".py" })
+            {
+                if (lower.size() > ext.size() && lower.ends_with(ext))
+                {
+                    lower.resize(lower.size() - ext.size());
+                    break;
+                }
+            }
+            return lower;
+        }
+
+        bool tokenMatchesProvider(const std::wstring_view normalizedProvider, const std::wstring_view rawToken)
+        {
+            if (rawToken.empty() || rawToken.front() == L'-' || rawToken.front() == L'/')
+            {
+                return false;
+            }
+            const auto base = lowerBaseProgramName(rawToken);
+            const auto lowered = toLowerAscii(rawToken);
+            if (normalizedProvider == ClaudeProvider)
+            {
+                return base == L"claude" || base == L"claude-code" ||
+                       lowered.find(L"@anthropic-ai\\claude-code") != std::wstring::npos ||
+                       lowered.find(L"@anthropic-ai/claude-code") != std::wstring::npos;
+            }
+            if (normalizedProvider == CodexProvider)
+            {
+                return base == L"codex" || base == L"codex-cli" ||
+                       lowered.find(L"@openai\\codex") != std::wstring::npos ||
+                       lowered.find(L"@openai/codex") != std::wstring::npos;
+            }
+            if (normalizedProvider == AgyProvider)
+            {
+                return base == L"agy" || base == L"antigravity" || base == L"antigravity-cli" ||
+                       lowered.find(L"antigravity-cli") != std::wstring::npos;
+            }
+            if (normalizedProvider == DshProvider)
+            {
+                return base == L"dsh" || base == L"dsh-tui" || base == L"dsht" || base == L"dst" ||
+                       lowered.find(L"@deepseek-ai\\dsh") != std::wstring::npos ||
+                       lowered.find(L"@deepseek-ai/dsh") != std::wstring::npos ||
+                       lowered.find(L"@deepseek-harness-tui\\dsh-tui") != std::wstring::npos ||
+                       lowered.find(L"@deepseek-harness-tui/dsh-tui") != std::wstring::npos;
+            }
+            return false;
+        }
+
+        std::wstring unwrapCmdSubcommand(const std::wstring_view commandLine)
+        {
+            std::wstring current{ trimWhitespace(commandLine) };
+            for (int depth = 0; depth < 3; ++depth)
+            {
+                const auto parsed = parseShellCommand(current);
+                if (!parsed || lowerBaseExeName(parsed->Executable) != L"cmd")
+                {
+                    break;
+                }
+
+                const std::wstring_view rest{ parsed->ArgumentsText };
+                size_t i = 0;
+                bool hasSlashS = false;
+                bool foundPayload = false;
+                std::wstring_view payload;
+
+                while (i < rest.size())
+                {
+                    while (i < rest.size() && (rest[i] == L' ' || rest[i] == L'\t'))
+                    {
+                        ++i;
+                    }
+                    if (i >= rest.size() || rest[i] != L'/')
+                    {
+                        break;
+                    }
+                    const auto start = i;
+                    while (i < rest.size() && rest[i] != L' ' && rest[i] != L'\t')
+                    {
+                        ++i;
+                    }
+                    const auto sw = toLowerAscii(rest.substr(start, i - start));
+                    if (sw == L"/s")
+                    {
+                        hasSlashS = true;
+                        continue;
+                    }
+                    if (sw == L"/c" || sw == L"/k")
+                    {
+                        payload = trimWhitespace(rest.substr(i));
+                        foundPayload = true;
+                        break;
+                    }
+                }
+
+                if (!foundPayload || payload.empty())
+                {
+                    break;
+                }
+
+                if (payload.size() >= 2 && payload.front() == L'"' && payload.back() == L'"')
+                {
+                    const auto quoteCount = static_cast<size_t>(std::count(payload.begin(), payload.end(), L'"'));
+                    if (hasSlashS || payload.starts_with(L"\"\"") || quoteCount == 2)
+                    {
+                        payload = trimWhitespace(payload.substr(1, payload.size() - 2));
+                    }
+                }
+
+                current = std::wstring{ payload };
+            }
+            return current;
+        }
+
+        struct RawCommandToken
+        {
+            std::wstring Text;
+            bool IsOperator{ false };
+        };
+
+        std::vector<RawCommandToken> tokenizeCommandWithOperators(const std::wstring_view commandLine)
+        {
+            std::vector<RawCommandToken> tokens;
+            size_t i = 0;
+            while (i < commandLine.size())
+            {
+                while (i < commandLine.size() && (commandLine[i] == L' ' || commandLine[i] == L'\t' || commandLine[i] == L'\r' || commandLine[i] == L'\n'))
+                {
+                    ++i;
+                }
+                if (i >= commandLine.size())
+                {
+                    break;
+                }
+                const auto ch0 = commandLine[i];
+                if (ch0 == L'&' || ch0 == L'|' || ch0 == L';')
+                {
+                    std::wstring op(1, ch0);
+                    ++i;
+                    if ((ch0 == L'&' || ch0 == L'|') && i < commandLine.size() && commandLine[i] == ch0)
+                    {
+                        op.push_back(ch0);
+                        ++i;
+                    }
+                    tokens.push_back({ std::move(op), true });
+                    continue;
+                }
+
+                std::wstring token;
+                bool inQuotes = false;
+                while (i < commandLine.size())
+                {
+                    const auto ch = commandLine[i];
+                    if (ch == L'"')
+                    {
+                        inQuotes = !inQuotes;
+                        ++i;
+                        continue;
+                    }
+                    if (!inQuotes && (ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n' || ch == L'&' || ch == L'|' || ch == L';'))
+                    {
+                        break;
+                    }
+                    token.push_back(ch);
+                    ++i;
+                }
+                if (!token.empty())
+                {
+                    tokens.push_back({ std::move(token), false });
+                }
+            }
+            return tokens;
+        }
+
+        std::vector<std::wstring> extractProviderArgTokens(const std::wstring_view normalizedProvider, const std::wstring_view processCommandLine)
+        {
+            if (processCommandLine.empty() || processCommandLine.size() > 32768)
+            {
+                return {};
+            }
+
+            const auto unwrapped = unwrapCmdSubcommand(processCommandLine);
+            const auto rawTokens = tokenizeCommandWithOperators(unwrapped);
+            if (rawTokens.empty())
+            {
+                return {};
+            }
+
+            size_t matchIndex = std::wstring::npos;
+            for (size_t i = 0; i < rawTokens.size(); ++i)
+            {
+                if (!rawTokens[i].IsOperator && tokenMatchesProvider(normalizedProvider, rawTokens[i].Text))
+                {
+                    matchIndex = i;
+                    break;
+                }
+            }
+            if (matchIndex == std::wstring::npos)
+            {
+                return {};
+            }
+
+            std::vector<std::wstring> args;
+            for (size_t i = matchIndex + 1; i < rawTokens.size(); ++i)
+            {
+                if (rawTokens[i].IsOperator)
+                {
+                    break;
+                }
+                args.push_back(rawTokens[i].Text);
+            }
+            return args;
+        }
+
+        struct ParsedLaunchFlags
+        {
+            // AGY
+            bool AgySkipPermissions{ false };
+            std::wstring AgyMode;
+            bool AgySandbox{ false };
+
+            // Claude Code
+            bool ClaudeSkipPermissions{ false };
+            bool ClaudeAllowSkipPermissions{ false };
+            std::wstring ClaudePermissionMode;
+            bool ClaudeRestricted{ false };
+            bool ClaudeSafeMode{ false };
+
+            // Codex
+            bool CodexBypassAll{ false };
+            bool CodexBypassHookTrust{ false };
+            bool CodexApproveForMe{ false };
+            bool CodexFullAuto{ false };
+            std::wstring CodexSandbox;
+            std::wstring CodexApproval;
+
+            // DeepSeek Harness (dsh / dsh-tui)
+            std::wstring DshPermissionMode;
+            std::wstring DshProfile;
+            std::wstring DshBackend;
+        };
+
+        std::optional<bool> parseGoBoolValue(const std::wstring_view rawValue)
+        {
+            const auto lowered = toLowerAscii(trimWhitespace(rawValue));
+            if (lowered == L"1" || lowered == L"t" || lowered == L"true")
+            {
+                return true;
+            }
+            if (lowered == L"0" || lowered == L"f" || lowered == L"false")
+            {
+                return false;
+            }
+            return std::nullopt;
+        }
+
+        ParsedLaunchFlags parseProviderLaunchFlags(const std::wstring_view normalizedProvider,
+                                                   const std::span<const std::wstring> argTokens,
+                                                   const bool rejectNonInteractive)
+        {
+            ParsedLaunchFlags parsed{};
+            if (argTokens.empty())
+            {
+                return parsed;
+            }
+
+            bool seenFirstPositional = false;
+
+            for (size_t i = 0; i < argTokens.size(); ++i)
+            {
+                const std::wstring_view token{ argTokens[i] };
+                if (token == L"--")
+                {
+                    break;
+                }
+
+                if (!token.starts_with(L"-") || token == L"-")
+                {
+                    if (!seenFirstPositional)
+                    {
+                        seenFirstPositional = true;
+                        if (rejectNonInteractive)
+                        {
+                            const auto sub = toLowerAscii(token);
+                            if (normalizedProvider == AgyProvider)
+                            {
+                                if (sub == L"acp" || sub == L"agent" || sub == L"agents" || sub == L"agentview" ||
+                                    sub == L"changelog" || sub == L"conversations" || sub == L"help" || sub == L"install" ||
+                                    sub == L"login" || sub == L"logout" || sub == L"mcp" || sub == L"mic-serve" ||
+                                    sub == L"models" || sub == L"plugin" || sub == L"plugins" || sub == L"remote-control" ||
+                                    sub == L"server" || sub == L"update" || sub == L"usage")
+                                {
+                                    return {};
+                                }
+                            }
+                            else if (normalizedProvider == ClaudeProvider)
+                            {
+                                if (sub == L"agents" || sub == L"attach" || sub == L"auth" || sub == L"auto-mode" ||
+                                    sub == L"doctor" || sub == L"gateway" || sub == L"import" || sub == L"install" ||
+                                    sub == L"logs" || sub == L"mcp" || sub == L"plugin" || sub == L"plugins" ||
+                                    sub == L"purge" || sub == L"respawn" || sub == L"rm" || sub == L"setup-token" ||
+                                    sub == L"stop" || sub == L"kill" || sub == L"ultrareview" || sub == L"update" ||
+                                    sub == L"upgrade")
+                                {
+                                    return {};
+                                }
+                            }
+                            else if (normalizedProvider == CodexProvider)
+                            {
+                                if (sub == L"exec" || sub == L"e" || sub == L"review" || sub == L"login" ||
+                                    sub == L"logout" || sub == L"mcp" || sub == L"plugin" || sub == L"app-server" ||
+                                    sub == L"remote-control" || sub == L"app" || sub == L"completion" || sub == L"update" ||
+                                    sub == L"doctor" || sub == L"sandbox" || sub == L"debug" || sub == L"queue" ||
+                                    sub == L"archive" || sub == L"delete" || sub == L"migrate-rollouts" ||
+                                    sub == L"migrate-nfs-db" || sub == L"unarchive" || sub == L"exec-server" ||
+                                    sub == L"features" || sub == L"help")
+                                {
+                                    return {};
+                                }
+                            }
+                            else if (normalizedProvider == DshProvider)
+                            {
+                                if (sub == L"run" || sub == L"cli" || sub == L"dsh" || sub == L"update" ||
+                                    sub == L"migrate" || sub == L"doctor" || sub == L"safe" || sub == L"version" ||
+                                    sub == L"help" || sub == L"plugin" || sub == L"web" || sub == L"headless")
+                                {
+                                    return {};
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                std::wstring_view rawOpt = token;
+                std::wstring_view inlineVal;
+                bool hasInlineVal = false;
+                if (const auto eq = token.find(L'='); eq != std::wstring_view::npos)
+                {
+                    rawOpt = token.substr(0, eq);
+                    inlineVal = token.substr(eq + 1);
+                    hasInlineVal = true;
+                }
+
+                const auto lowerOpt = toLowerAscii(rawOpt);
+                auto readOptionValue = [&]() -> std::optional<std::wstring_view> {
+                    if (hasInlineVal)
+                    {
+                        return inlineVal;
+                    }
+                    if (i + 1 < argTokens.size())
+                    {
+                        return std::wstring_view{ argTokens[++i] };
+                    }
+                    return std::nullopt;
+                };
+
+                if (normalizedProvider == AgyProvider)
+                {
+                    // Go's flag package accepts both single-dash and double-dash long flags.
+                    std::wstring_view canonOpt = lowerOpt;
+                    if (canonOpt.starts_with(L"--"))
+                    {
+                        canonOpt.remove_prefix(2);
+                    }
+                    else if (canonOpt.starts_with(L"-"))
+                    {
+                        canonOpt.remove_prefix(1);
+                    }
+
+                    if (rejectNonInteractive &&
+                        (canonOpt == L"p" || canonOpt == L"print" || canonOpt == L"prompt" ||
+                         canonOpt == L"hub" || canonOpt == L"h" || canonOpt == L"help" ||
+                         canonOpt == L"v" || canonOpt == L"version"))
+                    {
+                        return {};
+                    }
+
+                    if (canonOpt == L"dangerously-skip-permissions")
+                    {
+                        if (!hasInlineVal)
+                        {
+                            parsed.AgySkipPermissions = true;
+                        }
+                        else if (const auto b = parseGoBoolValue(inlineVal); b.has_value())
+                        {
+                            parsed.AgySkipPermissions = *b;
+                        }
+                    }
+                    else if (canonOpt == L"sandbox")
+                    {
+                        if (!hasInlineVal)
+                        {
+                            parsed.AgySandbox = true;
+                        }
+                        else if (const auto b = parseGoBoolValue(inlineVal); b.has_value())
+                        {
+                            parsed.AgySandbox = *b;
+                        }
+                    }
+                    else if (canonOpt == L"mode")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalAgyMode(*val); !clean.empty())
+                            {
+                                parsed.AgyMode = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (!hasInlineVal &&
+                             (canonOpt == L"add-dir" || canonOpt == L"agent" || canonOpt == L"conversation" ||
+                              canonOpt == L"r" || canonOpt == L"resume" || canonOpt == L"effort" ||
+                              canonOpt == L"hub-port" || canonOpt == L"input-format" || canonOpt == L"json-schema" ||
+                              canonOpt == L"log-file" || canonOpt == L"model" || canonOpt == L"output-format" ||
+                              canonOpt == L"print-timeout" || canonOpt == L"project" ||
+                              canonOpt == L"prompt-interactive" || canonOpt == L"i" || canonOpt == L"settings"))
+                    {
+                        if (i + 1 < argTokens.size())
+                        {
+                            ++i;
+                        }
+                    }
+                }
+                else if (normalizedProvider == ClaudeProvider)
+                {
+                    if (rejectNonInteractive &&
+                        (lowerOpt == L"-p" || lowerOpt == L"--print" ||
+                         lowerOpt == L"-h" || lowerOpt == L"--help" ||
+                         lowerOpt == L"-v" || lowerOpt == L"--version"))
+                    {
+                        return {};
+                    }
+
+                    if (lowerOpt == L"--dangerously-skip-permissions" && !hasInlineVal)
+                    {
+                        parsed.ClaudeSkipPermissions = true;
+                    }
+                    else if (lowerOpt == L"--allow-dangerously-skip-permissions" && !hasInlineVal)
+                    {
+                        parsed.ClaudeAllowSkipPermissions = true;
+                    }
+                    else if (lowerOpt == L"--permission-mode")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalClaudePermissionMode(*val); !clean.empty())
+                            {
+                                parsed.ClaudePermissionMode = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (lowerOpt == L"--restricted" && !hasInlineVal)
+                    {
+                        parsed.ClaudeRestricted = true;
+                    }
+                    else if (lowerOpt == L"--safe-mode" && !hasInlineVal)
+                    {
+                        parsed.ClaudeSafeMode = true;
+                    }
+                    else if (!hasInlineVal)
+                    {
+                        if (lowerOpt == L"--agent" || lowerOpt == L"--agents" || lowerOpt == L"--append-system-prompt" ||
+                            lowerOpt == L"--autocompact" || lowerOpt == L"--debug-file" || lowerOpt == L"--effort" ||
+                            lowerOpt == L"--environment" || lowerOpt == L"--fallback-model" ||
+                            lowerOpt == L"--input-format" || lowerOpt == L"--json-schema" ||
+                            lowerOpt == L"--max-budget-usd" || lowerOpt == L"--model" || lowerOpt == L"-n" ||
+                            lowerOpt == L"--name" || lowerOpt == L"--output-format" ||
+                            lowerOpt == L"--permission-prompts" || lowerOpt == L"--plugin-dir" ||
+                            lowerOpt == L"--plugin-url" || lowerOpt == L"--remote-control-session-name-prefix" ||
+                            lowerOpt == L"--session-id" || lowerOpt == L"--setting-sources" ||
+                            lowerOpt == L"--settings" || lowerOpt == L"--system-prompt" ||
+                            lowerOpt == L"--system-prompt-snapshot" || lowerOpt == L"--tools")
+                        {
+                            if (i + 1 < argTokens.size())
+                            {
+                                ++i;
+                            }
+                        }
+                        else if (lowerOpt == L"-r" || lowerOpt == L"--resume" || lowerOpt == L"-w" ||
+                                 lowerOpt == L"--worktree" || lowerOpt == L"-d" || lowerOpt == L"--debug" ||
+                                 lowerOpt == L"--from-pr" || lowerOpt == L"--remote-control" ||
+                                 lowerOpt == L"--teleport" || lowerOpt == L"--cloud" ||
+                                 lowerOpt == L"--prompt-suggestions")
+                        {
+                            if (i + 1 < argTokens.size() && !argTokens[i + 1].starts_with(L"-"))
+                            {
+                                ++i;
+                            }
+                        }
+                        else if (lowerOpt == L"--add-dir" || lowerOpt == L"--allowedtools" ||
+                                 lowerOpt == L"--allowed-tools" || lowerOpt == L"--disallowedtools" ||
+                                 lowerOpt == L"--disallowed-tools" || lowerOpt == L"--betas" ||
+                                 lowerOpt == L"--file" || lowerOpt == L"--mcp-config")
+                        {
+                            while (i + 1 < argTokens.size() && !argTokens[i + 1].starts_with(L"-"))
+                            {
+                                ++i;
+                            }
+                        }
+                    }
+                }
+                else if (normalizedProvider == CodexProvider)
+                {
+                    if (rejectNonInteractive &&
+                        (lowerOpt == L"-h" || lowerOpt == L"--help" ||
+                         rawOpt == L"-V" || lowerOpt == L"--version"))
+                    {
+                        return {};
+                    }
+
+                    if ((lowerOpt == L"--dangerously-bypass-approvals-and-sandbox" || lowerOpt == L"--yolo") && !hasInlineVal)
+                    {
+                        parsed.CodexBypassAll = true;
+                    }
+                    else if (lowerOpt == L"--dangerously-bypass-hook-trust" && !hasInlineVal)
+                    {
+                        parsed.CodexBypassHookTrust = true;
+                    }
+                    else if (lowerOpt == L"--approve-for-me" && !hasInlineVal)
+                    {
+                        parsed.CodexApproveForMe = true;
+                    }
+                    else if (lowerOpt == L"--full-auto" && !hasInlineVal)
+                    {
+                        parsed.CodexFullAuto = true;
+                    }
+                    else if (rawOpt == L"-s" || lowerOpt == L"--sandbox")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalCodexSandbox(*val); !clean.empty())
+                            {
+                                parsed.CodexSandbox = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (rawOpt == L"-a" || lowerOpt == L"--ask-for-approval")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalCodexApproval(*val); !clean.empty())
+                            {
+                                parsed.CodexApproval = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (!hasInlineVal &&
+                             (rawOpt == L"-c" || lowerOpt == L"--config" || lowerOpt == L"--enable" ||
+                              lowerOpt == L"--disable" || lowerOpt == L"--remote" ||
+                              lowerOpt == L"--remote-auth-token-env" || lowerOpt == L"--env" ||
+                              rawOpt == L"-i" || lowerOpt == L"--image" || rawOpt == L"-m" ||
+                              lowerOpt == L"--model" || lowerOpt == L"--local-provider" ||
+                              rawOpt == L"-p" || lowerOpt == L"--profile" || rawOpt == L"-C" ||
+                              lowerOpt == L"--cd" || lowerOpt == L"--add-dir"))
+                    {
+                        if (i + 1 < argTokens.size())
+                        {
+                            ++i;
+                        }
+                    }
+                }
+                else if (normalizedProvider == DshProvider)
+                {
+                    if (rejectNonInteractive &&
+                        (lowerOpt == L"-p" || lowerOpt == L"--print" ||
+                         rawOpt == L"-V" || lowerOpt == L"--version" ||
+                         lowerOpt == L"-h" || lowerOpt == L"--help" ||
+                         lowerOpt == L"--dump-config" || lowerOpt == L"--dump-default-config" ||
+                         lowerOpt == L"--dump-config-schema"))
+                    {
+                        return {};
+                    }
+
+                    if (lowerOpt == L"--permission-mode")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalDshPermissionMode(*val); !clean.empty())
+                            {
+                                parsed.DshPermissionMode = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (lowerOpt == L"--profile")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalDshProfileName(*val); !clean.empty())
+                            {
+                                parsed.DshProfile = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (lowerOpt == L"--backend")
+                    {
+                        if (const auto val = readOptionValue(); val.has_value())
+                        {
+                            if (auto clean = canonicalDshBackendId(*val); !clean.empty())
+                            {
+                                parsed.DshBackend = std::move(clean);
+                            }
+                        }
+                    }
+                    else if (!hasInlineVal)
+                    {
+                        if (lowerOpt == L"--from-default-profile" || lowerOpt == L"--patch" ||
+                            lowerOpt == L"--host" || lowerOpt == L"--port")
+                        {
+                            if (i + 1 < argTokens.size())
+                            {
+                                ++i;
+                            }
+                        }
+                        else if (lowerOpt == L"--resume")
+                        {
+                            if (i + 1 < argTokens.size() && !argTokens[i + 1].starts_with(L"-"))
+                            {
+                                ++i;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return parsed;
+        }
+
+        std::wstring formatCanonicalLaunchFlags(const std::wstring_view normalizedProvider, const ParsedLaunchFlags& parsed)
+        {
+            std::wstring out;
+            auto appendPart = [&](const std::wstring_view part) {
+                if (part.empty())
+                {
+                    return;
+                }
+                if (!out.empty())
+                {
+                    out.push_back(L' ');
+                }
+                out.append(part);
+            };
+
+            if (normalizedProvider == AgyProvider)
+            {
+                if (parsed.AgySkipPermissions)
+                {
+                    appendPart(L"--dangerously-skip-permissions");
+                }
+                if (!parsed.AgyMode.empty())
+                {
+                    appendPart(L"--mode");
+                    appendPart(parsed.AgyMode);
+                }
+                if (parsed.AgySandbox)
+                {
+                    appendPart(L"--sandbox");
+                }
+            }
+            else if (normalizedProvider == ClaudeProvider)
+            {
+                if (parsed.ClaudeSkipPermissions)
+                {
+                    appendPart(L"--dangerously-skip-permissions");
+                }
+                if (parsed.ClaudeAllowSkipPermissions)
+                {
+                    appendPart(L"--allow-dangerously-skip-permissions");
+                }
+                if (!parsed.ClaudePermissionMode.empty())
+                {
+                    appendPart(L"--permission-mode");
+                    appendPart(parsed.ClaudePermissionMode);
+                }
+                if (parsed.ClaudeRestricted)
+                {
+                    appendPart(L"--restricted");
+                }
+                if (parsed.ClaudeSafeMode)
+                {
+                    appendPart(L"--safe-mode");
+                }
+            }
+            else if (normalizedProvider == CodexProvider)
+            {
+                if (parsed.CodexBypassAll)
+                {
+                    appendPart(L"--dangerously-bypass-approvals-and-sandbox");
+                }
+                if (parsed.CodexBypassHookTrust)
+                {
+                    appendPart(L"--dangerously-bypass-hook-trust");
+                }
+                if (parsed.CodexApproveForMe)
+                {
+                    appendPart(L"--approve-for-me");
+                }
+                if (parsed.CodexFullAuto)
+                {
+                    appendPart(L"--full-auto");
+                }
+                if (!parsed.CodexSandbox.empty())
+                {
+                    appendPart(L"--sandbox");
+                    appendPart(parsed.CodexSandbox);
+                }
+                if (!parsed.CodexApproval.empty())
+                {
+                    appendPart(L"--ask-for-approval");
+                    appendPart(parsed.CodexApproval);
+                }
+            }
+            else if (normalizedProvider == DshProvider)
+            {
+                if (!parsed.DshPermissionMode.empty())
+                {
+                    appendPart(L"--permission-mode");
+                    appendPart(parsed.DshPermissionMode);
+                }
+                if (!parsed.DshProfile.empty())
+                {
+                    appendPart(L"--profile");
+                    appendPart(parsed.DshProfile);
+                }
+                if (!parsed.DshBackend.empty())
+                {
+                    appendPart(L"--backend");
+                    appendPart(parsed.DshBackend);
+                }
+            }
+            return out;
+        }
+
         winrt::hstring buildShellWrappedCommandline(const std::wstring_view provider,
                                                     const std::wstring_view normalizedId,
+                                                    const std::wstring_view rawLaunchFlags,
                                                     const std::wstring_view originalShellCommandline,
                                                     const std::wstring_view resolvedCliPath,
                                                     const CapturedEnvironment& capturedEnvironment)
@@ -682,45 +1601,90 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 return {};
             }
 
+            const auto normalizedProvider = toLowerAscii(provider);
+            const auto flagTokens = splitCommandTokens(rawLaunchFlags);
+            const auto parsedFlags = parseProviderLaunchFlags(normalizedProvider, flagTokens, false);
+            const auto canonicalFlags = formatCanonicalLaunchFlags(normalizedProvider, parsedFlags);
+
+            auto safeEnv = SanitizeCapturedEnvironment(normalizedProvider, capturedEnvironment);
+
             std::wstring_view commandName;
             std::wstring resumeArgs;
-            if (provider == ClaudeProvider)
+            if (normalizedProvider == ClaudeProvider)
             {
                 commandName = ClaudeProvider;
-                resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
+                resumeArgs = canonicalFlags.empty() ?
+                                 fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId) :
+                                 fmt::format(FMT_COMPILE(L"{} --resume {}"), canonicalFlags, normalizedId);
             }
-            else if (provider == CodexProvider)
+            else if (normalizedProvider == CodexProvider)
             {
                 commandName = CodexProvider;
-                resumeArgs = fmt::format(FMT_COMPILE(L"resume {}"), normalizedId);
+                resumeArgs = canonicalFlags.empty() ?
+                                 fmt::format(FMT_COMPILE(L"resume {}"), normalizedId) :
+                                 fmt::format(FMT_COMPILE(L"resume {} {}"), canonicalFlags, normalizedId);
             }
-            else if (provider == AgyProvider)
+            else if (normalizedProvider == AgyProvider)
             {
                 commandName = AgyProvider;
-                resumeArgs = fmt::format(FMT_COMPILE(L"--conversation {}"), normalizedId);
+                resumeArgs = canonicalFlags.empty() ?
+                                 fmt::format(FMT_COMPILE(L"--conversation {}"), normalizedId) :
+                                 fmt::format(FMT_COMPILE(L"{} --conversation {}"), canonicalFlags, normalizedId);
             }
-            else if (provider == DshProvider)
+            else if (normalizedProvider == DshProvider)
             {
+                // Interactive dsh-tui honors DSH_PERMISSION_MODE via environment (not a
+                // TUI CLI flag — passing an unknown `--permission-mode <value>` to the
+                // TUI launcher would treat `<value>` as an initial prompt).
+                if (!parsedFlags.DshPermissionMode.empty())
+                {
+                    safeEnv.insert_or_assign(L"DSH_PERMISSION_MODE", parsedFlags.DshPermissionMode);
+                }
+
                 const auto cliBase = lowerBaseExeName(resolvedCliPath);
                 if (cliBase == L"dsh")
                 {
                     commandName = L"dsh";
-                    resumeArgs = fmt::format(FMT_COMPILE(L"tui --resume {}"), normalizedId);
-                }
-                else if (cliBase == L"dsht")
-                {
-                    commandName = L"dsht";
-                    resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
-                }
-                else if (cliBase == L"dst")
-                {
-                    commandName = L"dst";
-                    resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
+                    if (!parsedFlags.DshProfile.empty())
+                    {
+                        resumeArgs = fmt::format(FMT_COMPILE(L"--profile {} --resume {}"), parsedFlags.DshProfile, normalizedId);
+                    }
+                    else
+                    {
+                        resumeArgs = fmt::format(FMT_COMPILE(L"tui --resume {}"), normalizedId);
+                    }
                 }
                 else
                 {
-                    commandName = L"dsh-tui";
-                    resumeArgs = fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId);
+                    if (cliBase == L"dsht")
+                    {
+                        commandName = L"dsht";
+                    }
+                    else if (cliBase == L"dst")
+                    {
+                        commandName = L"dst";
+                    }
+                    else
+                    {
+                        commandName = L"dsh-tui";
+                    }
+
+                    std::wstring dshPrefix;
+                    if (!parsedFlags.DshProfile.empty())
+                    {
+                        dshPrefix = fmt::format(FMT_COMPILE(L"--profile {}"), parsedFlags.DshProfile);
+                    }
+                    if (!parsedFlags.DshBackend.empty())
+                    {
+                        if (!dshPrefix.empty())
+                        {
+                            dshPrefix.push_back(L' ');
+                        }
+                        dshPrefix.append(fmt::format(FMT_COMPILE(L"--backend {}"), parsedFlags.DshBackend));
+                    }
+                    resumeArgs = dshPrefix.empty() ?
+                                     fmt::format(FMT_COMPILE(L"--resume {}"), normalizedId) :
+                                     fmt::format(FMT_COMPILE(L"{} --resume {}"), dshPrefix, normalizedId);
                 }
             }
             else
@@ -728,7 +1692,6 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
                 return {};
             }
 
-            const auto safeEnv = SanitizeCapturedEnvironment(provider, capturedEnvironment);
             const auto shellPrefix = formatShellPrefix(*parsedShell);
             const auto shellBase = lowerBaseExeName(parsedShell->Executable);
             if (shellBase == L"pwsh" || shellBase == L"powershell")
@@ -887,6 +1850,99 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         }
     }
 
+    winrt::hstring ExtractLaunchFlags(const std::wstring_view provider, const std::wstring_view processCommandLine)
+    {
+        const auto normalizedProvider = toLowerAscii(provider);
+        if (!IsSupportedAutoResumeProvider(normalizedProvider) || processCommandLine.empty())
+        {
+            return {};
+        }
+
+        const auto argTokens = extractProviderArgTokens(normalizedProvider, processCommandLine);
+        if (argTokens.empty())
+        {
+            return {};
+        }
+
+        const auto parsed = parseProviderLaunchFlags(normalizedProvider, argTokens, true);
+        return winrt::hstring{ formatCanonicalLaunchFlags(normalizedProvider, parsed) };
+    }
+
+    winrt::hstring ExtractLaunchFlagsForProcessTree(
+        const std::wstring_view provider,
+        const std::span<const WorkspaceListeningPorts::RunningAgentCommand> runningCommands)
+    {
+        const auto normalizedProvider = toLowerAscii(provider);
+        if (!IsSupportedAutoResumeProvider(normalizedProvider) || runningCommands.empty())
+        {
+            return {};
+        }
+
+        std::vector<const WorkspaceListeningPorts::RunningAgentCommand*> matching;
+        matching.reserve(runningCommands.size());
+        for (const auto& cmd : runningCommands)
+        {
+            if (toLowerAscii(cmd.Provider) == normalizedProvider)
+            {
+                matching.push_back(&cmd);
+            }
+        }
+        if (matching.empty())
+        {
+            return {};
+        }
+
+        std::sort(matching.begin(), matching.end(), [](const auto* left, const auto* right) noexcept {
+            if (left->Depth != right->Depth)
+            {
+                return left->Depth < right->Depth;
+            }
+            return left->ProcessId < right->ProcessId;
+        });
+
+        // Follow only the top-level interactive launch chain (shallowest matching
+        // agent process(es) and their direct parent->child wrapper/binary descendants)
+        // so an unrelated child invocation spawned from a tool call cannot escalate
+        // the interactive session's permission flags.
+        const auto minDepth = matching.front()->Depth;
+        std::unordered_set<uint32_t> chainPids;
+        std::vector<const WorkspaceListeningPorts::RunningAgentCommand*> launchChain;
+        launchChain.reserve(matching.size());
+        for (const auto* cmd : matching)
+        {
+            if (cmd->Depth == minDepth || (cmd->ParentProcessId != 0 && chainPids.contains(cmd->ParentProcessId)))
+            {
+                if (cmd->ProcessId != 0)
+                {
+                    chainPids.insert(cmd->ProcessId);
+                }
+                launchChain.push_back(cmd);
+            }
+        }
+
+        for (const auto* cmd : launchChain)
+        {
+            if (auto flags = ExtractLaunchFlags(normalizedProvider, cmd->CommandLine); !flags.empty())
+            {
+                return flags;
+            }
+        }
+        return {};
+    }
+
+    winrt::hstring SanitizeLaunchFlags(const std::wstring_view provider, const std::wstring_view rawLaunchFlags)
+    {
+        const auto normalizedProvider = toLowerAscii(provider);
+        if (!IsSupportedAutoResumeProvider(normalizedProvider) || rawLaunchFlags.empty())
+        {
+            return {};
+        }
+
+        const auto tokens = splitCommandTokens(rawLaunchFlags);
+        const auto parsed = parseProviderLaunchFlags(normalizedProvider, tokens, false);
+        return winrt::hstring{ formatCanonicalLaunchFlags(normalizedProvider, parsed) };
+    }
+
     winrt::hstring BuildInteractiveCodexResumeCommandline(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                                           const std::wstring_view defaultShellCommandline,
                                                           const std::wstring_view commandProcessorPath,
@@ -906,7 +1962,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
 
         if (!defaultShellCommandline.empty())
         {
-            if (auto wrapped = buildShellWrappedCommandline(CodexProvider, normalizedId, defaultShellCommandline, resolvedCliPath, capturedEnvironment);
+            if (auto wrapped = buildShellWrappedCommandline(CodexProvider, normalizedId, {}, defaultShellCommandline, resolvedCliPath, capturedEnvironment);
                 !wrapped.empty())
             {
                 return wrapped;
@@ -959,7 +2015,7 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         }
 
         const auto normalizedId = NormalizeSessionId(info.Provider, info.SessionId);
-        return buildShellWrappedCommandline(info.Provider, normalizedId, originalShellCommandline, resolvedCliPath, capturedEnvironment);
+        return buildShellWrappedCommandline(info.Provider, normalizedId, info.LaunchFlags, originalShellCommandline, resolvedCliPath, capturedEnvironment);
     }
 
     winrt::hstring ResolveSystemCommandProcessorPath() noexcept
@@ -1273,7 +2329,8 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> CollectAutoResumeEntries(
         const std::vector<LivePaneInfo>& livePanes,
         const std::unordered_map<winrt::guid, TrackedAgentSession>& trackedSessions,
-        const std::unordered_map<uint32_t, std::vector<std::wstring>>& runningAgentsByRootPid)
+        const std::unordered_map<uint32_t, std::vector<std::wstring>>& runningAgentsByRootPid,
+        const WorkspaceListeningPorts::RunningAgentCommandsByRoot& runningAgentCommandsByRootPid)
     {
         std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> entries;
         if (livePanes.empty() || trackedSessions.empty() || runningAgentsByRootPid.empty())
@@ -1324,6 +2381,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             info.RequiresConfirmation = false;
             info.AutoResume = true;
             info.TranscriptPath = winrt::hstring{ tracked.TranscriptPath };
+            if (const auto cmdIt = runningAgentCommandsByRootPid.find(pane.RootProcessId);
+                cmdIt != runningAgentCommandsByRootPid.end())
+            {
+                info.LaunchFlags = ExtractLaunchFlagsForProcessTree(tracked.Provider, cmdIt->second);
+            }
 
             if (IsSupportedAutoResume(info))
             {
@@ -1780,7 +2842,8 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         const std::vector<LivePaneInfo>& livePanes,
         const std::unordered_map<uint32_t, std::vector<uint32_t>>& runningAgentPidsByRootPid,
         const DshMountState& mountState,
-        const std::filesystem::path& dshHomeDir)
+        const std::filesystem::path& dshHomeDir,
+        const WorkspaceListeningPorts::RunningAgentCommandsByRoot& runningAgentCommandsByRootPid)
     {
         std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> entries;
         if (livePanes.empty() || runningAgentPidsByRootPid.empty())
@@ -1850,6 +2913,11 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
             info.WorkingDirectory = winrt::hstring{ workingDir };
             info.RequiresConfirmation = false;
             info.AutoResume = true;
+            if (const auto cmdIt = runningAgentCommandsByRootPid.find(pane.RootProcessId);
+                cmdIt != runningAgentCommandsByRootPid.end())
+            {
+                info.LaunchFlags = ExtractLaunchFlagsForProcessTree(DshProvider, cmdIt->second);
+            }
 
             if (IsSupportedAutoResume(info))
             {

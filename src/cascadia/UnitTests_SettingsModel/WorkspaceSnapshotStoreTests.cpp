@@ -268,6 +268,18 @@ namespace SettingsModelUnitTests
             VERIFY_IS_FALSE(static_cast<bool>(WorkspaceSnapshotValidator::Validate(snapshot, true)));
 
             snapshot = _snapshot();
+            AgentResumeInfo flaggedResume{};
+            flaggedResume.Version = 1;
+            flaggedResume.WorkspaceId = snapshot.WorkspaceId();
+            flaggedResume.Provider = L"codex";
+            flaggedResume.SessionId = L"12345678-1234-1234-1234-123456789abc";
+            flaggedResume.WorkingDirectory = L"C:\\src\\repo";
+            flaggedResume.RequiresConfirmation = true;
+            flaggedResume.LaunchFlags = L"--dangerously-bypass-approvals-and-sandbox";
+            snapshot.AgentResumeEntries(winrt::single_threaded_vector<AgentResumeInfo>({ flaggedResume }));
+            VERIFY_IS_FALSE(static_cast<bool>(WorkspaceSnapshotValidator::Validate(snapshot, true)));
+
+            snapshot = _snapshot();
             auto binding = _gitBinding();
             binding.WorktreePath(winrt::hstring{ unsafePath });
             snapshot.RootDirectory(winrt::hstring{ unsafePath });

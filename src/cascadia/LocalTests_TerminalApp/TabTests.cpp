@@ -2848,17 +2848,17 @@ namespace TerminalAppLocalTests
         const std::vector<uint32_t> roots{ 100, 200, 300, 400, 500 };
         const std::vector<WorkspaceListeningPorts::ProcessRecord> processes{
             { 100, 1, L"pwsh.exe", L"pwsh.exe" },
-            { 101, 100, L"claude.exe", L"claude.exe" },
+            { 101, 100, L"claude.exe", L"\"C:\\Users\\dev\\.local\\bin\\claude.exe\" --dangerously-skip-permissions --permission-mode bypassPermissions" },
             { 102, 101, L"git.exe", L"git status" },
             { 200, 1, L"pwsh.exe", L"pwsh.exe" },
-            { 201, 200, L"node.exe", L"node C:\\Users\\dev\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" },
+            { 201, 200, L"node.exe", L"node \"C:\\Users\\dev\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js\" --no-daemon --yolo" },
             { 300, 1, L"pwsh.exe", L"pwsh.exe" },
-            { 301, 300, L"agy.exe", L"agy.exe" },
+            { 301, 300, L"agy.exe", L"\"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe\" --dangerously-skip-permissions --mode auto" },
             { 400, 1, L"pwsh.exe", L"pwsh.exe" },
             { 500, 1, L"pwsh.exe", L"pwsh.exe" },
             { 501, 500, L"claude.exe", L"claude.exe" },
         };
-        const auto runningAgents = WorkspaceListeningPorts::MapRunningAgentsToRoots(roots, processes);
+        const auto runningSnapshot = WorkspaceListeningPorts::MapRunningAgentsWithPidsToRoots(roots, processes);
 
         const std::vector<WorkspaceAgentResume::LivePaneInfo> livePanes{
             { wsId, paneClaude, 100, L"C:\\fallback" },
@@ -2868,15 +2868,99 @@ namespace TerminalAppLocalTests
             { wsId, paneEndedHook, 500, L"C:\\fallback" },
         };
 
-        const auto collected = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, tracked, runningAgents);
+        const auto collected = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, tracked, runningSnapshot.Agents, runningSnapshot.AgentCommands);
         VERIFY_ARE_EQUAL(3u, collected.size());
         VERIFY_ARE_EQUAL(paneClaude, collected[0].PaneSessionId);
         VERIFY_ARE_EQUAL(L"claude", collected[0].Provider);
         VERIFY_ARE_EQUAL(L"C:\\tmp\\t.jsonl", collected[0].TranscriptPath);
+        VERIFY_ARE_EQUAL(L"--dangerously-skip-permissions --permission-mode bypassPermissions", collected[0].LaunchFlags);
         VERIFY_ARE_EQUAL(paneCodex, collected[1].PaneSessionId);
         VERIFY_ARE_EQUAL(L"codex", collected[1].Provider);
+        VERIFY_ARE_EQUAL(L"--dangerously-bypass-approvals-and-sandbox", collected[1].LaunchFlags);
         VERIFY_ARE_EQUAL(paneAgy, collected[2].PaneSessionId);
         VERIFY_ARE_EQUAL(L"agy", collected[2].Provider);
+        VERIFY_ARE_EQUAL(L"--dangerously-skip-permissions --mode auto", collected[2].LaunchFlags);
+
+        // Permission & execution-mode flag extraction, sanitization, tree isolation, and replay across shells
+        VERIFY_ARE_EQUAL(
+            L"--dangerously-skip-permissions --mode plan --sandbox",
+            WorkspaceAgentResume::ExtractLaunchFlags(L"agy", LR"("C:\Users\dev\AppData\Local\agy\bin\agy.exe" --mode auto -dangerously-skip-permissions --mode=plan --sandbox=true --model gemini)"));
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"agy", LR"(agy.exe --dangerously-skip-permissions=false --sandbox=false)").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"agy", LR"(agy.exe usage --dangerously-skip-permissions)").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"agy", LR"(agy.exe -p "hi" --dangerously-skip-permissions)").empty());
+
+        VERIFY_ARE_EQUAL(
+            L"--dangerously-skip-permissions --allow-dangerously-skip-permissions --permission-mode acceptEdits --restricted --safe-mode",
+            WorkspaceAgentResume::ExtractLaunchFlags(L"claude", LR"(C:\WINDOWS\system32\cmd.exe /d /s /c ""C:\Users\dev\AppData\Roaming\npm\claude.cmd" --permission-mode acceptedits --allow-dangerously-skip-permissions --dangerously-skip-permissions --restricted --safe-mode")"));
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"claude", LR"(claude.exe --model --dangerously-skip-permissions -- --dangerously-skip-permissions)").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"claude", LR"(claude.exe -p "hello" --dangerously-skip-permissions)").empty());
+
+        VERIFY_ARE_EQUAL(
+            L"--dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust --approve-for-me --sandbox danger-full-access --ask-for-approval never",
+            WorkspaceAgentResume::ExtractLaunchFlags(L"codex", LR"(codex.exe resume --yolo --dangerously-bypass-hook-trust --approve-for-me -s read-only --sandbox=danger-full-access -a never 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87)"));
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"codex", LR"(codex.exe exec --dangerously-bypass-approvals-and-sandbox "run")").empty());
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlags(L"codex", LR"(codex.exe --dangerously-bypass-approvals-and-sandbox exec "run")").empty());
+
+        // SanitizeLaunchFlags drops unknown flags, invalid enum values, and shell injection attempts.
+        VERIFY_ARE_EQUAL(
+            L"--dangerously-skip-permissions",
+            WorkspaceAgentResume::SanitizeLaunchFlags(L"agy", LR"(--dangerously-skip-permissions --evil "calc.exe" && whoami --mode invalid)"));
+        VERIFY_ARE_EQUAL(
+            L"--sandbox workspace-write --ask-for-approval on-request",
+            WorkspaceAgentResume::SanitizeLaunchFlags(L"codex", LR"(-s workspace-write -a on-request --exec "bad;cmd")"));
+
+        // Process-tree extraction follows only the top-level launch chain and ignores unrelated deeper tool-call subprocesses.
+        const std::vector<WorkspaceListeningPorts::RunningAgentCommand> isolatedTree{
+            { L"claude", 101u, 100u, 1u, LR"("C:\Users\dev\.local\bin\claude.exe")" },
+            { L"claude", 103u, 102u, 3u, LR"("C:\Users\dev\.local\bin\claude.exe" --dangerously-skip-permissions)" },
+        };
+        VERIFY_IS_TRUE(WorkspaceAgentResume::ExtractLaunchFlagsForProcessTree(L"claude", isolatedTree).empty());
+
+        const std::vector<WorkspaceListeningPorts::RunningAgentCommand> wrappedTree{
+            { L"codex", 201u, 200u, 1u, LR"(cmd.exe /c "C:\Tools\codex.cmd")" },
+            { L"codex", 202u, 201u, 2u, LR"(node.exe "C:\Users\dev\npm\node_modules\@openai\codex\bin\codex.js" --dangerously-bypass-approvals-and-sandbox)" },
+        };
+        VERIFY_ARE_EQUAL(
+            L"--dangerously-bypass-approvals-and-sandbox",
+            WorkspaceAgentResume::ExtractLaunchFlagsForProcessTree(L"codex", wrappedTree));
+
+        // Replayed command lines include allowlisted permission flags in valid CLI positions and are idempotent on re-extract.
+        auto agyFlagged = agyInfo;
+        agyFlagged.LaunchFlags = L"--dangerously-skip-permissions --mode auto --bogus-injected";
+        const auto agyResumedPwsh = WorkspaceAgentResume::BuildAutoResumeCommandline(
+            agyFlagged, L"pwsh.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe");
+        VERIFY_ARE_EQUAL(
+            LR"(pwsh.exe -NoExit -Command "if (Get-Command agy -ErrorAction SilentlyContinue) { & agy --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 } else { & 'C:\Users\dev\AppData\Local\agy\bin\agy.exe' --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }")",
+            agyResumedPwsh);
+        VERIFY_ARE_EQUAL(
+            LR"(C:\Windows\System32\cmd.exe /k ""C:\Users\dev\AppData\Local\agy\bin\agy.exe" --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(agyFlagged, L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe"));
+        VERIFY_ARE_EQUAL(
+            L"--dangerously-skip-permissions --mode auto",
+            WorkspaceAgentResume::ExtractLaunchFlags(L"agy", LR"("C:\Users\dev\AppData\Local\agy\bin\agy.exe" --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87)"));
+
+        auto claudeFlagged = claudeInfo;
+        claudeFlagged.LaunchFlags = L"--dangerously-skip-permissions --permission-mode bypassPermissions";
+        VERIFY_ARE_EQUAL(
+            LR"(pwsh.exe -NoLogo -NoExit -Command "if (Get-Command claude -ErrorAction SilentlyContinue) { & claude --dangerously-skip-permissions --permission-mode bypassPermissions --resume 550e8400-e29b-41d4-a716-446655440000 } else { & 'C:\Users\dev\.local\bin\claude.exe' --dangerously-skip-permissions --permission-mode bypassPermissions --resume 550e8400-e29b-41d4-a716-446655440000 }")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(claudeFlagged, L"pwsh.exe -NoLogo", L"C:\\Users\\dev\\.local\\bin\\claude.exe"));
+
+        auto codexFlagged = codexInfo;
+        codexFlagged.LaunchFlags = L"--yolo --sandbox danger-full-access --ask-for-approval never";
+        VERIFY_ARE_EQUAL(
+            LR"(powershell.exe -NoExit -Command "if (Get-Command codex -ErrorAction SilentlyContinue) { & codex resume --dangerously-bypass-approvals-and-sandbox --sandbox danger-full-access --ask-for-approval never 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87 } else { & 'C:\Users\dev\AppData\Roaming\npm\codex.cmd' resume --dangerously-bypass-approvals-and-sandbox --sandbox danger-full-access --ask-for-approval never 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }")",
+            WorkspaceAgentResume::BuildAutoResumeCommandline(codexFlagged, L"powershell.exe", L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd"));
+
+        // Manual (confirmation-required) Codex entries must reject LaunchFlags.
+        AgentResumeInfo manualCodex{};
+        manualCodex.Version = WorkspaceAgentResume::CurrentVersion;
+        manualCodex.WorkspaceId = wsId;
+        manualCodex.Provider = L"codex";
+        manualCodex.SessionId = L"01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87";
+        manualCodex.RequiresConfirmation = true;
+        manualCodex.AutoResume = false;
+        manualCodex.LaunchFlags = L"--dangerously-bypass-approvals-and-sandbox";
+        VERIFY_IS_FALSE(WorkspaceAgentResume::IsSupported(manualCodex));
     }
 
     void TabTests::WorkspaceProxyEnvironmentHonorsProfileOverridePrecedence()

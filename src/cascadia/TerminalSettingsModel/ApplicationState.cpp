@@ -41,6 +41,7 @@ static constexpr std::string_view AgentResumeRequiresConfirmationKey{ "requiresC
 static constexpr std::string_view AgentResumePaneSessionIdKey{ "paneSessionId" };
 static constexpr std::string_view AgentResumeAutoResumeKey{ "autoResume" };
 static constexpr std::string_view AgentResumeTranscriptPathKey{ "transcriptPath" };
+static constexpr std::string_view AgentResumeLaunchFlagsKey{ "launchFlags" };
 static constexpr std::string_view WorkspaceSnapshotSourceWorkspaceIdKey{ "workspaceId" };
 static constexpr std::string_view WorkspaceSnapshotSourceSnapshotIdKey{ "snapshotId" };
 static constexpr std::string_view WorkspaceSnapshotSourceRevisionKey{ "revision" };
@@ -86,6 +87,7 @@ namespace Microsoft::Terminal::Settings::Model::JsonUtils
             GetValueForKey(json, AgentResumePaneSessionIdKey, info.PaneSessionId);
             GetValueForKey(json, AgentResumeAutoResumeKey, info.AutoResume);
             GetValueForKey(json, AgentResumeTranscriptPathKey, info.TranscriptPath);
+            GetValueForKey(json, AgentResumeLaunchFlagsKey, info.LaunchFlags);
             return info;
         }
 
@@ -114,6 +116,10 @@ namespace Microsoft::Terminal::Settings::Model::JsonUtils
             if (!val.TranscriptPath.empty())
             {
                 SetValueForKey(json, AgentResumeTranscriptPathKey, val.TranscriptPath);
+            }
+            if (!val.LaunchFlags.empty())
+            {
+                SetValueForKey(json, AgentResumeLaunchFlagsKey, val.LaunchFlags);
             }
             return json;
         }

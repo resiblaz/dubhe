@@ -203,6 +203,16 @@ namespace TerminalAppUnitTests
         VERIFY_IS_FALSE(runningAgents.contains(500));
         VERIFY_IS_TRUE(runningAgents.contains(600));
         VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, runningAgents.at(600).front());
+
+        const auto snapshotWithCommands = Ports::MapRunningAgentsWithPidsToRoots(roots, processes);
+        VERIFY_IS_FALSE(snapshotWithCommands.AgentCommands.contains(500));
+        VERIFY_IS_TRUE(snapshotWithCommands.AgentCommands.contains(600));
+        VERIFY_ARE_EQUAL(static_cast<size_t>(1), snapshotWithCommands.AgentCommands.at(600).size());
+        VERIFY_ARE_EQUAL(std::wstring{ L"agy" }, snapshotWithCommands.AgentCommands.at(600).front().Provider);
+        VERIFY_ARE_EQUAL(601u, snapshotWithCommands.AgentCommands.at(600).front().ProcessId);
+        VERIFY_ARE_EQUAL(600u, snapshotWithCommands.AgentCommands.at(600).front().ParentProcessId);
+        VERIFY_ARE_EQUAL(static_cast<size_t>(1), snapshotWithCommands.AgentCommands.at(600).front().Depth);
+        VERIFY_IS_TRUE(snapshotWithCommands.AgentCommands.at(600).front().CommandLine.find(L"--conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87") != std::wstring::npos);
     }
 
     void WorkspaceListeningPortsTests::DetectsDeepSeekHarnessAndMapsAgentPids()

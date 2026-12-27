@@ -275,7 +275,11 @@ namespace winrt::TerminalApp::implementation
                 std::unordered_set<winrt::guid> coveredPaneSessions;
                 if (!trackedSessions.empty())
                 {
-                    auto autoEntries = WorkspaceAgentResume::CollectAutoResumeEntries(livePanes, trackedSessions, runningSnapshot.Agents);
+                    auto autoEntries = WorkspaceAgentResume::CollectAutoResumeEntries(
+                        livePanes,
+                        trackedSessions,
+                        runningSnapshot.Agents,
+                        runningSnapshot.AgentCommands);
                     for (const auto& entry : autoEntries)
                     {
                         coveredPaneSessions.insert(entry.PaneSessionId);
@@ -296,7 +300,12 @@ namespace winrt::TerminalApp::implementation
                             dshCandidates.push_back(pane);
                         }
                     }
-                    auto dshEntries = WorkspaceAgentResume::CollectDshAutoResumeEntries(dshCandidates, runningSnapshot.AgentPids, dshMountState);
+                    auto dshEntries = WorkspaceAgentResume::CollectDshAutoResumeEntries(
+                        dshCandidates,
+                        runningSnapshot.AgentPids,
+                        dshMountState,
+                        {},
+                        runningSnapshot.AgentCommands);
                     agentResumeEntries.insert(agentResumeEntries.end(),
                                               std::make_move_iterator(dshEntries.begin()),
                                               std::make_move_iterator(dshEntries.end()));

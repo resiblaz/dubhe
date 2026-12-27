@@ -295,6 +295,7 @@ namespace SettingsModelUnitTests
         autoResumeInfo.RequiresConfirmation = false;
         autoResumeInfo.AutoResume = true;
         autoResumeInfo.TranscriptPath = L"C:\\tmp\\claude.jsonl";
+        autoResumeInfo.LaunchFlags = L"--dangerously-skip-permissions --permission-mode bypassPermissions";
         layout.AgentResumeEntries(winrt::single_threaded_vector<AgentResumeInfo>({ resumeInfo, autoResumeInfo }));
         WorkspaceSnapshotSourceInfo firstSource{};
         firstSource.WorkspaceId = firstId;
@@ -338,6 +339,7 @@ namespace SettingsModelUnitTests
         VERIFY_IS_TRUE(restoredResumeInfo.RequiresConfirmation);
         VERIFY_IS_FALSE(restoredResumeInfo.AutoResume);
         VERIFY_ARE_EQUAL(winrt::guid{}, restoredResumeInfo.PaneSessionId);
+        VERIFY_IS_TRUE(restoredResumeInfo.LaunchFlags.empty());
         const auto restoredAutoInfo = restored.AgentResumeEntries().GetAt(1);
         VERIFY_ARE_EQUAL(firstId, restoredAutoInfo.WorkspaceId);
         VERIFY_ARE_EQUAL(autoPaneId, restoredAutoInfo.PaneSessionId);
@@ -346,6 +348,7 @@ namespace SettingsModelUnitTests
         VERIFY_IS_TRUE(restoredAutoInfo.AutoResume);
         VERIFY_IS_FALSE(restoredAutoInfo.RequiresConfirmation);
         VERIFY_ARE_EQUAL(L"C:\\tmp\\claude.jsonl", restoredAutoInfo.TranscriptPath);
+        VERIFY_ARE_EQUAL(L"--dangerously-skip-permissions --permission-mode bypassPermissions", restoredAutoInfo.LaunchFlags);
         VERIFY_IS_NOT_NULL(restored.WorkspaceSnapshotSources());
         VERIFY_ARE_EQUAL(2u, restored.WorkspaceSnapshotSources().Size());
         const auto restoredFirstSource = restored.WorkspaceSnapshotSources().GetAt(0);

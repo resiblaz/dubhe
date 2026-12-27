@@ -15,6 +15,8 @@
 
 #include <winrt/Microsoft.Terminal.Settings.Model.h>
 
+#include "WorkspaceListeningPorts.h"
+
 namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
 {
     inline constexpr uint32_t CurrentVersion{ 1 };
@@ -121,6 +123,12 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     CapturedEnvironment FindTrackedEnvironment(const Microsoft::Terminal::Settings::Model::AgentResumeInfo& info,
                                                const std::unordered_map<winrt::guid, TrackedAgentSession>& trackedSessions);
 
+    winrt::hstring ExtractLaunchFlags(std::wstring_view provider, std::wstring_view processCommandLine);
+    winrt::hstring ExtractLaunchFlagsForProcessTree(
+        std::wstring_view provider,
+        std::span<const WorkspaceListeningPorts::RunningAgentCommand> runningCommands);
+    winrt::hstring SanitizeLaunchFlags(std::wstring_view provider, std::wstring_view rawLaunchFlags);
+
     winrt::hstring BuildCodexCommandline(std::wstring_view sessionId,
                                          std::wstring_view commandProcessorPath,
                                          std::wstring_view resolvedCliPath);
@@ -153,7 +161,8 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
     std::vector<Microsoft::Terminal::Settings::Model::AgentResumeInfo> CollectAutoResumeEntries(
         const std::vector<LivePaneInfo>& livePanes,
         const std::unordered_map<winrt::guid, TrackedAgentSession>& trackedSessions,
-        const std::unordered_map<uint32_t, std::vector<std::wstring>>& runningAgentsByRootPid);
+        const std::unordered_map<uint32_t, std::vector<std::wstring>>& runningAgentsByRootPid,
+        const WorkspaceListeningPorts::RunningAgentCommandsByRoot& runningAgentCommandsByRootPid = {});
 
     std::filesystem::path DefaultDshTuiDir() noexcept;
     std::filesystem::path DefaultDshHomeDir() noexcept;
@@ -170,5 +179,6 @@ namespace winrt::TerminalApp::implementation::WorkspaceAgentResume
         const std::vector<LivePaneInfo>& livePanes,
         const std::unordered_map<uint32_t, std::vector<uint32_t>>& runningAgentPidsByRootPid,
         const DshMountState& mountState,
-        const std::filesystem::path& dshHomeDir = {});
+        const std::filesystem::path& dshHomeDir = {},
+        const WorkspaceListeningPorts::RunningAgentCommandsByRoot& runningAgentCommandsByRootPid = {});
 }

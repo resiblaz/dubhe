@@ -1487,15 +1487,25 @@ namespace TerminalAppLocalTests
             const Resume::CapturedEnvironment rawEnv{
                 { L"DSH_HOME", L"C:\\Users\\dev\\.dsh-custom" },
                 { L"DEEPSEEK_BASE_URL", L"https://api.deepseek.com" },
+                { L"DSH_PERMISSION_MODE", L"danger-full-access" },
+                { L"DSH_TUI_CLAUDE_PERMISSION_MODE", L"bypasspermissions" },
                 { L"DEEPSEEK_API_KEY", L"sk-secret-must-never-be-captured" },
                 { L"HTTP_PROXY", L"http://127.0.0.1:7897" },
             };
             const auto safeEnv = Resume::SanitizeCapturedEnvironment(Resume::DshProvider, rawEnv);
-            VERIFY_ARE_EQUAL(3u, safeEnv.size());
+            VERIFY_ARE_EQUAL(5u, safeEnv.size());
             VERIFY_IS_TRUE(safeEnv.contains(L"DSH_HOME"));
             VERIFY_IS_TRUE(safeEnv.contains(L"DEEPSEEK_BASE_URL"));
+            VERIFY_ARE_EQUAL(std::wstring{ L"danger-full-access" }, safeEnv.at(L"DSH_PERMISSION_MODE"));
+            VERIFY_ARE_EQUAL(std::wstring{ L"bypassPermissions" }, safeEnv.at(L"DSH_TUI_CLAUDE_PERMISSION_MODE"));
             VERIFY_IS_TRUE(safeEnv.contains(L"HTTP_PROXY"));
             VERIFY_IS_FALSE(safeEnv.contains(L"DEEPSEEK_API_KEY"));
+
+            const Resume::CapturedEnvironment invalidDshPermEnv{
+                { L"DSH_PERMISSION_MODE", L"unrestricted;calc" },
+                { L"DSH_TUI_CLAUDE_PERMISSION_MODE", L"unknownMode" },
+            };
+            VERIFY_IS_TRUE(Resume::SanitizeCapturedEnvironment(Resume::DshProvider, invalidDshPermEnv).empty());
 
             winrt::Microsoft::Terminal::Settings::Model::AgentResumeInfo info{};
             info.Version = Resume::CurrentVersion;
@@ -1520,6 +1530,33 @@ namespace TerminalAppLocalTests
                 L"cmd.exe",
                 L"C:\\Users\\dev\\AppData\\Roaming\\npm\\dsh.cmd") };
             VERIFY_IS_TRUE(cmdDshLauncher.find(L"dsh.cmd\" tui --resume " + sid1) != std::wstring::npos);
+
+            // DSH launch flags: --permission-mode maps to scoped DSH_PERMISSION_MODE env (never raw CLI flag on interactive dsh-tui),
+            // while --profile and --backend are preserved before --resume.
+            VERIFY_ARE_EQUAL(
+                L"--permission-mode read-only --profile custom-tui --backend dsh",
+                Resume::ExtractLaunchFlags(L"dsh", LR"(node.exe "C:\Users\dev\AppData\Roaming\npm\node_modules\@deepseek-harness-tui\dsh-tui\bin\dsh-tui.js" --profile custom-tui --backend dsh --permission-mode=read-only)"));
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"dsh", LR"(node.exe "C:\Users\dev\AppData\Roaming\npm\node_modules\@deepseek-ai\dsh\lib\bin.js" --profile dsh-tui)").empty());
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"dsh", LR"(node.exe "C:\Users\dev\AppData\Roaming\npm\node_modules\@deepseek-harness-tui\dsh-tui\bin\dsh-tui.js" run --permission-mode danger-full-access "hi")").empty());
+
+            auto flaggedDshInfo = info;
+            flaggedDshInfo.LaunchFlags = L"--permission-mode read-only --profile custom-tui --backend dsh --evil injected";
+            const auto pwshFlaggedDsh = std::wstring{ Resume::BuildAutoResumeCommandline(
+                flaggedDshInfo,
+                L"pwsh.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\dsh-tui.cmd") };
+            VERIFY_IS_TRUE(pwshFlaggedDsh.find(L"'DSH_PERMISSION_MODE','read-only'") != std::wstring::npos);
+            VERIFY_IS_TRUE(pwshFlaggedDsh.find(L"& dsh-tui --profile custom-tui --backend dsh --resume " + sid1) != std::wstring::npos);
+            VERIFY_IS_TRUE(pwshFlaggedDsh.find(L"--permission-mode") == std::wstring::npos);
+            VERIFY_IS_TRUE(pwshFlaggedDsh.find(L"injected") == std::wstring::npos);
+
+            const auto cmdFlaggedBareDsh = std::wstring{ Resume::BuildAutoResumeCommandline(
+                flaggedDshInfo,
+                L"cmd.exe",
+                L"C:\\Users\\dev\\AppData\\Roaming\\npm\\dsh.cmd") };
+            VERIFY_IS_TRUE(cmdFlaggedBareDsh.find(LR"(set "DSH_PERMISSION_MODE=read-only")") != std::wstring::npos);
+            VERIFY_IS_TRUE(cmdFlaggedBareDsh.find(L"dsh.cmd\" --profile custom-tui --resume " + sid1) != std::wstring::npos);
+            VERIFY_IS_TRUE(cmdFlaggedBareDsh.find(L"--backend") == std::wstring::npos);
 
             // 2. Mount ledger + last-run + last-used resolution
             {
@@ -1559,18 +1596,26 @@ namespace TerminalAppLocalTests
             const std::array<uint32_t, 1> pids3{ 4203u };
             VERIFY_IS_TRUE(Resume::ResolveDshSessionIdForPids(mountState, pids3).empty());
 
-            // CollectDshAutoResumeEntries populates WorkingDirectory from session_projcache
+            // CollectDshAutoResumeEntries populates WorkingDirectory from session_projcache and LaunchFlags from outer launcher
             const std::vector<Resume::LivePaneInfo> livePanes{
                 { info.WorkspaceId, info.PaneSessionId, 9001u, L"C:\\fallback" },
             };
             const std::unordered_map<uint32_t, std::vector<uint32_t>> runningPids{
                 { 9001u, { 4100u, 4201u } },
             };
-            const auto dshEntries = Resume::CollectDshAutoResumeEntries(livePanes, runningPids, mountState, dshHomeDir);
+            const winrt::TerminalApp::implementation::WorkspaceListeningPorts::RunningAgentCommandsByRoot runningCommands{
+                { 9001u,
+                  {
+                      { L"dsh", 4100u, 9001u, 1u, LR"(node.exe "C:\Users\dev\npm\node_modules\@deepseek-harness-tui\dsh-tui\bin\dsh-tui.js" --backend dsh --profile custom-prof)" },
+                      { L"dsh", 4201u, 4100u, 2u, LR"(node.exe "C:\Users\dev\npm\node_modules\@deepseek-harness-tui\dsh-tui\lib\types\dsh-adapter\host-entry.js")" },
+                  } },
+            };
+            const auto dshEntries = Resume::CollectDshAutoResumeEntries(livePanes, runningPids, mountState, dshHomeDir, runningCommands);
             VERIFY_ARE_EQUAL(1u, dshEntries.size());
             VERIFY_ARE_EQUAL(L"dsh", dshEntries[0].Provider);
             VERIFY_ARE_EQUAL(sid1, std::wstring{ dshEntries[0].SessionId });
             VERIFY_ARE_EQUAL(L"F:\\repo\\dubhe", std::wstring{ dshEntries[0].WorkingDirectory });
+            VERIFY_ARE_EQUAL(L"--profile custom-prof --backend dsh", std::wstring{ dshEntries[0].LaunchFlags });
 
             // 3. Zero-invasion session_projcache activity reader & poll state machine
             auto act = Resume::ReadDshSessionActivity(dshHomeDir, sid1);
@@ -1623,6 +1668,124 @@ namespace TerminalAppLocalTests
             VERIFY_IS_TRUE(p6.has_value());
             VERIFY_ARE_EQUAL(static_cast<uint32_t>(Resume::DshDerivedPhase::Completed), static_cast<uint32_t>(*p6));
             VERIFY_IS_FALSE(Resume::AdvanceDshPollTracker(tracker, act).has_value());
+        }
+
+        TEST_METHOD(AgentLaunchFlagsExtractSanitizeIsolateAndReplayAcrossProviders)
+        {
+            namespace Resume = winrt::TerminalApp::implementation::WorkspaceAgentResume;
+            using Ports = winrt::TerminalApp::implementation::WorkspaceListeningPorts;
+            using winrt::Microsoft::Terminal::Settings::Model::AgentResumeInfo;
+
+            const winrt::guid wsId{ 0x71c3b33d, 0x1a76, 0x4ea0, { 0x8d, 0x8d, 0x5b, 0x1c, 0x96, 0xf5, 0x4c, 0x43 } };
+            const winrt::guid paneClaude{ 0xaaaa1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x01 } };
+            const winrt::guid paneCodex{ 0xbbbb1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x02 } };
+            const winrt::guid paneAgy{ 0xcccc1111, 0x2222, 0x4333, { 0x84, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x03 } };
+
+            // 1. Extraction across agy, claude, codex, and non-interactive/spoof rejection
+            VERIFY_ARE_EQUAL(
+                std::wstring{ L"--dangerously-skip-permissions --mode plan --sandbox" },
+                std::wstring{ Resume::ExtractLaunchFlags(L"agy", LR"("C:\Users\dev\AppData\Local\agy\bin\agy.exe" --mode auto -dangerously-skip-permissions --mode=plan --sandbox=true --model gemini)") });
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"agy", LR"(agy.exe --dangerously-skip-permissions=false --sandbox=false)").empty());
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"agy", LR"(agy.exe usage --dangerously-skip-permissions)").empty());
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"agy", LR"(agy.exe -p "hi" --dangerously-skip-permissions)").empty());
+
+            VERIFY_ARE_EQUAL(
+                std::wstring{ L"--dangerously-skip-permissions --allow-dangerously-skip-permissions --permission-mode acceptEdits --restricted --safe-mode" },
+                std::wstring{ Resume::ExtractLaunchFlags(L"claude", LR"(C:\WINDOWS\system32\cmd.exe /d /s /c ""C:\Users\dev\AppData\Roaming\npm\claude.cmd" --permission-mode acceptedits --allow-dangerously-skip-permissions --dangerously-skip-permissions --restricted --safe-mode")") });
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"claude", LR"(claude.exe --model --dangerously-skip-permissions -- --dangerously-skip-permissions)").empty());
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"claude", LR"(claude.exe -p "hello" --dangerously-skip-permissions)").empty());
+
+            VERIFY_ARE_EQUAL(
+                std::wstring{ L"--dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust --approve-for-me --sandbox danger-full-access --ask-for-approval never" },
+                std::wstring{ Resume::ExtractLaunchFlags(L"codex", LR"(codex.exe resume --yolo --dangerously-bypass-hook-trust --approve-for-me -s read-only --sandbox=danger-full-access -a never 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87)") });
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"codex", LR"(codex.exe exec --dangerously-bypass-approvals-and-sandbox "run")").empty());
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlags(L"codex", LR"(codex.exe --dangerously-bypass-approvals-and-sandbox exec "run")").empty());
+
+            // 2. Sanitization strips arbitrary/injected flags and invalid enum values
+            VERIFY_ARE_EQUAL(
+                std::wstring{ L"--dangerously-skip-permissions" },
+                std::wstring{ Resume::SanitizeLaunchFlags(L"agy", LR"(--dangerously-skip-permissions --evil "calc.exe" && whoami --mode invalid)") });
+            VERIFY_ARE_EQUAL(
+                std::wstring{ L"--sandbox workspace-write --ask-for-approval on-request" },
+                std::wstring{ Resume::SanitizeLaunchFlags(L"codex", LR"(-s workspace-write -a on-request --exec "bad;cmd")") });
+
+            // 3. Process-tree launch-chain isolation
+            const std::vector<Ports::RunningAgentCommand> isolatedTree{
+                { L"claude", 101u, 100u, 1u, LR"("C:\Users\dev\.local\bin\claude.exe")" },
+                { L"claude", 103u, 102u, 3u, LR"("C:\Users\dev\.local\bin\claude.exe" --dangerously-skip-permissions)" },
+            };
+            VERIFY_IS_TRUE(Resume::ExtractLaunchFlagsForProcessTree(L"claude", isolatedTree).empty());
+
+            const std::vector<Ports::RunningAgentCommand> wrappedTree{
+                { L"codex", 201u, 200u, 1u, LR"(cmd.exe /c "C:\Tools\codex.cmd")" },
+                { L"codex", 202u, 201u, 2u, LR"(node.exe "C:\Users\dev\npm\node_modules\@openai\codex\bin\codex.js" --dangerously-bypass-approvals-and-sandbox)" },
+            };
+            VERIFY_ARE_EQUAL(
+                std::wstring{ L"--dangerously-bypass-approvals-and-sandbox" },
+                std::wstring{ Resume::ExtractLaunchFlagsForProcessTree(L"codex", wrappedTree) });
+
+            // 4. End-to-end CollectAutoResumeEntries + BuildAutoResumeCommandline + re-extract idempotency
+            std::unordered_map<winrt::guid, Resume::TrackedAgentSession> tracked;
+            tracked.emplace(paneClaude, Resume::TrackedAgentSession{ L"claude", L"550e8400-e29b-41d4-a716-446655440000", L"C:\\repo\\claude", L"C:\\tmp\\t.jsonl", {}, true, 100 });
+            tracked.emplace(paneCodex, Resume::TrackedAgentSession{ L"codex", L"01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87", L"C:\\repo\\codex", {}, {}, true, 100 });
+            tracked.emplace(paneAgy, Resume::TrackedAgentSession{ L"agy", L"09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87", L"C:\\repo\\agy", {}, {}, true, 100 });
+
+            const std::vector<uint32_t> roots{ 100u, 200u, 300u };
+            const std::vector<Ports::ProcessRecord> processes{
+                { 100u, 1u, L"pwsh.exe", L"pwsh.exe" },
+                { 101u, 100u, L"claude.exe", LR"("C:\Users\dev\.local\bin\claude.exe" --dangerously-skip-permissions --permission-mode bypassPermissions)" },
+                { 200u, 1u, L"pwsh.exe", L"pwsh.exe" },
+                { 201u, 200u, L"node.exe", LR"(node "C:\Users\dev\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js" --no-daemon --yolo)" },
+                { 300u, 1u, L"pwsh.exe", L"pwsh.exe" },
+                { 301u, 300u, L"agy.exe", LR"("C:\Users\dev\AppData\Local\agy\bin\agy.exe" --dangerously-skip-permissions --mode auto)" },
+            };
+            const auto runningSnapshot = Ports::MapRunningAgentsWithPidsToRoots(roots, processes);
+            const std::vector<Resume::LivePaneInfo> livePanes{
+                { wsId, paneClaude, 100u, L"C:\\fallback" },
+                { wsId, paneCodex, 200u, L"C:\\fallback" },
+                { wsId, paneAgy, 300u, L"C:\\fallback" },
+            };
+            const auto collected = Resume::CollectAutoResumeEntries(livePanes, tracked, runningSnapshot.Agents, runningSnapshot.AgentCommands);
+            VERIFY_ARE_EQUAL(3u, collected.size());
+            VERIFY_ARE_EQUAL(std::wstring{ L"--dangerously-skip-permissions --permission-mode bypassPermissions" }, std::wstring{ collected[0].LaunchFlags });
+            VERIFY_ARE_EQUAL(std::wstring{ L"--dangerously-bypass-approvals-and-sandbox" }, std::wstring{ collected[1].LaunchFlags });
+            VERIFY_ARE_EQUAL(std::wstring{ L"--dangerously-skip-permissions --mode auto" }, std::wstring{ collected[2].LaunchFlags });
+
+            // Replay across pwsh, cmd, bash
+            VERIFY_ARE_EQUAL(
+                std::wstring{ LR"(pwsh.exe -NoLogo -NoExit -Command "if (Get-Command claude -ErrorAction SilentlyContinue) { & claude --dangerously-skip-permissions --permission-mode bypassPermissions --resume 550e8400-e29b-41d4-a716-446655440000 } else { & 'C:\Users\dev\.local\bin\claude.exe' --dangerously-skip-permissions --permission-mode bypassPermissions --resume 550e8400-e29b-41d4-a716-446655440000 }")" },
+                std::wstring{ Resume::BuildAutoResumeCommandline(collected[0], L"pwsh.exe -NoLogo", L"C:\\Users\\dev\\.local\\bin\\claude.exe") });
+            VERIFY_ARE_EQUAL(
+                std::wstring{ LR"(powershell.exe -NoExit -Command "if (Get-Command codex -ErrorAction SilentlyContinue) { & codex resume --dangerously-bypass-approvals-and-sandbox 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87 } else { & 'C:\Users\dev\AppData\Roaming\npm\codex.cmd' resume --dangerously-bypass-approvals-and-sandbox 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87 }")" },
+                std::wstring{ Resume::BuildAutoResumeCommandline(collected[1], L"powershell.exe", L"C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd") });
+            VERIFY_ARE_EQUAL(
+                std::wstring{ LR"(C:\Windows\System32\cmd.exe /k ""C:\Users\dev\AppData\Local\agy\bin\agy.exe" --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87")" },
+                std::wstring{ Resume::BuildAutoResumeCommandline(collected[2], L"C:\\Windows\\System32\\cmd.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe") });
+            VERIFY_ARE_EQUAL(
+                std::wstring{ LR"("C:\Program Files\Git\bin\bash.exe" -i -c "if type agy >/dev/null 2>&1; then agy --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87; else 'C:/Users/dev/AppData/Local/agy/bin/agy.exe' --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87; fi; exec bash -i")" },
+                std::wstring{ Resume::BuildAutoResumeCommandline(collected[2], L"C:\\Program Files\\Git\\bin\\bash.exe", L"C:\\Users\\dev\\AppData\\Local\\agy\\bin\\agy.exe") });
+
+            // Second-restart idempotency: extracting from the resumed command yields identical LaunchFlags
+            VERIFY_ARE_EQUAL(
+                std::wstring{ collected[2].LaunchFlags },
+                std::wstring{ Resume::ExtractLaunchFlags(L"agy", LR"("C:\Users\dev\AppData\Local\agy\bin\agy.exe" --dangerously-skip-permissions --mode auto --conversation 09658cf7-9d2b-4ecc-bc65-2e3c0fd09f87)") });
+            VERIFY_ARE_EQUAL(
+                std::wstring{ collected[0].LaunchFlags },
+                std::wstring{ Resume::ExtractLaunchFlags(L"claude", LR"("C:\Users\dev\.local\bin\claude.exe" --dangerously-skip-permissions --permission-mode bypassPermissions --resume 550e8400-e29b-41d4-a716-446655440000)") });
+            VERIFY_ARE_EQUAL(
+                std::wstring{ collected[1].LaunchFlags },
+                std::wstring{ Resume::ExtractLaunchFlags(L"codex", LR"("C:\Users\dev\codex.exe" resume --dangerously-bypass-approvals-and-sandbox 01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87)") });
+
+            // Manual confirmation-required Codex entries reject LaunchFlags
+            AgentResumeInfo manualCodex{};
+            manualCodex.Version = Resume::CurrentVersion;
+            manualCodex.WorkspaceId = wsId;
+            manualCodex.Provider = L"codex";
+            manualCodex.SessionId = L"01958cf7-9d2b-4ecc-bc65-2e3c0fd09f87";
+            manualCodex.RequiresConfirmation = true;
+            manualCodex.AutoResume = false;
+            manualCodex.LaunchFlags = L"--dangerously-bypass-approvals-and-sandbox";
+            VERIFY_IS_FALSE(Resume::IsSupported(manualCodex));
         }
     };
 }

@@ -33,16 +33,29 @@ namespace winrt::TerminalApp::implementation
             bool operator==(const ProcessActivity&) const noexcept = default;
         };
 
+        struct RunningAgentCommand
+        {
+            std::wstring Provider;
+            uint32_t ProcessId{ 0 };
+            uint32_t ParentProcessId{ 0 };
+            size_t Depth{ 0 };
+            std::wstring CommandLine;
+
+            bool operator==(const RunningAgentCommand&) const noexcept = default;
+        };
+
         using PortsByRootProcess = std::unordered_map<uint32_t, std::vector<uint16_t>>;
         using ProcessNamesByRoot = std::unordered_map<uint32_t, std::vector<std::wstring>>;
         using ProcessActivityByRoot = std::unordered_map<uint32_t, ProcessActivity>;
         using RunningAgentsByRoot = std::unordered_map<uint32_t, std::vector<std::wstring>>;
         using RunningAgentPidsByRoot = std::unordered_map<uint32_t, std::vector<uint32_t>>;
+        using RunningAgentCommandsByRoot = std::unordered_map<uint32_t, std::vector<RunningAgentCommand>>;
 
         struct RunningAgentsSnapshot
         {
             RunningAgentsByRoot Agents;
             RunningAgentPidsByRoot AgentPids;
+            RunningAgentCommandsByRoot AgentCommands;
         };
 
         struct Snapshot

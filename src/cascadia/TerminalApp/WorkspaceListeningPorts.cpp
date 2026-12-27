@@ -772,13 +772,20 @@ namespace winrt::TerminalApp::implementation
                     const std::wstring agentName{ agent };
                     if (std::ranges::find(list, agentName) == list.end())
                     {
-                        list.emplace_back(std::move(agentName));
+                        list.emplace_back(agentName);
                     }
                     auto& pids = result.AgentPids[match.RootPid];
                     if (std::ranges::find(pids, process.ProcessId) == pids.end())
                     {
                         pids.push_back(process.ProcessId);
                     }
+                    result.AgentCommands[match.RootPid].push_back(WorkspaceListeningPorts::RunningAgentCommand{
+                        .Provider = agentName,
+                        .ProcessId = process.ProcessId,
+                        .ParentProcessId = process.ParentProcessId,
+                        .Depth = match.Depth,
+                        .CommandLine = process.CommandLine,
+                    });
                 }
             }
             return result;
@@ -869,7 +876,7 @@ namespace winrt::TerminalApp::implementation
                 continue;
             }
             const auto lowerBase = _lowerBaseName(process.ExecutableName);
-            if (!_isWrapperProcess(lowerBase))
+            if (!_isWrapperProcess(lowerBase) && _matchAgentBaseName(lowerBase).empty())
             {
                 continue;
             }
@@ -915,7 +922,7 @@ namespace winrt::TerminalApp::implementation
                 continue;
             }
             const auto lowerBase = _lowerBaseName(process.ExecutableName);
-            if (!_isWrapperProcess(lowerBase))
+            if (!_isWrapperProcess(lowerBase) && _matchAgentBaseName(lowerBase).empty())
             {
                 continue;
             }
