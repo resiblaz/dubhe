@@ -67,6 +67,8 @@ namespace TerminalAppUnitTests
         TEST_METHOD(SurrogatePair_ToUtf16Pos_ConsecutiveChars);
         TEST_METHOD(SurrogatePair_ToUtf16Pos_PreferConsecutiveChars);
         TEST_METHOD(SurrogatePair_ToUtf16Pos_GapAndBoundary);
+        TEST_METHOD(PinyinFullPrefixAndInitialMatching);
+        TEST_METHOD(PinyinPolyphonesUmlautMixedAndAntiFalsePositives);
     };
 
     void AssertScoreAndRuns(std::wstring_view patternText, std::wstring_view text, int expectedScore, const std::vector<fzf::matcher::TextRun>& expectedRuns)
@@ -564,5 +566,96 @@ namespace TerminalAppUnitTests
             { { 0, 0 }, { 2, 2 }, { 4, 4 }, { 6, 6 } });
 
         VERIFY_IS_GREATER_THAN(consecutiveScore, gapScore);
+    }
+
+    void FzfTests::PinyinFullPrefixAndInitialMatching()
+    {
+        auto verifyRuns = [](const std::wstring_view query,
+                             const std::wstring_view text,
+                             const std::vector<fzf::matcher::TextRun>& expectedRuns) -> int32_t {
+            const auto pattern = fzf::matcher::ParsePattern(query);
+            const auto match = fzf::matcher::Match(text, pattern);
+            VERIFY_IS_TRUE(match.has_value());
+            VERIFY_IS_GREATER_THAN(match->Score, 0);
+            VERIFY_ARE_EQUAL(expectedRuns.size(), match->Runs.size());
+            for (size_t i = 0; i < expectedRuns.size(); ++i)
+            {
+                VERIFY_ARE_EQUAL(expectedRuns[i].Start, match->Runs[i].Start);
+                VERIFY_ARE_EQUAL(expectedRuns[i].End, match->Runs[i].End);
+            }
+            return match->Score;
+        };
+
+        // Full Pinyin, mid-typing prefix ("mul"), initials ("ml"), and Traditional Chinese ("目錄")
+        const auto exactMulu = verifyRuns(L"mulu", L"目录", { { 0, 1 } });
+        const auto bookmarkMulu = verifyRuns(L"mulu", L"收藏目录", { { 2, 3 } });
+        VERIFY_IS_GREATER_THAN(exactMulu, bookmarkMulu);
+        verifyRuns(L"mulu", L"新增目錄", { { 2, 3 } });
+
+        const auto mulDir = verifyRuns(L"mul", L"目录", { { 0, 1 } });
+        const auto mulBookmark = verifyRuns(L"mul", L"收藏目录", { { 2, 3 } });
+        const auto mulEnglishGap = fzf::matcher::Match(L"Move focus left", fzf::matcher::ParsePattern(L"mul"));
+        VERIFY_IS_TRUE(mulEnglishGap.has_value());
+        VERIFY_IS_GREATER_THAN(mulDir, mulBookmark);
+        VERIFY_IS_GREATER_THAN(mulBookmark, mulEnglishGap->Score);
+
+        verifyRuns(L"ml", L"目录", { { 0, 1 } });
+        verifyRuns(L"scml", L"收藏目录", { { 0, 3 } });
+        verifyRuns(L"tjml", L"添加目录", { { 0, 3 } });
+        verifyRuns(L"gzq", L"工作区", { { 0, 2 } });
+        verifyRuns(L"gongzq", L"工作区", { { 0, 2 } });
+        verifyRuns(L"gongzuoqu", L"新建工作区", { { 2, 4 } });
+        verifyRuns(L"fenp", L"在当前终端创建分屏", { { 7, 8 } });
+        verifyRuns(L"lhxx", L"D:\\Users\\量化学习", { { 9, 12 } });
+
+        // Digraph initials (zh / ch / sh)
+        verifyRuns(L"zhd", L"终端", { { 0, 1 } });
+        verifyRuns(L"zhduan", L"终端", { { 0, 1 } });
+        verifyRuns(L"shz", L"打开设置", { { 2, 3 } });
+        verifyRuns(L"shzhi", L"打开设置", { { 2, 3 } });
+    }
+
+    void FzfTests::PinyinPolyphonesUmlautMixedAndAntiFalsePositives()
+    {
+        auto verifyRuns = [](const std::wstring_view query,
+                             const std::wstring_view text,
+                             const std::vector<fzf::matcher::TextRun>& expectedRuns) {
+            const auto pattern = fzf::matcher::ParsePattern(query);
+            const auto match = fzf::matcher::Match(text, pattern);
+            VERIFY_IS_TRUE(match.has_value());
+            VERIFY_IS_GREATER_THAN(match->Score, 0);
+            VERIFY_ARE_EQUAL(expectedRuns.size(), match->Runs.size());
+            for (size_t i = 0; i < expectedRuns.size(); ++i)
+            {
+                VERIFY_ARE_EQUAL(expectedRuns[i].Start, match->Runs[i].Start);
+                VERIFY_ARE_EQUAL(expectedRuns[i].End, match->Runs[i].End);
+            }
+        };
+
+        // Polyphones (重命名 / 调整 / 命令行)
+        verifyRuns(L"cmm", L"重命名工作区", { { 0, 2 } });
+        verifyRuns(L"chongmingming", L"重命名工作区", { { 0, 2 } });
+        verifyRuns(L"tz", L"调整大小", { { 0, 1 } });
+        verifyRuns(L"tiaozheng", L"调整大小", { { 0, 1 } });
+        verifyRuns(L"mlh", L"命令行", { { 0, 2 } });
+        verifyRuns(L"minglinghang", L"命令行", { { 0, 2 } });
+
+        // ü typed as either 'v' or 'u'
+        verifyRuns(L"lvse", L"绿色主题", { { 0, 1 } });
+        verifyRuns(L"luse", L"绿色主题", { { 0, 1 } });
+        verifyRuns(L"lve", L"省略", { { 1, 1 } });
+
+        // Mixed ASCII + Pinyin, mixed Hanzi + Pinyin, and multi-term queries
+        verifyRuns(L"dubheml", L"dubhe目录", { { 0, 6 } });
+        verifyRuns(L"aiyl", L"AI 用量概览", { { 0, 1 }, { 3, 4 } });
+        verifyRuns(L"收藏ml", L"收藏目录", { { 0, 3 } });
+        verifyRuns(L"dubhe mulu", L"dubhe · 收藏目录", { { 0, 4 }, { 10, 11 } });
+        verifyRuns(L"tianjia mulu", L"添加目录", { { 0, 3 } });
+
+        // Anti-false-positive guards: must only match prefixes of syllables, not mid-syllable letters
+        VERIFY_IS_FALSE(fzf::matcher::Match(L"默认路径", fzf::matcher::ParsePattern(L"mul")).has_value());
+        VERIFY_IS_FALSE(fzf::matcher::Match(L"门户漏洞", fzf::matcher::ParsePattern(L"mulu")).has_value());
+        VERIFY_IS_FALSE(fzf::matcher::Match(L"切换窗口", fzf::matcher::ParsePattern(L"qihu")).has_value());
+        VERIFY_IS_FALSE(fzf::matcher::Match(L"向 左移动焦点", fzf::matcher::ParsePattern(L"mulu")).has_value());
     }
 }
