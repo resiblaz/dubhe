@@ -1007,47 +1007,58 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
     void ActionArgsViewModel::Initialize()
     {
-        const auto shortcutArgs = _actionAndArgs.Args().as<Model::IActionArgsDescriptorAccess>();
+        if (!_actionAndArgs || !_actionAndArgs.Args())
+        {
+            return;
+        }
+
+        const auto shortcutArgs = _actionAndArgs.Args().try_as<Model::IActionArgsDescriptorAccess>();
         if (shortcutArgs)
         {
             const auto shortcutArgsDescriptors = shortcutArgs.GetArgDescriptors();
             std::vector<Editor::ArgWrapper> argValues;
-            uint32_t i = 0;
-            for (const auto argDescription : shortcutArgsDescriptors)
+            if (shortcutArgsDescriptors)
             {
-                const auto argAtIndex = shortcutArgs.GetArgAt(i);
-                const auto item = make_self<ArgWrapper>(argDescription, argAtIndex);
-                item->PropertyChanged([this, i](const IInspectable& sender, const PropertyChangedEventArgs& args) {
-                    const auto itemProperty{ args.PropertyName() };
-                    if (itemProperty == L"Value")
-                    {
-                        const auto argWrapper = sender.as<Microsoft::Terminal::Settings::Editor::ArgWrapper>();
-                        const auto newValue = argWrapper.Value();
-                        _actionAndArgs.Args().as<Model::IActionArgsDescriptorAccess>().SetArgAt(i, newValue);
-                        WrapperValueChanged.raise(*this, nullptr);
-                    }
-                });
-                item->ColorSchemeRequested([this](const IInspectable& /*sender*/, const Editor::ArgWrapper& wrapper) {
-                    if (wrapper)
-                    {
-                        PropagateColorSchemeRequested.raise(*this, wrapper);
-                    }
-                });
-                item->ColorSchemeNamesRequested([this](const IInspectable& /*sender*/, const Editor::ArgWrapper& wrapper) {
-                    if (wrapper)
-                    {
-                        PropagateColorSchemeNamesRequested.raise(*this, wrapper);
-                    }
-                });
-                item->WindowRootRequested([this](const IInspectable& /*sender*/, const Editor::ArgWrapper& wrapper) {
-                    if (wrapper)
-                    {
-                        PropagateWindowRootRequested.raise(*this, wrapper);
-                    }
-                });
-                item->Initialize();
-                argValues.push_back(*item);
-                i++;
+                uint32_t i = 0;
+                for (const auto argDescription : shortcutArgsDescriptors)
+                {
+                    const auto argAtIndex = shortcutArgs.GetArgAt(i);
+                    const auto item = make_self<ArgWrapper>(argDescription, argAtIndex);
+                    item->PropertyChanged([this, i](const IInspectable& sender, const PropertyChangedEventArgs& args) {
+                        const auto itemProperty{ args.PropertyName() };
+                        if (itemProperty == L"Value")
+                        {
+                            const auto argWrapper = sender.as<Microsoft::Terminal::Settings::Editor::ArgWrapper>();
+                            const auto newValue = argWrapper.Value();
+                            if (const auto currentArgs = _actionAndArgs ? _actionAndArgs.Args().try_as<Model::IActionArgsDescriptorAccess>() : nullptr)
+                            {
+                                currentArgs.SetArgAt(i, newValue);
+                            }
+                            WrapperValueChanged.raise(*this, nullptr);
+                        }
+                    });
+                    item->ColorSchemeRequested([this](const IInspectable& /*sender*/, const Editor::ArgWrapper& wrapper) {
+                        if (wrapper)
+                        {
+                            PropagateColorSchemeRequested.raise(*this, wrapper);
+                        }
+                    });
+                    item->ColorSchemeNamesRequested([this](const IInspectable& /*sender*/, const Editor::ArgWrapper& wrapper) {
+                        if (wrapper)
+                        {
+                            PropagateColorSchemeNamesRequested.raise(*this, wrapper);
+                        }
+                    });
+                    item->WindowRootRequested([this](const IInspectable& /*sender*/, const Editor::ArgWrapper& wrapper) {
+                        if (wrapper)
+                        {
+                            PropagateWindowRootRequested.raise(*this, wrapper);
+                        }
+                    });
+                    item->Initialize();
+                    argValues.push_back(*item);
+                    i++;
+                }
             }
 
             _ArgValues = single_threaded_observable_vector(std::move(argValues));
@@ -1056,7 +1067,7 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
     bool ActionArgsViewModel::HasArgs() const noexcept
     {
-        return _actionAndArgs.Args() != nullptr;
+        return _ArgValues && _ArgValues.Size() > 0;
     }
 
     void ActionArgsViewModel::ReplaceActionAndArgs(Model::ActionAndArgs newActionAndArgs)

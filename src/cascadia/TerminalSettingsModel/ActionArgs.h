@@ -655,7 +655,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
                     return contentArgs.GetArgDescriptors();
                 }
             }
-            return {};
+            return winrt::single_threaded_vector<ArgDescriptor>().GetView();
         }
         IInspectable GetArgAt(uint32_t index) const
         {
@@ -805,9 +805,12 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
                 X_MACRO_INDEX_BASE();
                 SPLIT_PANE_ARGS(GET_ARG_BY_INDEX);
             }
-            else
+            else if (_ContentArgs)
             {
-                return _ContentArgs.as<IActionArgsDescriptorAccess>().GetArgAt(index - additionalArgCount);
+                if (const auto contentArgs = _ContentArgs.try_as<IActionArgsDescriptorAccess>())
+                {
+                    return contentArgs.GetArgAt(index - additionalArgCount);
+                }
             }
             return nullptr;
         }
@@ -819,9 +822,12 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
                 X_MACRO_INDEX_BASE();
                 SPLIT_PANE_ARGS(SET_ARG_BY_INDEX);
             }
-            else
+            else if (_ContentArgs)
             {
-                _ContentArgs.as<IActionArgsDescriptorAccess>().SetArgAt(index - additionalArgCount, value);
+                if (const auto contentArgs = _ContentArgs.try_as<IActionArgsDescriptorAccess>())
+                {
+                    contentArgs.SetArgAt(index - additionalArgCount, value);
+                }
             }
         }
     };
@@ -877,15 +883,35 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         }
         winrt::Windows::Foundation::Collections::IVectorView<Model::ArgDescriptor> GetArgDescriptors()
         {
-            return _ContentArgs.as<IActionArgsDescriptorAccess>().GetArgDescriptors();
+            if (_ContentArgs)
+            {
+                if (const auto contentArgs = _ContentArgs.try_as<IActionArgsDescriptorAccess>())
+                {
+                    return contentArgs.GetArgDescriptors();
+                }
+            }
+            return winrt::single_threaded_vector<Model::ArgDescriptor>().GetView();
         }
         IInspectable GetArgAt(uint32_t index) const
         {
-            return _ContentArgs.as<IActionArgsDescriptorAccess>().GetArgAt(index);
+            if (_ContentArgs)
+            {
+                if (const auto contentArgs = _ContentArgs.try_as<IActionArgsDescriptorAccess>())
+                {
+                    return contentArgs.GetArgAt(index);
+                }
+            }
+            return nullptr;
         }
         void SetArgAt(uint32_t index, IInspectable value)
         {
-            _ContentArgs.as<IActionArgsDescriptorAccess>().SetArgAt(index, value);
+            if (_ContentArgs)
+            {
+                if (const auto contentArgs = _ContentArgs.try_as<IActionArgsDescriptorAccess>())
+                {
+                    contentArgs.SetArgAt(index, value);
+                }
+            }
         }
     };
 
@@ -1033,7 +1059,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         }
         winrt::Windows::Foundation::Collections::IVectorView<Model::ArgDescriptor> GetArgDescriptors()
         {
-            return {};
+            return winrt::single_threaded_vector<Model::ArgDescriptor>().GetView();
         }
         IInspectable GetArgAt(uint32_t /*index*/) const
         {
