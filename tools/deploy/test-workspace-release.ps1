@@ -406,6 +406,7 @@ try
         $packageBuild,
         (Join-Path $repoRoot 'tools\deploy\build-all-release.ps1'),
         (Join-Path $repoRoot 'tools\deploy\build-portable-release.ps1'),
+        (Join-Path $repoRoot 'tools\deploy\upgrade-portable.ps1'),
         (Join-Path $repoRoot 'tools\deploy\PortableSettings.ps1'),
         (Join-Path $repoRoot 'tools\deploy\PortableDeployment.ps1'),
         (Join-Path $repoRoot 'tools\deploy\test-portable-deployment.ps1'),

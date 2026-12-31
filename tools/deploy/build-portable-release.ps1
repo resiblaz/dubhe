@@ -68,36 +68,7 @@ function Set-WorkspaceSidebarSettings
         [string]$SettingsPath
     )
 
-    $content = [System.IO.File]::ReadAllText($SettingsPath)
-    $tabLayoutPattern = '("tabLayout"\s*:\s*)"[^"]*"'
-    $tabLayoutRegex = [regex]::new($tabLayoutPattern)
-    if ($tabLayoutRegex.IsMatch($content))
-    {
-        $content = $tabLayoutRegex.Replace($content, '${1}"workspaceSidebar"', 1)
-    }
-    else
-    {
-        $openingBrace = $content.IndexOf('{')
-        if ($openingBrace -lt 0)
-        {
-            throw "Settings file is not a JSON object: $SettingsPath"
-        }
-
-        $content = $content.Insert($openingBrace + 1, "`r`n    `"tabLayout`": `"workspaceSidebar`",")
-    }
-
-    # Enable restoration when upgrading older portable settings, while keeping
-    # an explicit startup preference (including an opt-out) and JSON comments.
-    $settings = $content | ConvertFrom-Json -AsHashtable
-    if (-not $settings.ContainsKey('firstWindowPreference'))
-    {
-        $openingBrace = $content.IndexOf('{')
-        $content = $content.Insert($openingBrace + 1, "`r`n    `"firstWindowPreference`": `"persistedLayout`",")
-    }
-
-    $content = Enable-PortableVimModeDefault -Content $content
-    $content = Update-PortableProjectLinks -Content $content
-    [System.IO.File]::WriteAllText($SettingsPath, $content, [System.Text.UTF8Encoding]::new($false))
+    Update-PortableSettingsFile -SettingsPath $SettingsPath
 }
 
 function Stop-PortableTerminal
@@ -381,7 +352,9 @@ try
     {
         Write-Host 'Launching Dubhe...' -ForegroundColor Cyan
         # Explicit window arguments would create an extra window after restore.
-        Start-Process -FilePath $deploymentExecutable -WorkingDirectory $deploymentPath
+        Invoke-WithoutTerminalRuntimeEnv {
+            Start-Process -FilePath $deploymentExecutable -WorkingDirectory $deploymentPath
+        }
 
         $started = $false
         for ($attempt = 0; $attempt -lt 20; $attempt++)

@@ -108,7 +108,16 @@ Use the portable workflow for the self-contained build that users launch through
 
 # Write the ZIP and extracted deployment to another directory.
 .\tools\deploy\build-portable-release.ps1 -OutputDirectory .\artifacts
+
+# Safely self-upgrade an installed external portable Dubhe (auto-detaches when run from inside Dubhe,
+# flushes state.json, preserves settings\, atomically swaps files, and relaunches to restore workspaces).
+.\tools\deploy\upgrade-portable.ps1 -TargetDirectory 'E:\Apps\Dubhe' -SaveDefault
+
+# Subsequent one-command upgrades using the saved DUBHE_PORTABLE_DIR (add -Build or -Repackage as needed).
+.\tools\deploy\upgrade-portable.ps1 -Repackage
 ```
+
+When developing Dubhe inside Dubhe, keep the daily-driver portable installation separate from `dist/dubhe-<version>`: portable mode hashes each executable's full path for its single-instance mutex and AUMID, so `build-portable-release.ps1 -SkipBuild` can launch `dist/dubhe-<version>/dubhe.exe` side-by-side for verification without interrupting daily terminals. When ready to upgrade the daily installation, run `upgrade-portable.ps1` instead of manually unzipping so `settings/` (including `state.json`, `settings.json`, and agent auto-resume metadata) is preserved across the restart.
 
 The script:
 

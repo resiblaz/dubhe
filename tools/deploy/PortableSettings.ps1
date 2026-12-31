@@ -187,3 +187,47 @@ function Update-PortableProjectLinks
     }
     return $Content
 }
+
+function Update-PortableSettingsContent
+{
+    param([Parameter(Mandatory)][string]$Content)
+
+    $tabLayoutPattern = '("tabLayout"\s*:\s*)"[^"]*"'
+    $tabLayoutRegex = [regex]::new($tabLayoutPattern)
+    if ($tabLayoutRegex.IsMatch($Content))
+    {
+        $Content = $tabLayoutRegex.Replace($Content, '${1}"workspaceSidebar"', 1)
+    }
+    else
+    {
+        $openingBrace = $Content.IndexOf('{')
+        if ($openingBrace -lt 0)
+        {
+            throw 'Settings content is not a JSON object.'
+        }
+
+        $Content = $Content.Insert($openingBrace + 1, "`r`n    `"tabLayout`": `"workspaceSidebar`",")
+    }
+
+    # Enable restoration when upgrading older portable settings, while keeping
+    # an explicit startup preference (including an opt-out) and JSON comments.
+    $settings = $Content | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+    if (-not $settings.ContainsKey('firstWindowPreference'))
+    {
+        $openingBrace = $Content.IndexOf('{')
+        $Content = $Content.Insert($openingBrace + 1, "`r`n    `"firstWindowPreference`": `"persistedLayout`",")
+    }
+
+    $Content = Enable-PortableVimModeDefault -Content $Content
+    $Content = Update-PortableProjectLinks -Content $Content
+    return $Content
+}
+
+function Update-PortableSettingsFile
+{
+    param([Parameter(Mandatory)][string]$SettingsPath)
+
+    $content = [System.IO.File]::ReadAllText($SettingsPath)
+    $updated = Update-PortableSettingsContent -Content $content
+    [System.IO.File]::WriteAllText($SettingsPath, $updated, [System.Text.UTF8Encoding]::new($false))
+}
