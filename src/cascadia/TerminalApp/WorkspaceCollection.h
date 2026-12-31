@@ -45,7 +45,8 @@ namespace winrt::TerminalApp::implementation
                                     const winrt::guid& targetWorkspaceId,
                                     std::optional<uint32_t> targetIndex = std::nullopt);
         void SetActiveTab(const TerminalApp::Tab& tab);
-        void AssertInvariants(const Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab>& tabs) const;
+        void AssertInvariants(const Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab>& tabs,
+                              uint32_t trailingNonWorkspaceTabs = 0) const;
 
     private:
         Windows::Foundation::Collections::IObservableVector<TerminalApp::WorkspaceItemViewModel> _items;

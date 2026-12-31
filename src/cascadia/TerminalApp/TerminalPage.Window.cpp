@@ -95,27 +95,46 @@ namespace winrt::TerminalApp::implementation
         }
 
         std::vector<ActionAndArgs> actions;
+        uint32_t persistedTabCount{};
+        std::optional<uint32_t> persistedFocusedIndex;
+        const auto focusedTab = _GetFocusedTab();
+        const auto fallbackWorkspaceTab = [&]() -> TerminalApp::Tab {
+            if (const auto last = _LastActiveWorkspaceItem())
+            {
+                return last.SourceTab();
+            }
+            return nullptr;
+        }();
+        const auto targetFocusedTab = (focusedTab && !_IsTitlebarGlobalTab(focusedTab)) ? focusedTab : fallbackWorkspaceTab;
 
         for (auto tab : _tabs)
         {
+            if (_IsTitlebarGlobalTab(tab))
+            {
+                continue;
+            }
+            if (tab == targetFocusedTab)
+            {
+                persistedFocusedIndex = persistedTabCount;
+            }
             auto t = winrt::get_self<implementation::Tab>(tab);
             auto tabActions = t->BuildStartupActions(BuildStartupKind::Persist);
             actions.insert(actions.end(), std::make_move_iterator(tabActions.begin()), std::make_move_iterator(tabActions.end()));
+            ++persistedTabCount;
         }
 
         // Avoid persisting a window with zero tabs, because `BuildStartupActions` happened to return an empty vector.
-        if (actions.empty())
+        if (actions.empty() || persistedTabCount == 0)
         {
             return nullptr;
         }
 
         // if the focused tab was not the last tab, restore that
-        auto idx = _GetFocusedTabIndex();
-        if (idx && idx != tabCount - 1)
+        if (persistedFocusedIndex && persistedFocusedIndex.value() != persistedTabCount - 1)
         {
             ActionAndArgs action;
             action.Action(ShortcutAction::SwitchToTab);
-            SwitchToTabArgs switchToTabArgs{ idx.value() };
+            SwitchToTabArgs switchToTabArgs{ persistedFocusedIndex.value() };
             action.Args(switchToTabArgs);
 
             actions.emplace_back(std::move(action));
@@ -162,11 +181,15 @@ namespace winrt::TerminalApp::implementation
         std::vector<uint32_t> pinnedWorkspaceIndices;
         std::vector<AgentResumeInfo> agentResumeEntries;
         std::vector<WorkspaceSnapshotSourceInfo> workspaceSnapshotSources;
-        workspaceIds.reserve(tabCount);
-        workspaceSurfaceIds.reserve(tabCount);
-        _workspaceFeatures->Workspaces().AssertInvariants(_tabs);
+        workspaceIds.reserve(persistedTabCount);
+        workspaceSurfaceIds.reserve(persistedTabCount);
+        _workspaceFeatures->Workspaces().AssertInvariants(_tabs, _workspaceGlobalTabs.Size());
         for (const auto& tab : _tabs)
         {
+            if (_IsTitlebarGlobalTab(tab))
+            {
+                continue;
+            }
             const auto item = _WorkspaceItemForTab(tab);
             THROW_HR_IF(E_UNEXPECTED, !item);
             const auto itemImpl = winrt::get_self<implementation::WorkspaceItemViewModel>(item);

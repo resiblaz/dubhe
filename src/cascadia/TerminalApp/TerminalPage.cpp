@@ -72,6 +72,7 @@ namespace winrt::TerminalApp::implementation
 {
     TerminalPage::TerminalPage(TerminalApp::WindowProperties properties, const TerminalApp::ContentManager& manager) :
         _tabs{ winrt::single_threaded_observable_vector<TerminalApp::Tab>() },
+        _workspaceGlobalTabs{ winrt::single_threaded_observable_vector<TerminalApp::Tab>() },
         _mruTabs{ winrt::single_threaded_observable_vector<TerminalApp::Tab>() },
         _manager{ manager },
         _hostingHwnd{},
@@ -237,25 +238,6 @@ namespace winrt::TerminalApp::implementation
         _workspaceList = _workspaceSidebar.WorkspaceList();
         _workspaceSurfaceTabBar = this->WorkspaceSurfaceTabBar();
         _workspaceSurfaceTabs = this->WorkspaceSurfaceTabs();
-        _workspaceSurfaceNewTabButton = this->WorkspaceSurfaceNewTabButton();
-        WorkspaceQuickJumpLabel().Text(RS_(L"QuickJumpLaunch"));
-        Automation::AutomationProperties::SetName(WorkspaceQuickJumpButton(), RS_(L"QuickJumpTitle"));
-        WorkspaceQuickJumpButton().Click([weak = get_weak()](auto&&, auto&&) {
-            if (const auto page = weak.get())
-            {
-                const auto palette = page->LoadCommandPalette();
-                palette.EnableCommandPaletteMode(CommandPaletteLaunchMode::QuickJump);
-                palette.Visibility(Visibility::Visible);
-            }
-        });
-        _workspaceSurfaceTabBar.SizeChanged([weak = get_weak()](auto&&, const auto& args) {
-            if (const auto page = weak.get())
-            {
-                const auto wide = args.NewSize().Width >= 520;
-                page->WorkspaceQuickJumpLabel().Visibility(wide ? Visibility::Visible : Visibility::Collapsed);
-                page->WorkspaceQuickJumpKeycap().Visibility(wide && !page->WorkspaceQuickJumpKey().Text().empty() ? Visibility::Visible : Visibility::Collapsed);
-            }
-        });
         const auto workspaceSidebarImpl = winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar);
         workspaceSidebarImpl->SetWorkspaces(_WorkspaceItems());
         _workspaceItemsChangedRevoker = _WorkspaceItems().VectorChanged(winrt::auto_revoke, [weakThis{ get_weak() }](auto&&, auto&&) {
@@ -387,10 +369,38 @@ namespace winrt::TerminalApp::implementation
         auto tabRowImpl = winrt::get_self<implementation::TabRowControl>(_tabRow);
         _newTabButton = tabRowImpl->NewTabButton();
         _workspaceNewTabButton = tabRowImpl->WorkspaceNewTabButton();
+        _workspaceNewTabIcon = tabRowImpl->WorkspaceNewTabIcon();
+        _workspaceNewTabHintBadge = tabRowImpl->WorkspaceNewTabHintBadge();
+        _workspaceNewTabDropdownButton = tabRowImpl->WorkspaceNewTabDropdownButton();
         _workspaceNotificationButton = tabRowImpl->WorkspaceNotificationButton();
         _workspaceSidebarToggleButton = tabRowImpl->WorkspaceSidebarToggleButton();
+        _workspaceQuickJumpButton = tabRowImpl->WorkspaceQuickJumpButton();
+        _workspaceQuickJumpIcon = tabRowImpl->WorkspaceQuickJumpIcon();
+        _workspaceQuickJumpHintBadge = tabRowImpl->WorkspaceQuickJumpHintBadge();
+        _workspaceQuickJumpHintText = tabRowImpl->WorkspaceQuickJumpHintText();
+        _workspaceGlobalTabsDivider = tabRowImpl->WorkspaceGlobalTabsDivider();
+        _workspaceGlobalTabsList = tabRowImpl->WorkspaceGlobalTabs();
         _workspaceFlyout = tabRowImpl->WorkspaceFlyout();
         _workspaceDropdown = tabRowImpl->WorkspaceDropdown();
+
+        _workspaceGlobalTabsList.ItemsSource(_workspaceGlobalTabs);
+        _workspaceGlobalTabsList.ItemClick({ get_weak(), &TerminalPage::_WorkspaceGlobalTabs_ItemClick });
+        tabRowImpl->WorkspaceGlobalTabCloseRequested([weak = get_weak()](const auto& tab) {
+            if (const auto page = weak.get())
+            {
+                page->_WorkspaceGlobalTabCloseRequested(tab);
+            }
+        });
+
+        Automation::AutomationProperties::SetName(_workspaceQuickJumpButton, RS_(L"QuickJumpTitle"));
+        _workspaceQuickJumpButton.Click([weak = get_weak()](auto&&, auto&&) {
+            if (const auto page = weak.get())
+            {
+                const auto palette = page->LoadCommandPalette();
+                palette.EnableCommandPaletteMode(CommandPaletteLaunchMode::QuickJump);
+                palette.Visibility(Visibility::Visible);
+            }
+        });
 
         // Set the initial workspace name from the window name.
         // Use raw WindowName() so unnamed windows show no text.

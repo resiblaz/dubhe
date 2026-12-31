@@ -526,7 +526,7 @@ namespace winrt::TerminalApp::implementation
                 return;
             }
 
-            if (const auto item = _WorkspaceItemForTab(_GetFocusedTab());
+            if (const auto item = _ActiveOrLastWorkspaceItem();
                 item && realArgs.SurfaceIndex() < item.Surfaces().Size())
             {
                 const auto target = item.Surfaces().GetAt(realArgs.SurfaceIndex());

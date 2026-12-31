@@ -38,6 +38,83 @@
             <Setter Property="CornerRadius" Value="6" />
             <Setter Property="Foreground" Value="{ThemeResource WorkspaceChromeTextSecondaryBrush}" />
         </Style>
+
+        <Style x:Key="WorkspaceGlobalTabItemStyle"
+               TargetType="ListViewItem">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{ThemeResource WorkspaceChromeTextSecondaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                        <Grid Background="Transparent">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource WorkspaceChromeButtonHoverBrush}" />
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource WorkspaceChromeTextPrimaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource WorkspaceChromeButtonPressedBrush}" />
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource WorkspaceChromeTextPrimaryBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Selected">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource WorkspaceChromeSelectionBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="#597AA2F7" />
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource WorkspaceChromeSelectedForegroundBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="PointerOverSelected">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource WorkspaceChromeSelectionHoverBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="#737AA2F7" />
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource WorkspaceChromeSelectedForegroundBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="PressedSelected">
+                                        <VisualState.Setters>
+                                            <Setter Target="RootBorder.Background" Value="{ThemeResource WorkspaceChromeSelectionPressedBrush}" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="#8C7AA2F7" />
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource WorkspaceChromeSelectedForegroundBrush}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Border x:Name="RootBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BackgroundSizing="OuterBorderEdge"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}" />
+                            <ContentPresenter x:Name="ContentPresenter"
+                                              Padding="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              ContentTransitions="{TemplateBinding ContentTransitions}"
+                                              Foreground="{TemplateBinding Foreground}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </ContentPresenter.Resources>
 
     <Grid>
@@ -187,122 +264,257 @@
 
         <Grid x:Name="WorkspaceTitleBar"
               Height="40"
-              Padding="8,0,6,0"
               HorizontalAlignment="Stretch"
               VerticalAlignment="Bottom"
               Background="{ThemeResource WorkspaceChromeSurfaceBrush}"
               RequestedTheme="Dark"
               Visibility="{x:Bind mtu:Converters.BooleanToVisibility(WorkspaceSidebarMode), Mode=OneWay}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+            <Grid Padding="8,0,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-            <Grid.Resources>
-                <SolidColorBrush x:Key="ButtonBackground"
-                                 Color="Transparent" />
-                <StaticResource x:Key="ButtonBackgroundPointerOver"
-                                ResourceKey="WorkspaceChromeButtonHoverBrush" />
-                <StaticResource x:Key="ButtonBackgroundPressed"
-                                ResourceKey="WorkspaceChromeButtonPressedBrush" />
-                <StaticResource x:Key="ButtonForeground"
-                                ResourceKey="WorkspaceChromeTextSecondaryBrush" />
-                <StaticResource x:Key="ButtonForegroundPointerOver"
-                                ResourceKey="WorkspaceChromeTextPrimaryBrush" />
-                <StaticResource x:Key="ButtonForegroundPressed"
-                                ResourceKey="WorkspaceChromeTextPrimaryBrush" />
-                <SolidColorBrush x:Key="SplitButtonBackground"
-                                 Color="Transparent" />
-                <StaticResource x:Key="SplitButtonBackgroundPointerOver"
-                                ResourceKey="WorkspaceChromeButtonHoverBrush" />
-                <StaticResource x:Key="SplitButtonBackgroundPressed"
-                                ResourceKey="WorkspaceChromeButtonPressedBrush" />
-                <StaticResource x:Key="SplitButtonForeground"
-                                ResourceKey="WorkspaceChromeTextSecondaryBrush" />
-                <StaticResource x:Key="SplitButtonForegroundSecondary"
-                                ResourceKey="WorkspaceChromeTextSecondaryBrush" />
-                <StaticResource x:Key="SplitButtonForegroundPointerOver"
-                                ResourceKey="WorkspaceChromeTextPrimaryBrush" />
-                <StaticResource x:Key="SplitButtonForegroundPressed"
-                                ResourceKey="WorkspaceChromeTextPrimaryBrush" />
-                <StaticResource x:Key="SplitButtonForegroundSecondaryPressed"
-                                ResourceKey="WorkspaceChromeTextPrimaryBrush" />
-                <x:Double x:Key="SplitButtonPrimaryButtonSize">28</x:Double>
-                <!--
-                    WinUI's SplitButton template reserves 12px for the chevron
-                    and another 12px of trailing padding. A 20px secondary
-                    button clips the animated chevron down to a single stroke.
-                -->
-                <x:Double x:Key="SplitButtonSecondaryButtonSize">32</x:Double>
-            </Grid.Resources>
+                <Grid.Resources>
+                    <SolidColorBrush x:Key="ButtonBackground"
+                                     Color="Transparent" />
+                    <StaticResource x:Key="ButtonBackgroundPointerOver"
+                                    ResourceKey="WorkspaceChromeButtonHoverBrush" />
+                    <StaticResource x:Key="ButtonBackgroundPressed"
+                                    ResourceKey="WorkspaceChromeButtonPressedBrush" />
+                    <StaticResource x:Key="ButtonForeground"
+                                    ResourceKey="WorkspaceChromeTextSecondaryBrush" />
+                    <StaticResource x:Key="ButtonForegroundPointerOver"
+                                    ResourceKey="WorkspaceChromeTextPrimaryBrush" />
+                    <StaticResource x:Key="ButtonForegroundPressed"
+                                    ResourceKey="WorkspaceChromeTextPrimaryBrush" />
+                </Grid.Resources>
 
-            <Button x:Name="WorkspaceSidebarToggleButton"
-                    Grid.Column="0"
-                    Margin="0,0,4,0"
-                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                    FontSize="13"
-                    Style="{StaticResource WorkspaceTitleBarIconButtonStyle}" />
+                <Button x:Name="WorkspaceSidebarToggleButton"
+                        Grid.Column="0"
+                        Margin="0,0,4,0"
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="13"
+                        Style="{StaticResource WorkspaceTitleBarIconButtonStyle}" />
 
-            <Button x:Name="WorkspaceNotificationButton"
-                    Grid.Column="1"
-                    Margin="0,0,4,0"
-                    Style="{StaticResource WorkspaceTitleBarIconButtonStyle}">
-                <Grid Width="20"
-                      Height="20">
+                <Button x:Name="WorkspaceNotificationButton"
+                        Grid.Column="1"
+                        Margin="0,0,4,0"
+                        Style="{StaticResource WorkspaceTitleBarIconButtonStyle}">
+                    <Grid Width="20"
+                          Height="20">
+                        <FontIcon HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                  FontSize="12"
+                                  Glyph="&#xEA8F;" />
+                        <Border x:Name="WorkspaceNotificationBadge"
+                                Height="12"
+                                MinWidth="12"
+                                Padding="2,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Background="{ThemeResource WorkspaceChromeAccentBrush}"
+                                CornerRadius="6"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="WorkspaceNotificationBadgeText"
+                                       VerticalAlignment="Center"
+                                       FontSize="7"
+                                       Foreground="{ThemeResource WorkspaceChromeSelectedForegroundBrush}" />
+                        </Border>
+                    </Grid>
+                </Button>
+
+                <Button x:Name="WorkspaceNewTabButton"
+                        x:Uid="NewTabSplitButton"
+                        Grid.Column="2"
+                        Margin="0,0,4,0"
+                        AutomationProperties.AccessibilityView="Control"
+                        Style="{StaticResource WorkspaceTitleBarIconButtonStyle}">
+                    <Grid>
+                        <FontIcon x:Name="WorkspaceNewTabIcon"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                  FontSize="12"
+                                  Glyph="&#xE710;" />
+                        <Border x:Name="WorkspaceNewTabHintBadge"
+                                MinWidth="20"
+                                Height="18"
+                                Padding="4,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Background="#FF111622"
+                                BackgroundSizing="OuterBorderEdge"
+                                BorderBrush="#9993B4FA"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="WorkspaceNewTabHintText"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Consolas"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#E6EFFF"
+                                       Text="N" />
+                        </Border>
+                    </Grid>
+                </Button>
+
+                <Button x:Name="WorkspaceQuickJumpButton"
+                        Grid.Column="3"
+                        Margin="0,0,4,0"
+                        Style="{StaticResource WorkspaceTitleBarIconButtonStyle}">
+                    <Grid>
+                        <FontIcon x:Name="WorkspaceQuickJumpIcon"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                  FontSize="12"
+                                  Glyph="&#xE721;" />
+                        <Border x:Name="WorkspaceQuickJumpHintBadge"
+                                MinWidth="20"
+                                Height="18"
+                                Padding="4,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Background="#FF111622"
+                                BackgroundSizing="OuterBorderEdge"
+                                BorderBrush="#9993B4FA"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="WorkspaceQuickJumpHintText"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Consolas"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#E6EFFF"
+                                       Text="J" />
+                        </Border>
+                    </Grid>
+                </Button>
+
+                <Button x:Name="WorkspaceNewTabDropdownButton"
+                        x:Uid="NewTabSplitButton"
+                        Grid.Column="4"
+                        AutomationProperties.AccessibilityView="Control"
+                        Style="{StaticResource WorkspaceTitleBarIconButtonStyle}">
+                    <Button.Resources>
+                        <Style x:Key="WorkspaceMenuFlyoutPresenterStyle"
+                               TargetType="MenuFlyoutPresenter">
+                            <Setter Property="RequestedTheme" Value="Dark" />
+                            <Setter Property="MinWidth" Value="224" />
+                            <Setter Property="Padding" Value="4" />
+                            <Setter Property="Background" Value="{ThemeResource WorkspaceChromeSurfaceRaisedBrush}" />
+                            <Setter Property="BorderBrush" Value="{ThemeResource WorkspaceChromeDividerBrush}" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="CornerRadius" Value="8" />
+                            <Setter Property="Foreground" Value="{ThemeResource WorkspaceChromeTextPrimaryBrush}" />
+                        </Style>
+                    </Button.Resources>
                     <FontIcon HorizontalAlignment="Center"
                               VerticalAlignment="Center"
                               FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                              FontSize="12"
-                              Glyph="&#xEA8F;" />
-                    <Border x:Name="WorkspaceNotificationBadge"
-                            Height="12"
-                            MinWidth="12"
-                            Padding="2,0"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Top"
-                            Background="{ThemeResource WorkspaceChromeAccentBrush}"
-                            CornerRadius="6"
-                            IsHitTestVisible="False"
-                            Visibility="Collapsed">
-                        <TextBlock x:Name="WorkspaceNotificationBadgeText"
-                                   VerticalAlignment="Center"
-                                   FontSize="7"
-                                   Foreground="{ThemeResource WorkspaceChromeSelectedForegroundBrush}" />
-                    </Border>
-                </Grid>
-            </Button>
+                              FontSize="10"
+                              Glyph="&#xE70D;" />
+                </Button>
 
-            <mux:SplitButton x:Name="WorkspaceNewTabButton"
-                             x:Uid="NewTabSplitButton"
-                             Grid.Column="2"
-                             Width="61"
-                             Height="28"
-                             Padding="0"
-                             VerticalAlignment="Center"
-                             AutomationProperties.AccessibilityView="Control"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             Content="&#xE710;"
-                             CornerRadius="6"
-                             FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                             FontSize="12"
-                             Foreground="{ThemeResource WorkspaceChromeTextSecondaryBrush}">
-                <mux:SplitButton.Resources>
-                    <Style x:Key="WorkspaceMenuFlyoutPresenterStyle"
-                           TargetType="MenuFlyoutPresenter">
-                        <Setter Property="RequestedTheme" Value="Dark" />
-                        <Setter Property="MinWidth" Value="224" />
-                        <Setter Property="Padding" Value="4" />
-                        <Setter Property="Background" Value="{ThemeResource WorkspaceChromeSurfaceRaisedBrush}" />
-                        <Setter Property="BorderBrush" Value="{ThemeResource WorkspaceChromeDividerBrush}" />
-                        <Setter Property="BorderThickness" Value="1" />
-                        <Setter Property="CornerRadius" Value="8" />
-                        <Setter Property="Foreground" Value="{ThemeResource WorkspaceChromeTextPrimaryBrush}" />
-                    </Style>
-                </mux:SplitButton.Resources>
-            </mux:SplitButton>
+                <Border x:Name="WorkspaceGlobalTabsDivider"
+                        Grid.Column="5"
+                        Width="1"
+                        Height="16"
+                        Margin="6,0,6,0"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource WorkspaceChromeDividerBrush}"
+                        Visibility="Collapsed" />
+
+                <ListView x:Name="WorkspaceGlobalTabs"
+                          Grid.Column="6"
+                          Height="28"
+                          VerticalAlignment="Center"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          Foreground="{ThemeResource WorkspaceChromeTextSecondaryBrush}"
+                          IsItemClickEnabled="True"
+                          IsSwipeEnabled="False"
+                          ItemContainerStyle="{StaticResource WorkspaceGlobalTabItemStyle}"
+                          ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                          ScrollViewer.HorizontalScrollMode="Enabled"
+                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                          SelectionMode="Single"
+                          Visibility="Collapsed">
+                    <ListView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsStackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ListView.ItemsPanel>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:Tab">
+                            <Grid MinWidth="76"
+                                  MaxWidth="188"
+                                  Height="28"
+                                  Padding="9,0,4,0"
+                                  AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
+                                  Background="Transparent"
+                                  Tag="{Binding}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0"
+                                          Margin="0,0,6,0"
+                                          VerticalAlignment="Center"
+                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                          FontSize="12"
+                                          Glyph="{x:Bind Icon, Mode=OneWay}"
+                                          Visibility="{x:Bind mtu:Converters.StringNotEmptyToVisibility(Icon), Mode=OneWay}" />
+                                <TextBlock Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           Text="{x:Bind Title, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                                <Button x:Uid="WorkspaceSurfaceTabCloseButton"
+                                        Grid.Column="2"
+                                        Width="20"
+                                        Height="20"
+                                        Margin="4,0,0,0"
+                                        Padding="0"
+                                        VerticalAlignment="Center"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Click="OnWorkspaceGlobalTabCloseClick"
+                                        Content="&#xE711;"
+                                        CornerRadius="4"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                        FontSize="9"
+                                        IsTabStop="False"
+                                        Opacity="0.72"
+                                        Tag="{Binding}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+
+            <Border x:Name="WorkspaceTitleBarBottomDivider"
+                    Height="1"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Bottom"
+                    Background="{ThemeResource WorkspaceChromeDividerBrush}"
+                    IsHitTestVisible="False" />
         </Grid>
     </Grid>
 

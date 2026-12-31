@@ -863,6 +863,10 @@ namespace winrt::TerminalApp::implementation
             auto resultPane = std::make_shared<Pane>(_makeSettingsContent());
             _settingsTab = _CreateNewTabFromPane(resultPane);
         }
+        else if (const auto index = _GetTabIndex(_settingsTab))
+        {
+            _SelectTab(index.value());
+        }
         else
         {
             _tabView.SelectedItem(_settingsTab.TabViewItem());

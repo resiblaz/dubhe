@@ -72,15 +72,26 @@ namespace winrt::TerminalApp::implementation
     HRESULT TerminalPage::_OpenNewTab(const INewContentArgs& newContentArgs)
     try
     {
+        if (newContentArgs && newContentArgs.Type() == L"settings")
+        {
+            OpenSettingsUI();
+            return S_OK;
+        }
         if (newContentArgs && newContentArgs.Type() == L"agy-accounts")
         {
             if (_agyAccountsTab)
             {
-                _tabView.SelectedItem(_agyAccountsTab.TabViewItem());
+                if (const auto index = _GetTabIndex(_agyAccountsTab))
+                {
+                    _SelectTab(index.value());
+                }
+                else
+                {
+                    _tabView.SelectedItem(_agyAccountsTab.TabViewItem());
+                }
                 return S_OK;
             }
-            const auto workspaceId = _WorkspaceIdForNewTab();
-            _agyAccountsTab = _CreateNewTabFromPane(_MakePane(newContentArgs, nullptr, nullptr, true, workspaceId), -1, workspaceId);
+            _agyAccountsTab = _CreateNewTabFromPane(_MakePane(newContentArgs, nullptr, nullptr, true, winrt::guid{}), -1, winrt::guid{});
             return S_OK;
         }
 
@@ -125,114 +136,130 @@ namespace winrt::TerminalApp::implementation
                                       uint32_t insertPosition,
                                       winrt::guid workspaceId)
     {
-        if (workspaceId == winrt::guid{})
-        {
-            workspaceId = _ReserveWorkspaceIdForNewTab();
-        }
         auto& workspaces = _workspaceFeatures->Workspaces();
-        const auto existingWorkspaceIndex = workspaces.IndexOf(workspaceId);
-        const auto existingWorkspace = existingWorkspaceIndex ? _WorkspaceItems().GetAt(existingWorkspaceIndex.value()) : nullptr;
-
-        newTabImpl->Initialize(_currentWindowSettings());
-
-        // If insert position is not passed, calculate it
-        std::optional<uint32_t> restoredWorkspaceIndex;
-        if (_SessionRestore().Restoring && _SessionRestore().RestoreIndex < _SessionRestore().StartupWorkspaceIds.size())
+        const bool isGlobalTab = _IsTitlebarGlobalPane(newTabImpl->GetRootPane());
+        if (isGlobalTab)
         {
-            restoredWorkspaceIndex = _SessionRestore().RestoreIndex++;
-            newTabImpl->IsPinned(_SessionRestore().PinnedWorkspaceIds.contains(workspaceId));
-        }
-
-        uint32_t workspaceInsertIndex{};
-        if (existingWorkspace)
-        {
-            // Surfaces in one Workspace must stay contiguous in the compatibility
-            // Tab vector. New Surfaces are appended to their owning Workspace.
-            insertPosition = workspaces.FlatInsertIndexAfter(workspaceId).value();
-            newTabImpl->IsPinned(existingWorkspace.IsPinned());
+            newTabImpl->Initialize(_currentWindowSettings());
+            insertPosition = _tabs.Size();
+            _tabs.InsertAt(insertPosition, *newTabImpl);
+            _workspaceGlobalTabs.Append(*newTabImpl);
         }
         else
         {
-            if (insertPosition == -1)
+            if (workspaceId == winrt::guid{})
             {
-                workspaceInsertIndex = _WorkspaceItems().Size();
-                if (_currentWindowSettings().NewTabPosition() == NewTabPosition::AfterCurrentTab)
-                {
-                    if (const auto currentTab = _GetFocusedTab())
-                    {
-                        if (const auto currentWorkspaceIndex = workspaces.IndexOfTab(currentTab))
-                        {
-                            workspaceInsertIndex = currentWorkspaceIndex.value() + 1;
-                        }
-                    }
-                }
+                workspaceId = _ReserveWorkspaceIdForNewTab();
+            }
+            const auto existingWorkspaceIndex = workspaces.IndexOf(workspaceId);
+            const auto existingWorkspace = existingWorkspaceIndex ? _WorkspaceItems().GetAt(existingWorkspaceIndex.value()) : nullptr;
+
+            newTabImpl->Initialize(_currentWindowSettings());
+
+            // If insert position is not passed, calculate it
+            std::optional<uint32_t> restoredWorkspaceIndex;
+            if (_SessionRestore().Restoring && _SessionRestore().RestoreIndex < _SessionRestore().StartupWorkspaceIds.size())
+            {
+                restoredWorkspaceIndex = _SessionRestore().RestoreIndex++;
+                newTabImpl->IsPinned(_SessionRestore().PinnedWorkspaceIds.contains(workspaceId));
+            }
+
+            uint32_t workspaceInsertIndex{};
+            if (existingWorkspace)
+            {
+                // Surfaces in one Workspace must stay contiguous in the compatibility
+                // Tab vector. New Surfaces are appended to their owning Workspace.
+                insertPosition = workspaces.FlatInsertIndexAfter(workspaceId).value();
+                newTabImpl->IsPinned(existingWorkspace.IsPinned());
             }
             else
             {
-                workspaceInsertIndex = workspaces.WorkspaceIndexForFlatInsertion(std::min(insertPosition, _tabs.Size()));
+                const auto workspaceTabCount = workspaces.FlatTabCountBefore(_WorkspaceItems().Size());
+                if (insertPosition == -1)
+                {
+                    workspaceInsertIndex = _WorkspaceItems().Size();
+                    if (_currentWindowSettings().NewTabPosition() == NewTabPosition::AfterCurrentTab)
+                    {
+                        if (const auto currentTab = _GetFocusedTab())
+                        {
+                            if (const auto currentWorkspaceIndex = workspaces.IndexOfTab(currentTab))
+                            {
+                                workspaceInsertIndex = currentWorkspaceIndex.value() + 1;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    workspaceInsertIndex = workspaces.WorkspaceIndexForFlatInsertion(std::min(insertPosition, workspaceTabCount));
+                }
+
+                uint32_t pinnedWorkspaceCount{};
+                for (const auto& item : _WorkspaceItems())
+                {
+                    pinnedWorkspaceCount += item.IsPinned() ? 1u : 0u;
+                }
+                workspaceInsertIndex = newTabImpl->IsPinned() ?
+                                           std::min(workspaceInsertIndex, pinnedWorkspaceCount) :
+                                           std::max(workspaceInsertIndex, pinnedWorkspaceCount);
+                insertPosition = workspaces.FlatTabCountBefore(workspaceInsertIndex);
             }
 
-            uint32_t pinnedWorkspaceCount{};
-            for (const auto& item : _WorkspaceItems())
+            // Add the new tab to the list of our tabs.
+            _tabs.InsertAt(insertPosition, *newTabImpl);
+            TerminalApp::WorkspaceItemViewModel workspaceItem{ existingWorkspace };
+            if (workspaceItem)
             {
-                pinnedWorkspaceCount += item.IsPinned() ? 1u : 0u;
+                const auto surfaceId = restoredWorkspaceIndex && restoredWorkspaceIndex.value() < _SessionRestore().StartupSurfaceIds.size() ?
+                                           std::optional{ _SessionRestore().StartupSurfaceIds[restoredWorkspaceIndex.value()] } :
+                                           std::nullopt;
+                workspaces.AddSurface(workspaceId, *newTabImpl, surfaceId);
             }
-            workspaceInsertIndex = newTabImpl->IsPinned() ?
-                                       std::min(workspaceInsertIndex, pinnedWorkspaceCount) :
-                                       std::max(workspaceInsertIndex, pinnedWorkspaceCount);
-            insertPosition = workspaces.FlatTabCountBefore(workspaceInsertIndex);
-        }
-
-        // Add the new tab to the list of our tabs.
-        _tabs.InsertAt(insertPosition, *newTabImpl);
-        TerminalApp::WorkspaceItemViewModel workspaceItem{ existingWorkspace };
-        if (workspaceItem)
-        {
-            const auto surfaceId = restoredWorkspaceIndex && restoredWorkspaceIndex.value() < _SessionRestore().StartupSurfaceIds.size() ?
-                                       std::optional{ _SessionRestore().StartupSurfaceIds[restoredWorkspaceIndex.value()] } :
-                                       std::nullopt;
-            workspaces.AddSurface(workspaceId, *newTabImpl, surfaceId);
-        }
-        else
-        {
-            auto workspaceItemImpl = winrt::make_self<WorkspaceItemViewModel>(*newTabImpl);
-            workspaceItemImpl->RestoreWorkspaceId(workspaceId);
-            if (const auto name = _SessionRestore().WorkspaceNames.find(workspaceId);
-                restoredWorkspaceIndex && name != _SessionRestore().WorkspaceNames.end())
+            else
             {
-                workspaceItemImpl->CustomName(name->second);
-            }
-            if (restoredWorkspaceIndex && restoredWorkspaceIndex.value() < _SessionRestore().StartupSurfaceIds.size())
-            {
-                workspaceItemImpl->RestoreSurfaceId(*newTabImpl, _SessionRestore().StartupSurfaceIds[restoredWorkspaceIndex.value()]);
-            }
-            workspaceItem = *workspaceItemImpl;
-            if (restoredWorkspaceIndex)
-            {
-                if (const auto source = _SessionRestore().SnapshotSources.find(workspaceId);
-                    source != _SessionRestore().SnapshotSources.end())
+                auto workspaceItemImpl = winrt::make_self<WorkspaceItemViewModel>(*newTabImpl);
+                workspaceItemImpl->RestoreWorkspaceId(workspaceId);
+                if (const auto name = _SessionRestore().WorkspaceNames.find(workspaceId);
+                    restoredWorkspaceIndex && name != _SessionRestore().WorkspaceNames.end())
                 {
-                    auto& snapshots = _workspaceFeatures->Snapshots();
-                    snapshots.BindItem(workspaceItem, source->second.first, source->second.second);
-                    snapshots.ValidateRestoredItemBinding(workspaceItem, source->second.first, source->second.second);
+                    workspaceItemImpl->CustomName(name->second);
                 }
-            }
-            if (restoredWorkspaceIndex)
-            {
-                const auto resumeEntry = std::find_if(_SessionRestore().AgentResumeEntries.begin(), _SessionRestore().AgentResumeEntries.end(), [&](const auto& entry) {
-                    return !entry.AutoResume && entry.WorkspaceId == workspaceItem.WorkspaceId();
-                });
-                if (resumeEntry != _SessionRestore().AgentResumeEntries.end() && WorkspaceAgentResume::IsSupported(*resumeEntry))
+                if (restoredWorkspaceIndex && restoredWorkspaceIndex.value() < _SessionRestore().StartupSurfaceIds.size())
                 {
-                    workspaceItem.ConfigureAgentResume(resumeEntry->Provider, resumeEntry->SessionId, resumeEntry->WorkingDirectory);
+                    workspaceItemImpl->RestoreSurfaceId(*newTabImpl, _SessionRestore().StartupSurfaceIds[restoredWorkspaceIndex.value()]);
                 }
+                workspaceItem = *workspaceItemImpl;
+                if (restoredWorkspaceIndex)
+                {
+                    if (const auto source = _SessionRestore().SnapshotSources.find(workspaceId);
+                        source != _SessionRestore().SnapshotSources.end())
+                    {
+                        auto& snapshots = _workspaceFeatures->Snapshots();
+                        snapshots.BindItem(workspaceItem, source->second.first, source->second.second);
+                        snapshots.ValidateRestoredItemBinding(workspaceItem, source->second.first, source->second.second);
+                    }
+                }
+                if (restoredWorkspaceIndex)
+                {
+                    const auto resumeEntry = std::find_if(_SessionRestore().AgentResumeEntries.begin(), _SessionRestore().AgentResumeEntries.end(), [&](const auto& entry) {
+                        return !entry.AutoResume && entry.WorkspaceId == workspaceItem.WorkspaceId();
+                    });
+                    if (resumeEntry != _SessionRestore().AgentResumeEntries.end() && WorkspaceAgentResume::IsSupported(*resumeEntry))
+                    {
+                        workspaceItem.ConfigureAgentResume(resumeEntry->Provider, resumeEntry->SessionId, resumeEntry->WorkingDirectory);
+                    }
+                }
+                workspaces.Insert(workspaceInsertIndex, workspaceItem);
+                workspaceItemImpl->RefreshGitBranch();
             }
-            workspaces.Insert(workspaceInsertIndex, workspaceItem);
-            workspaceItemImpl->RefreshGitBranch();
         }
         _mruTabs.Append(*newTabImpl);
 
-        workspaces.AssertInvariants(_tabs);
+        workspaces.AssertInvariants(_tabs, _workspaceGlobalTabs.Size());
+        if (isGlobalTab)
+        {
+            _UpdateWorkspaceGlobalTabsBar();
+        }
 
         newTabImpl->SetDispatch(*_actionDispatch);
         newTabImpl->SetActionMap(_settings.ActionMap());
@@ -427,8 +454,11 @@ namespace winrt::TerminalApp::implementation
         }
         if (_workspaceSurfaceTabBar)
         {
-            _workspaceSurfaceTabBar.Visibility(_SidebarController().Enabled && navigationVisible ? Visibility::Visible : Visibility::Collapsed);
+            _workspaceSurfaceTabBar.Visibility(_SidebarController().Enabled && navigationVisible && !_IsViewingTitlebarGlobalTab() ?
+                                                   Visibility::Visible :
+                                                   Visibility::Collapsed);
         }
+        _UpdateWorkspaceGlobalTabsBar();
     }
 
     // Method Description:
@@ -690,13 +720,24 @@ namespace winrt::TerminalApp::implementation
             _stashed.draggedTab = nullptr;
         }
 
+        uint32_t globalTabIndex{};
+        const bool wasGlobalTab = _workspaceGlobalTabs.IndexOf(tab, globalTabIndex);
+        if (wasGlobalTab)
+        {
+            _workspaceGlobalTabs.RemoveAt(globalTabIndex);
+        }
+
         _tabs.RemoveAt(tabIndex);
         const auto workspaceRemoved = _workspaceFeatures->Workspaces().RemoveSurface(tab);
         _tabView.TabItems().RemoveAt(tabIndex);
         _UpdateTabIndices();
 
-        _workspaceFeatures->Workspaces().AssertInvariants(_tabs);
-        if (!workspaceRemoved)
+        _workspaceFeatures->Workspaces().AssertInvariants(_tabs, _workspaceGlobalTabs.Size());
+        if (wasGlobalTab)
+        {
+            _UpdateWorkspaceGlobalTabsBar();
+        }
+        if (!workspaceRemoved && !wasGlobalTab)
         {
             _RefreshWorkspaceNotifications();
             _RefreshWorkspaceListeningPorts();

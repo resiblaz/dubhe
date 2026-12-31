@@ -322,11 +322,19 @@ namespace winrt::TerminalApp::implementation
         Windows::UI::Xaml::Controls::ListView _workspaceList{ nullptr };
         Windows::UI::Xaml::Controls::Border _workspaceSurfaceTabBar{ nullptr };
         Windows::UI::Xaml::Controls::ListView _workspaceSurfaceTabs{ nullptr };
-        Windows::UI::Xaml::Controls::Button _workspaceSurfaceNewTabButton{ nullptr };
         Microsoft::UI::Xaml::Controls::SplitButton _newTabButton{ nullptr };
-        Microsoft::UI::Xaml::Controls::SplitButton _workspaceNewTabButton{ nullptr };
+        Windows::UI::Xaml::Controls::Button _workspaceNewTabButton{ nullptr };
+        Windows::UI::Xaml::Controls::FontIcon _workspaceNewTabIcon{ nullptr };
+        Windows::UI::Xaml::Controls::Border _workspaceNewTabHintBadge{ nullptr };
+        Windows::UI::Xaml::Controls::Button _workspaceNewTabDropdownButton{ nullptr };
         Windows::UI::Xaml::Controls::Button _workspaceNotificationButton{ nullptr };
         Windows::UI::Xaml::Controls::Button _workspaceSidebarToggleButton{ nullptr };
+        Windows::UI::Xaml::Controls::Button _workspaceQuickJumpButton{ nullptr };
+        Windows::UI::Xaml::Controls::FontIcon _workspaceQuickJumpIcon{ nullptr };
+        Windows::UI::Xaml::Controls::Border _workspaceQuickJumpHintBadge{ nullptr };
+        Windows::UI::Xaml::Controls::TextBlock _workspaceQuickJumpHintText{ nullptr };
+        Windows::UI::Xaml::Controls::Border _workspaceGlobalTabsDivider{ nullptr };
+        Windows::UI::Xaml::Controls::ListView _workspaceGlobalTabsList{ nullptr };
         Windows::UI::Xaml::Controls::MenuFlyout _workspaceFlyout{ nullptr };
         Windows::UI::Xaml::Controls::Button _workspaceDropdown{ nullptr };
         winrt::TerminalApp::ColorPickupFlyout _tabColorPicker{ nullptr };
@@ -334,8 +342,10 @@ namespace winrt::TerminalApp::implementation
         Microsoft::Terminal::Settings::Model::CascadiaSettings _settings{ nullptr };
 
         Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab> _tabs;
+        Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab> _workspaceGlobalTabs;
         Windows::Foundation::Collections::IObservableVector<TerminalApp::WorkspaceItemViewModel>::VectorChanged_revoker _workspaceItemsChangedRevoker;
         Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab> _mruTabs;
+        winrt::guid _lastActiveWorkspaceId{};
         static winrt::com_ptr<Tab> _GetTabImpl(const TerminalApp::Tab& tab);
         Windows::Foundation::Collections::IObservableVector<TerminalApp::WorkspaceItemViewModel> _WorkspaceItems() const noexcept;
         WorkspaceSessionRestoreState& _SessionRestore() noexcept;
@@ -468,7 +478,7 @@ namespace winrt::TerminalApp::implementation
         winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::UI::Xaml::Controls::ContentDialogResult> _ShowLargePasteWarningDialog();
 
         void _CreateNewTabFlyout();
-        void _CreateNewTabFlyoutForButton(const Microsoft::UI::Xaml::Controls::SplitButton& button);
+        winrt::Windows::UI::Xaml::Controls::MenuFlyout _BuildNewTabFlyout(const winrt::Windows::UI::Xaml::FrameworkElement& host);
         std::vector<winrt::Windows::UI::Xaml::Controls::MenuFlyoutItemBase> _CreateNewTabFlyoutItems(winrt::Windows::Foundation::Collections::IVector<Microsoft::Terminal::Settings::Model::NewTabMenuEntry> entries);
         winrt::Windows::UI::Xaml::Controls::IconElement _CreateNewTabFlyoutIcon(const winrt::hstring& icon);
         winrt::Windows::UI::Xaml::Controls::MenuFlyoutItem _CreateNewTabFlyoutProfile(const Microsoft::Terminal::Settings::Model::Profile profile, int profileIndex, const winrt::hstring& iconPathOverride);
@@ -533,6 +543,16 @@ namespace winrt::TerminalApp::implementation
         void _UpdateWorkspaceSidebarForWindowWidth(double width);
         void _Root_SizeChanged(const IInspectable& sender, const Windows::UI::Xaml::SizeChangedEventArgs& args);
         void _SyncWorkspaceSelection(const winrt::TerminalApp::Tab& tab);
+        static bool _IsTitlebarGlobalContentType(std::wstring_view contentType) noexcept;
+        static bool _IsTitlebarGlobalPane(const std::shared_ptr<Pane>& pane) noexcept;
+        bool _IsTitlebarGlobalTab(const TerminalApp::Tab& tab) const noexcept;
+        bool _IsViewingTitlebarGlobalTab() const noexcept;
+        TerminalApp::WorkspaceItemViewModel _LastActiveWorkspaceItem() const;
+        TerminalApp::WorkspaceItemViewModel _ActiveOrLastWorkspaceItem() const;
+        bool _ReturnToLastActiveWorkspace();
+        void _UpdateWorkspaceGlobalTabsBar();
+        void _WorkspaceGlobalTabs_ItemClick(const IInspectable& sender, const Windows::UI::Xaml::Controls::ItemClickEventArgs& args);
+        void _WorkspaceGlobalTabCloseRequested(const TerminalApp::Tab& tab);
         void _ApplyRestoredWorkspaceActiveSurfaces();
         bool _SelectWorkspace(const TerminalApp::WorkspaceItemViewModel& item);
         void _SynchronizeFlatTabOrder();
@@ -567,7 +587,6 @@ namespace winrt::TerminalApp::implementation
         bool _IsInlineRenamingSurfaceTab() const noexcept;
         Windows::UI::Xaml::Controls::TextBox _ActiveSurfaceTabInlineRenameTextBox() const noexcept;
         void _WorkspaceSurfaceTabClose_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
-        void _WorkspaceSurfaceNewTab_Click(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);
         void _WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         void _WorkspaceResumeAgentRequested(const TerminalApp::WorkspaceSidebar& sender, const TerminalApp::WorkspaceItemViewModel& item);
         safe_void_coroutine _ResumeWorkspaceAgent(Microsoft::Terminal::Settings::Model::AgentResumeInfo info);

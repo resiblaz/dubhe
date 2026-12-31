@@ -149,6 +149,7 @@ namespace winrt::TerminalApp::implementation
         const auto notificationName = RS_(L"WorkspaceSidebar_NotificationCenterAutomationName");
         Automation::AutomationProperties::SetName(_workspaceNotificationButton, notificationName);
         ToolTipService::SetToolTip(_workspaceNotificationButton, box_value(notificationName));
+        _UpdateWorkspaceGlobalTabsBar();
     }
 
     void TerminalPage::_UpdateWorkspaceSurfaceSwitchHints(const bool show)
@@ -254,7 +255,7 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        // In-place 'N' hint over the new-tab button when Alt+N is bound to NewTab.
+        // In-place 'N' hint over the title-bar '+' button when Alt+N is bound to NewTab.
         bool showNewTabHint = false;
         if (visible && _settings)
         {
@@ -269,31 +270,53 @@ namespace winrt::TerminalApp::implementation
                 }
             }
         }
-        if (_workspaceSurfaceNewTabButton)
+        if (_workspaceNewTabIcon)
         {
-            _workspaceSurfaceNewTabButton.Opacity(showNewTabHint ? 0.0 : 1.0);
+            _workspaceNewTabIcon.Opacity(showNewTabHint ? 0.0 : 1.0);
         }
-        if (const auto badge = WorkspaceSurfaceNewTabHintBadge())
+        if (_workspaceNewTabHintBadge)
         {
-            badge.Visibility(showNewTabHint ? Visibility::Visible : Visibility::Collapsed);
+            _workspaceNewTabHintBadge.Visibility(showNewTabHint ? Visibility::Visible : Visibility::Collapsed);
         }
 
-        // Subtle highlight on Quick Jump's Alt+J keycap when Alt is held.
-        if (const auto keycap = WorkspaceQuickJumpKeycap())
+        // In-place key hint over the title-bar Quick Jump search button when bound to Alt+<key>.
+        bool showQuickJumpHint = false;
+        std::wstring quickJumpHintText;
+        if (visible && _settings)
         {
-            const std::wstring_view qjText{ WorkspaceQuickJumpKey().Text() };
-            const bool isAltQuickJump = visible &&
-                                        qjText.size() >= 4 &&
-                                        (qjText[0] == L'a' || qjText[0] == L'A') &&
-                                        (qjText[1] == L'l' || qjText[1] == L'L') &&
-                                        (qjText[2] == L't' || qjText[2] == L'T') &&
-                                        qjText[3] == L'+';
-            keycap.Background(Media::SolidColorBrush{
-                isAltQuickJump ? Windows::UI::ColorHelper::FromArgb(0x47, 0x7A, 0xA2, 0xF7) :
-                                 Windows::UI::ColorHelper::FromArgb(0x0C, 0xFF, 0xFF, 0xFF) });
-            keycap.BorderBrush(Media::SolidColorBrush{
-                isAltQuickJump ? Windows::UI::ColorHelper::FromArgb(0xBF, 0x93, 0xB4, 0xFA) :
-                                 Windows::UI::ColorHelper::FromArgb(0x21, 0xFF, 0xFF, 0xFF) });
+            if (const auto actionMap = _settings.ActionMap())
+            {
+                if (const auto chord = actionMap.GetKeyBindingForAction(L"Terminal.QuickJump"))
+                {
+                    if (chord.Modifiers() == VirtualKeyModifiers::Menu)
+                    {
+                        const auto keyText = KeyChordSerialization::ToString(chord);
+                        const std::wstring_view view{ keyText };
+                        const auto sep = view.find_last_of(L'+');
+                        const auto suffix = sep == std::wstring_view::npos ? view : view.substr(sep + 1);
+                        if (!suffix.empty() && suffix.size() <= 2)
+                        {
+                            quickJumpHintText.assign(suffix);
+                            std::transform(quickJumpHintText.begin(), quickJumpHintText.end(), quickJumpHintText.begin(), [](const wchar_t ch) {
+                                return static_cast<wchar_t>(::towupper(ch));
+                            });
+                            showQuickJumpHint = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (_workspaceQuickJumpIcon)
+        {
+            _workspaceQuickJumpIcon.Opacity(showQuickJumpHint ? 0.0 : 1.0);
+        }
+        if (_workspaceQuickJumpHintText && showQuickJumpHint)
+        {
+            _workspaceQuickJumpHintText.Text(quickJumpHintText);
+        }
+        if (_workspaceQuickJumpHintBadge)
+        {
+            _workspaceQuickJumpHintBadge.Visibility(showQuickJumpHint ? Visibility::Visible : Visibility::Collapsed);
         }
     }
 
@@ -627,10 +650,171 @@ namespace winrt::TerminalApp::implementation
         _UpdateWorkspaceSidebarForWindowWidth(args.NewSize().Width);
     }
 
+    bool TerminalPage::_IsTitlebarGlobalContentType(const std::wstring_view contentType) noexcept
+    {
+        return contentType == L"settings" || contentType == L"agy-accounts";
+    }
+
+    bool TerminalPage::_IsTitlebarGlobalPane(const std::shared_ptr<Pane>& pane) noexcept
+    {
+        if (!pane)
+        {
+            return false;
+        }
+        if (const auto content = pane->GetContent())
+        {
+            if (const auto args = content.GetNewTerminalArgs(BuildStartupKind::None))
+            {
+                return _IsTitlebarGlobalContentType(args.Type());
+            }
+        }
+        return false;
+    }
+
+    bool TerminalPage::_IsTitlebarGlobalTab(const TerminalApp::Tab& tab) const noexcept
+    {
+        if (!tab)
+        {
+            return false;
+        }
+        if (tab == _settingsTab || tab == _agyAccountsTab)
+        {
+            return true;
+        }
+        if (const auto tabImpl = _GetTabImpl(tab))
+        {
+            return _IsTitlebarGlobalPane(tabImpl->GetRootPane());
+        }
+        return false;
+    }
+
+    bool TerminalPage::_IsViewingTitlebarGlobalTab() const noexcept
+    {
+        return _IsTitlebarGlobalTab(_GetFocusedTab());
+    }
+
+    TerminalApp::WorkspaceItemViewModel TerminalPage::_LastActiveWorkspaceItem() const
+    {
+        if (!_workspaceFeatures)
+        {
+            return nullptr;
+        }
+
+        const auto& workspaces = _workspaceFeatures->Workspaces();
+        if (_lastActiveWorkspaceId != winrt::guid{})
+        {
+            if (const auto index = workspaces.IndexOf(_lastActiveWorkspaceId))
+            {
+                return _WorkspaceItems().GetAt(index.value());
+            }
+        }
+
+        return _WorkspaceItems().Size() > 0 ? _WorkspaceItems().GetAt(0) : nullptr;
+    }
+
+    TerminalApp::WorkspaceItemViewModel TerminalPage::_ActiveOrLastWorkspaceItem() const
+    {
+        if (const auto item = _WorkspaceItemForTab(_GetFocusedTab()))
+        {
+            return item;
+        }
+        return _LastActiveWorkspaceItem();
+    }
+
+    bool TerminalPage::_ReturnToLastActiveWorkspace()
+    {
+        if (const auto item = _LastActiveWorkspaceItem())
+        {
+            return _SelectWorkspace(item);
+        }
+        return false;
+    }
+
+    void TerminalPage::_UpdateWorkspaceGlobalTabsBar()
+    {
+        const bool show = _workspaceFeatures && _SidebarController().Enabled && _workspaceGlobalTabs && _workspaceGlobalTabs.Size() > 0;
+        const auto visibility = show ? Visibility::Visible : Visibility::Collapsed;
+        if (_workspaceGlobalTabsDivider)
+        {
+            _workspaceGlobalTabsDivider.Visibility(visibility);
+        }
+        if (_workspaceGlobalTabsList)
+        {
+            _workspaceGlobalTabsList.Visibility(visibility);
+        }
+    }
+
+    void TerminalPage::_WorkspaceGlobalTabs_ItemClick(const IInspectable&, const ItemClickEventArgs& args)
+    {
+        if (_SidebarController().SyncingSelection || _removing)
+        {
+            return;
+        }
+
+        if (const auto tab = args.ClickedItem().try_as<TerminalApp::Tab>())
+        {
+            if (tab == _GetFocusedTab())
+            {
+                // Scheme B: clicking the already-active titlebar global tab toggles back to the workspace.
+                if (!_ReturnToLastActiveWorkspace())
+                {
+                    _SyncWorkspaceSelection(tab);
+                }
+                return;
+            }
+
+            if (const auto tabIndex = _GetTabIndex(tab))
+            {
+                _SelectTab(tabIndex.value());
+            }
+        }
+    }
+
+    void TerminalPage::_WorkspaceGlobalTabCloseRequested(const TerminalApp::Tab& tab)
+    {
+        if (tab)
+        {
+            _HandleCloseTabRequested(tab);
+        }
+    }
+
     void TerminalPage::_SyncWorkspaceSelection(const winrt::TerminalApp::Tab& tab)
     {
         if (!_workspaceList || !_workspaceSurfaceTabs || !tab)
         {
+            return;
+        }
+
+        if (_IsTitlebarGlobalTab(tab))
+        {
+            if (_surfaceTabInlineRename.Active)
+            {
+                _CommitInlineRenameSurfaceTab(false);
+            }
+
+            for (uint32_t index = 0; index < _WorkspaceItems().Size(); ++index)
+            {
+                _WorkspaceItems().GetAt(index).IsSelected(false);
+            }
+
+            {
+                const auto wasSyncingSelection = std::exchange(_SidebarController().SyncingSelection, true);
+                auto restoreSyncingSelection = wil::scope_exit([&]() noexcept { _SidebarController().SyncingSelection = wasSyncingSelection; });
+                if (_workspaceGlobalTabsList && _workspaceGlobalTabsList.SelectedItem() != tab)
+                {
+                    _workspaceGlobalTabsList.SelectedItem(tab);
+                }
+            }
+
+            if (_workspaceSidebar)
+            {
+                winrt::get_self<implementation::WorkspaceSidebar>(_workspaceSidebar)->SetActiveSelection(nullptr, std::nullopt);
+            }
+            if (_SidebarController().SurfaceSwitchHintsVisible)
+            {
+                _UpdateWorkspaceSurfaceSwitchHints(true);
+            }
+            _UpdateTabView();
             return;
         }
 
@@ -642,6 +826,8 @@ namespace winrt::TerminalApp::implementation
         }
 
         workspaces.SetActiveTab(tab);
+        const auto item = _WorkspaceItems().GetAt(workspaceIndex.value());
+        _lastActiveWorkspaceId = item.WorkspaceId();
 
         for (uint32_t index = 0; index < _WorkspaceItems().Size(); ++index)
         {
@@ -651,7 +837,11 @@ namespace winrt::TerminalApp::implementation
         const auto wasSyncingSelection = std::exchange(_SidebarController().SyncingSelection, true);
         auto restoreSyncingSelection = wil::scope_exit([&]() noexcept { _SidebarController().SyncingSelection = wasSyncingSelection; });
 
-        const auto item = _WorkspaceItems().GetAt(workspaceIndex.value());
+        if (_workspaceGlobalTabsList && _workspaceGlobalTabsList.SelectedItem())
+        {
+            _workspaceGlobalTabsList.SelectedItem(nullptr);
+        }
+
         const bool itemsSourceChanged = _workspaceSurfaceTabs.ItemsSource().try_as<Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab>>() != item.Surfaces();
         const bool selectionChanged = _workspaceSurfaceTabs.SelectedItem() != tab;
         if (_surfaceTabInlineRename.Active &&
@@ -682,6 +872,7 @@ namespace winrt::TerminalApp::implementation
                 container.StartBringIntoView();
             }
         }
+        _UpdateTabView();
     }
 
     void TerminalPage::_ApplyRestoredWorkspaceActiveSurfaces()
@@ -817,6 +1008,10 @@ namespace winrt::TerminalApp::implementation
                 desiredOrder.emplace_back(surface);
             }
         }
+        for (const auto& globalTab : _workspaceGlobalTabs)
+        {
+            desiredOrder.emplace_back(globalTab);
+        }
         THROW_HR_IF(E_UNEXPECTED, desiredOrder.size() != _tabs.Size());
 
         const auto selectedItem = _tabView.SelectedItem();
@@ -856,7 +1051,7 @@ namespace winrt::TerminalApp::implementation
         {
             _tabView.SelectedItem(selectedItem);
         }
-        _workspaceFeatures->Workspaces().AssertInvariants(_tabs);
+        _workspaceFeatures->Workspaces().AssertInvariants(_tabs, _workspaceGlobalTabs.Size());
         _SyncWorkspaceSelection(_GetFocusedTab());
     }
 
@@ -1296,14 +1491,6 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
-    void TerminalPage::_WorkspaceSurfaceNewTab_Click(const IInspectable&, const RoutedEventArgs&)
-    {
-        if (const auto item = _WorkspaceItemForTab(_GetFocusedTab()))
-        {
-            _OpenNewWorkspaceSurface(item);
-        }
-    }
-
     void TerminalPage::_WorkspaceConfigureAgentResumeRequested(const TerminalApp::WorkspaceSidebar&,
                                                                const TerminalApp::WorkspaceItemViewModel& item)
     {
@@ -1536,6 +1723,10 @@ namespace winrt::TerminalApp::implementation
                 {
                     return workspaceId;
                 }
+            }
+            if (const auto lastItem = _LastActiveWorkspaceItem())
+            {
+                return lastItem.WorkspaceId();
             }
         }
         return _ReserveWorkspaceIdForNewTab();

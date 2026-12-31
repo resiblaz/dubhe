@@ -389,7 +389,7 @@ namespace winrt::TerminalApp::implementation
                         }
                     }
                 }
-                else if (const auto item = _WorkspaceItemForTab(_GetFocusedTab());
+                else if (const auto item = _ActiveOrLastWorkspaceItem();
                          item && item.WorkspaceId() == workspaceId && selection->Number <= item.SurfaceCount())
                 {
                     dispatched = _actionDispatch->DoAction(ActionAndArgs{ ShortcutAction::SwitchToWorkspaceSurface, SwitchToWorkspaceSurfaceArgs{ selection->Number - 1 } });
@@ -527,13 +527,14 @@ namespace winrt::TerminalApp::implementation
             {
                 return false;
             }
-            sidebar.NumberInputWorkspaceId = _WorkspaceIdForTab(_GetFocusedTab());
+            const auto targetWorkspace = _ActiveOrLastWorkspaceItem();
+            sidebar.NumberInputWorkspaceId = targetWorkspace ? targetWorkspace.WorkspaceId() : winrt::guid{};
         }
         input.PressDigit(target, vkey - '0');
         _ClearKeyboardState(gsl::narrow_cast<WORD>(vkey), scanCode);
         if (startingNumber)
         {
-            const auto item = _WorkspaceItemForTab(_GetFocusedTab());
+            const auto item = _ActiveOrLastWorkspaceItem();
             const auto count = target == Target::Workspace ? _WorkspaceItems().Size() : (item ? item.SurfaceCount() : 0u);
             if (count < 10)
             {

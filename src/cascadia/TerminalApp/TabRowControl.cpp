@@ -81,4 +81,15 @@ namespace winrt::TerminalApp::implementation
         // Sets if the glyph is visible
         e.DragUIOverride().IsGlyphVisible(false);
     }
+
+    void TabRowControl::OnWorkspaceGlobalTabCloseClick(const IInspectable& sender, const WUX::RoutedEventArgs&)
+    {
+        if (const auto button = sender.try_as<WUX::Controls::Button>())
+        {
+            if (const auto tab = button.Tag().try_as<winrt::TerminalApp::Tab>())
+            {
+                WorkspaceGlobalTabCloseRequested.raise(tab);
+            }
+        }
+    }
 }

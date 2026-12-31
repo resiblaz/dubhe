@@ -497,8 +497,8 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        // For now, prevent splitting the _settingsTab. We can always revisit this later.
-        if (*activeTab == _settingsTab)
+        // Prevent splitting app-level titlebar global tabs (Settings, AGY Accounts, etc.).
+        if (_IsTitlebarGlobalTab(*activeTab))
         {
             return;
         }

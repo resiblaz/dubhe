@@ -111,15 +111,8 @@
                     <StaticResource x:Key="ListViewItemForegroundSelected"
                                     ResourceKey="WorkspaceChromeSelectedForegroundBrush" />
                 </Border.Resources>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
                 <ListView x:Name="WorkspaceSurfaceTabs"
-                          Margin="4,0,0,0"
+                          Margin="4,0,4,0"
                           Background="Transparent"
                           BorderThickness="0"
                           Foreground="{ThemeResource WorkspaceChromeTextPrimaryBrush}"
@@ -265,24 +258,25 @@
                                             Visibility="{x:Bind mtu:Converters.InvertedBooleanToVisibility(TabStatus.IsSurfaceSwitchHintVisible), Mode=OneWay}" />
                                     <Border x:Name="WorkspaceSurfaceShortcutBadge"
                                             MinWidth="20"
-                                            Height="19"
+                                            Height="18"
                                             Padding="3,0"
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
-                                            Background="#F5111622"
-                                            BorderBrush="#B893B4FA"
+                                            Background="#FF111622"
+                                            BackgroundSizing="OuterBorderEdge"
+                                            BorderBrush="#9993B4FA"
                                             BorderThickness="1"
-                                            CornerRadius="6"
+                                            CornerRadius="4"
                                             IsHitTestVisible="False"
                                             Visibility="{x:Bind mtu:Converters.BooleanToVisibility(TabStatus.IsSurfaceSwitchHintVisible), Mode=OneWay}">
                                         <Grid>
                                             <Border Margin="-3,0"
                                                     Background="#387AA2F7"
-                                                    CornerRadius="5"
+                                                    CornerRadius="3"
                                                     Visibility="{x:Bind mtu:Converters.BooleanToVisibility(TabStatus.IsSurfaceSwitchHintActiveTab), Mode=OneWay}" />
                                             <Border Margin="-3,0"
                                                     Background="#FF3B82F6"
-                                                    CornerRadius="5"
+                                                    CornerRadius="3"
                                                     Visibility="{x:Bind mtu:Converters.BooleanToVisibility(TabStatus.IsSurfaceSwitchHintHighlighted), Mode=OneWay}" />
                                             <TextBlock HorizontalAlignment="Center"
                                                        VerticalAlignment="Center"
@@ -298,58 +292,6 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-
-                    <Grid Grid.Column="1"
-                          Margin="4,3,6,3">
-                        <Button x:Name="WorkspaceSurfaceNewTabButton"
-                                x:Uid="WorkspaceSurfaceNewTabButton"
-                                Width="32"
-                                Height="30"
-                                Padding="0"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="_WorkspaceSurfaceNewTab_Click"
-                                Content="&#xE756;"
-                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                                FontSize="13" />
-                        <Border x:Name="WorkspaceSurfaceNewTabHintBadge"
-                                MinWidth="20"
-                                Height="19"
-                                Padding="4,0"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Background="#F5111622"
-                                BorderBrush="#B893B4FA"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                IsHitTestVisible="False"
-                                Visibility="Collapsed">
-                            <TextBlock x:Name="WorkspaceSurfaceNewTabHintText"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       FontFamily="Consolas"
-                                       FontSize="10.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="#E6EFFF"
-                                       Text="N" />
-                        </Border>
-                    </Grid>
-                    <Button x:Name="WorkspaceQuickJumpButton" Grid.Column="2"
-                            Height="28" MinHeight="0" MinWidth="0"
-                            Margin="2,3,10,3" Padding="9,0"
-                            Background="#1E2C43" BorderBrush="#384F72"
-                            BorderThickness="1" CornerRadius="7" Foreground="#BFDAFF">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="13" Glyph="&#xE721;" />
-                            <TextBlock x:Name="WorkspaceQuickJumpLabel" FontSize="12" VerticalAlignment="Center" />
-                            <Border x:Name="WorkspaceQuickJumpKeycap" Padding="5,0"
-                                    Background="#0CFFFFFF" BorderBrush="#21FFFFFF" BorderThickness="1"
-                                    CornerRadius="4" Height="19" VerticalAlignment="Center">
-                                <TextBlock x:Name="WorkspaceQuickJumpKey" FontSize="11" VerticalAlignment="Center" />
-                            </Border>
-                        </StackPanel>
-                    </Button>
-                </Grid>
             </Border>
 
             <Grid x:Name="TabContent"

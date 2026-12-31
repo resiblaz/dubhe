@@ -1602,6 +1602,10 @@ namespace winrt::TerminalApp::implementation
 
         for (const auto& tab : _tabs)
         {
+            if (_IsTitlebarGlobalTab(tab))
+            {
+                continue;
+            }
             const auto workspace = _WorkspaceItemForTab(tab);
             const auto title = workspace ? workspace.Title() : hstring{};
             const auto surfaceId = workspace ? winrt::get_self<WorkspaceItemViewModel>(workspace)->SurfaceIdForTab(tab) : guid{};

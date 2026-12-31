@@ -383,17 +383,19 @@ namespace winrt::TerminalApp::implementation
     {
         _activeTab = activeTab ? winrt::make_weak(activeTab) : winrt::weak_ref<TerminalApp::Tab>{ nullptr };
         _activePaneId = activePaneId;
+        winrt::guid selectedWorkspaceId{};
         if (_workspaces)
         {
             for (const auto& ws : _workspaces)
             {
                 if (ws && ws.IsSelected())
                 {
-                    _treeModel.SetSelectedWorkspace(ws.WorkspaceId());
+                    selectedWorkspaceId = ws.WorkspaceId();
                     break;
                 }
             }
         }
+        _treeModel.SetSelectedWorkspace(selectedWorkspaceId);
         RefreshTree();
     }
 

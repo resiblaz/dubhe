@@ -296,7 +296,8 @@ namespace winrt::TerminalApp::implementation
         winrt::get_self<WorkspaceItemViewModel>(item)->SetActiveTab(tab);
     }
 
-    void WorkspaceCollection::AssertInvariants(const Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab>& tabs) const
+    void WorkspaceCollection::AssertInvariants(const Windows::Foundation::Collections::IObservableVector<TerminalApp::Tab>& tabs,
+                                               const uint32_t trailingNonWorkspaceTabs) const
     {
         uint32_t flatIndex{};
         std::unordered_set<winrt::guid> workspaceIds;
@@ -315,6 +316,6 @@ namespace winrt::TerminalApp::implementation
                 ++flatIndex;
             }
         }
-        THROW_HR_IF(E_UNEXPECTED, flatIndex != tabs.Size());
+        THROW_HR_IF(E_UNEXPECTED, flatIndex + trailingNonWorkspaceTabs != tabs.Size());
     }
 }

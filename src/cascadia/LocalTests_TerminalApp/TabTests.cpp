@@ -21,6 +21,7 @@
 #include "../TerminalApp/ContentManager.h"
 #include "CppWinrtTailored.h"
 #include <TerminalCore/ControlKeyStates.hpp>
+#include <winrt/Microsoft.Terminal.Settings.Editor.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.UI.Xaml.Automation.Provider.h>
 
@@ -157,6 +158,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(WorkspaceNumberShortcutActions);
         TEST_METHOD(WorkspaceNumberShortcutTiming);
         TEST_METHOD(WorkspaceSurfaceTabBarShowsAltSwitchHintsAndMultiDigitPrefix);
+        TEST_METHOD(WorkspaceSidebarHostsGlobalTabsInTitleBar);
         TEST_METHOD(WorkspaceAutomationRequiresSurfaceId);
         TEST_METHOD(WorkspaceAutomationTargetsExactSurface);
         TEST_METHOD(WorkspaceNamesSurviveSurfaceChangesAndRestore);
@@ -203,6 +205,7 @@ namespace TerminalAppLocalTests
         TEST_METHOD(NextMRUTab);
         TEST_METHOD(VerifyCommandPaletteTabSwitcherOrder);
         TEST_METHOD(WorkspaceQuickJumpPalette);
+        TEST_METHOD(WorkspaceQuickJumpPaletteActionsViewModel);
 
         TEST_METHOD(TestWindowRenameSuccessful);
         TEST_METHOD(TestWindowRenameFailure);
@@ -821,21 +824,29 @@ namespace TerminalAppLocalTests
             const auto sidebar = winrt::get_self<winrt::TerminalApp::implementation::WorkspaceSidebar>(page->_workspaceSidebar);
             const auto tabRow = winrt::get_self<winrt::TerminalApp::implementation::TabRowControl>(page->_tabRow);
             VERIFY_IS_NOT_NULL(tabRow->WorkspaceNewTabButton());
+            VERIFY_IS_NOT_NULL(tabRow->WorkspaceNewTabIcon());
+            VERIFY_IS_NOT_NULL(tabRow->WorkspaceNewTabDropdownButton());
             VERIFY_IS_NOT_NULL(tabRow->WorkspaceNotificationButton());
             VERIFY_IS_NOT_NULL(tabRow->WorkspaceSidebarToggleButton());
+            VERIFY_IS_NOT_NULL(tabRow->WorkspaceQuickJumpButton());
+            VERIFY_IS_NOT_NULL(tabRow->WorkspaceTitleBarBottomDivider());
             VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceNewTabButton().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceQuickJumpButton().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceNewTabDropdownButton().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceTitleBarBottomDivider().Visibility());
+            VERIFY_IS_TRUE(Grid::GetColumn(tabRow->WorkspaceNewTabButton()) < Grid::GetColumn(tabRow->WorkspaceQuickJumpButton()));
+            VERIFY_IS_TRUE(Grid::GetColumn(tabRow->WorkspaceQuickJumpButton()) < Grid::GetColumn(tabRow->WorkspaceNewTabDropdownButton()));
             VERIFY_IS_NULL(page->_workspaceSidebar.FindName(L"NewWorkspaceButton"));
             const auto regularNewTabFlyout = page->_newTabButton.Flyout().as<MenuFlyout>();
-            const auto workspaceNewTabFlyout = tabRow->WorkspaceNewTabButton().Flyout().as<MenuFlyout>();
+            const auto workspaceNewTabFlyout = tabRow->WorkspaceNewTabDropdownButton().Flyout().as<MenuFlyout>();
             VERIFY_IS_NOT_NULL(workspaceNewTabFlyout);
             VERIFY_ARE_EQUAL(regularNewTabFlyout.Items().Size(), workspaceNewTabFlyout.Items().Size());
 
             const auto workspaceItem = page->_WorkspaceItems().GetAt(0);
             VERIFY_ARE_EQUAL(workspaceItem.Surfaces(), page->_workspaceSurfaceTabs.ItemsSource().as<IObservableVector<winrt::TerminalApp::Tab>>());
             VERIFY_ARE_EQUAL(workspaceItem.SourceTab(), page->_workspaceSurfaceTabs.SelectedItem().as<winrt::TerminalApp::Tab>());
-            VERIFY_IS_NOT_NULL(page->_workspaceSurfaceNewTabButton);
-            const auto newTerminalGlyph = winrt::unbox_value<winrt::hstring>(page->_workspaceSurfaceNewTabButton.Content());
-            VERIFY_IS_TRUE(std::wstring_view{ newTerminalGlyph } == L"\uE756");
+            VERIFY_IS_NULL(page->FindName(L"WorkspaceSurfaceNewTabButton"));
+            VERIFY_IS_NULL(page->FindName(L"WorkspaceQuickJumpButton"));
             VERIFY_ARE_EQUAL(Visibility::Visible, page->_tabContent.Visibility());
             sidebar->ShowSwitchHints(true);
             const std::wstring_view shortcut{ workspaceItem.SwitchShortcutText() };
@@ -883,6 +894,111 @@ namespace TerminalAppLocalTests
             VERIFY_ARE_EQUAL(Visibility::Visible, page->_workspaceSurfaceTabBar.Visibility());
             page->SetFullscreen(false);
             VERIFY_ARE_EQUAL(Visibility::Visible, page->_workspaceSidebar.Visibility());
+        });
+    }
+
+    void TabTests::WorkspaceSidebarHostsGlobalTabsInTitleBar()
+    {
+        static constexpr std::wstring_view settingsJson{ LR"(
+        {
+            "defaultProfile": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+            "tabLayout": "workspaceSidebar",
+            "showTabsInTitlebar": false,
+            "profiles": [
+                {
+                    "name": "profile0",
+                    "guid": "{6239a42c-1111-49a3-80bd-e8fdd045185c}",
+                    "closeOnExit": "never"
+                }
+            ]
+        })" };
+
+        CascadiaSettings settings{ settingsJson, {} };
+        VERIFY_IS_NOT_NULL(settings);
+
+        winrt::com_ptr<winrt::TerminalApp::implementation::TerminalPage> page{ nullptr };
+        _initializeTerminalPage(page, settings);
+
+        TestOnUIThread([&]() {
+            const auto tabRow = winrt::get_self<winrt::TerminalApp::implementation::TabRowControl>(page->_tabRow);
+            VERIFY_IS_NOT_NULL(tabRow->WorkspaceGlobalTabs());
+            VERIFY_IS_NOT_NULL(tabRow->WorkspaceGlobalTabsDivider());
+            VERIFY_ARE_EQUAL(0u, page->_workspaceGlobalTabs.Size());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceGlobalTabs().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceGlobalTabsDivider().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Visible, page->_workspaceSurfaceTabBar.Visibility());
+
+            const auto ws1 = page->_WorkspaceItems().GetAt(0);
+            const auto originalTitle = ws1.Title();
+            const auto initialWorkspaceCount = page->_WorkspaceItems().Size();
+            const auto initialSurfaceCount = ws1.SurfaceCount();
+
+            // Open AGY Accounts -> appears in titlebar global tabs without polluting any workspace.
+            page->OpenAgyAccountsUI();
+            VERIFY_IS_NOT_NULL(page->_agyAccountsTab);
+            VERIFY_ARE_EQUAL(1u, page->_workspaceGlobalTabs.Size());
+            VERIFY_ARE_EQUAL(page->_agyAccountsTab, page->_workspaceGlobalTabs.GetAt(0));
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceGlobalTabs().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceGlobalTabsDivider().Visibility());
+            VERIFY_ARE_EQUAL(page->_agyAccountsTab, tabRow->WorkspaceGlobalTabs().SelectedItem());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->_workspaceSurfaceTabBar.Visibility());
+            VERIFY_ARE_EQUAL(initialWorkspaceCount, page->_WorkspaceItems().Size());
+            VERIFY_ARE_EQUAL(initialSurfaceCount, ws1.SurfaceCount());
+            VERIFY_ARE_EQUAL(originalTitle, ws1.Title());
+            VERIFY_IS_NULL(page->_WorkspaceItemForTab(page->_agyAccountsTab));
+            VERIFY_IS_FALSE(ws1.IsSelected());
+
+            // Open Settings -> also hosted in titlebar global tabs; singleton reused on second call.
+            page->OpenSettingsUI();
+            VERIFY_IS_NOT_NULL(page->_settingsTab);
+            VERIFY_ARE_EQUAL(2u, page->_workspaceGlobalTabs.Size());
+            VERIFY_ARE_EQUAL(page->_settingsTab, page->_workspaceGlobalTabs.GetAt(1));
+            VERIFY_ARE_EQUAL(page->_settingsTab, tabRow->WorkspaceGlobalTabs().SelectedItem());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->_workspaceSurfaceTabBar.Visibility());
+            VERIFY_ARE_EQUAL(initialWorkspaceCount, page->_WorkspaceItems().Size());
+            VERIFY_ARE_EQUAL(initialSurfaceCount, ws1.SurfaceCount());
+            VERIFY_IS_NULL(page->_WorkspaceItemForTab(page->_settingsTab));
+
+            page->OpenSettingsUI();
+            VERIFY_ARE_EQUAL(2u, page->_workspaceGlobalTabs.Size());
+
+            // Persisting layout while viewing a global tab only saves workspace terminals.
+            const auto layout = page->GetWindowLayout();
+            VERIFY_IS_NOT_NULL(layout);
+            VERIFY_ARE_EQUAL(initialSurfaceCount, layout.WorkspaceIds().Size());
+            VERIFY_ARE_EQUAL(initialSurfaceCount, layout.WorkspaceSurfaceIds().Size());
+
+            // Returning to last active workspace (Scheme B active-tab toggle / sidebar click) restores surface bar
+            // while keeping both global tabs open in the titlebar in their inactive state.
+            VERIFY_IS_TRUE(page->_ReturnToLastActiveWorkspace());
+            VERIFY_ARE_EQUAL(Visibility::Visible, page->_workspaceSurfaceTabBar.Visibility());
+            VERIFY_IS_TRUE(ws1.IsSelected());
+            VERIFY_IS_NULL(tabRow->WorkspaceGlobalTabs().SelectedItem());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceGlobalTabs().Visibility());
+
+            // Re-activating AGY Accounts switches back to the global tab, and opening a new terminal tab
+            // attaches to the last active workspace rather than spawning a stray workspace.
+            page->OpenAgyAccountsUI();
+            VERIFY_ARE_EQUAL(page->_agyAccountsTab, page->_GetFocusedTab());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->_workspaceSurfaceTabBar.Visibility());
+            VERIFY_SUCCEEDED(page->_OpenNewTab(NewTerminalArgs{}));
+            VERIFY_ARE_EQUAL(initialWorkspaceCount, page->_WorkspaceItems().Size());
+            VERIFY_ARE_EQUAL(initialSurfaceCount + 1, ws1.SurfaceCount());
+            VERIFY_ARE_EQUAL(Visibility::Visible, page->_workspaceSurfaceTabBar.Visibility());
+            VERIFY_IS_NULL(tabRow->WorkspaceGlobalTabs().SelectedItem());
+
+            // Closing both global tabs collapses the titlebar global tab strip back to clean chrome.
+            page->_RemoveTab(page->_settingsTab);
+            VERIFY_IS_NULL(page->_settingsTab);
+            VERIFY_ARE_EQUAL(1u, page->_workspaceGlobalTabs.Size());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceGlobalTabs().Visibility());
+
+            page->_RemoveTab(page->_agyAccountsTab);
+            VERIFY_IS_NULL(page->_agyAccountsTab);
+            VERIFY_ARE_EQUAL(0u, page->_workspaceGlobalTabs.Size());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceGlobalTabs().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceGlobalTabsDivider().Visibility());
+            VERIFY_ARE_EQUAL(Visibility::Visible, page->_workspaceSurfaceTabBar.Visibility());
         });
     }
 
@@ -1956,8 +2072,11 @@ namespace TerminalAppLocalTests
             VERIFY_IS_FALSE(activeTab.TabStatus().IsSurfaceSwitchHintVisible());
             VERIFY_IS_TRUE(activeTab.TabStatus().SurfaceSwitchHintText().empty());
             VERIFY_ARE_EQUAL(1.0, activeTab.TabStatus().SurfaceSwitchTabOpacity());
-            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
-            VERIFY_ARE_EQUAL(1.0, page->_workspaceSurfaceNewTabButton.Opacity());
+            const auto tabRow = winrt::get_self<winrt::TerminalApp::implementation::TabRowControl>(page->_tabRow);
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, tabRow->WorkspaceNewTabIcon().Opacity());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceQuickJumpHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, tabRow->WorkspaceQuickJumpIcon().Opacity());
 
             const Modifiers alt{ Modifiers::LeftAltPressed };
             const auto send = [&](const uint32_t key, const bool down, const Modifiers modifiers) {
@@ -1976,9 +2095,11 @@ namespace TerminalAppLocalTests
                 VERIFY_ARE_EQUAL(1.0, status.SurfaceSwitchTabOpacity());
             }
             VERIFY_IS_FALSE(ws2.Surfaces().GetAt(0).TabStatus().IsSurfaceSwitchHintVisible());
-            VERIFY_ARE_EQUAL(Visibility::Visible, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
-            VERIFY_ARE_EQUAL(0.0, page->_workspaceSurfaceNewTabButton.Opacity());
-            VERIFY_ARE_EQUAL(L"\uE756", winrt::unbox_value<winrt::hstring>(page->_workspaceSurfaceNewTabButton.Content()));
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(0.0, tabRow->WorkspaceNewTabIcon().Opacity());
+            VERIFY_ARE_EQUAL(Visibility::Visible, tabRow->WorkspaceQuickJumpHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(L"J", tabRow->WorkspaceQuickJumpHintText().Text());
+            VERIFY_ARE_EQUAL(0.0, tabRow->WorkspaceQuickJumpIcon().Opacity());
 
             // Press '1' while holding Alt -> tabs 1, 10, 11, 12 highlight; 2..9 dim to 0.35
             VERIFY_IS_TRUE(send('1', true, alt));
@@ -2010,16 +2131,20 @@ namespace TerminalAppLocalTests
                 VERIFY_IS_FALSE(status.IsSurfaceSwitchHintHighlighted());
                 VERIFY_ARE_EQUAL(1.0, status.SurfaceSwitchTabOpacity());
             }
-            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
-            VERIFY_ARE_EQUAL(1.0, page->_workspaceSurfaceNewTabButton.Opacity());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, tabRow->WorkspaceNewTabIcon().Opacity());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceQuickJumpHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, tabRow->WorkspaceQuickJumpIcon().Opacity());
 
             // Window deactivation (e.g. Windows Alt+Tab) must also clear hints immediately
             VERIFY_IS_FALSE(send(VK_MENU, true, alt));
             VERIFY_IS_TRUE(ws1.Surfaces().GetAt(11).TabStatus().IsSurfaceSwitchHintVisible());
             page->WindowActivated(false);
             VERIFY_IS_FALSE(ws1.Surfaces().GetAt(11).TabStatus().IsSurfaceSwitchHintVisible());
-            VERIFY_ARE_EQUAL(Visibility::Collapsed, page->WorkspaceSurfaceNewTabHintBadge().Visibility());
-            VERIFY_ARE_EQUAL(1.0, page->_workspaceSurfaceNewTabButton.Opacity());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceNewTabHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, tabRow->WorkspaceNewTabIcon().Opacity());
+            VERIFY_ARE_EQUAL(Visibility::Collapsed, tabRow->WorkspaceQuickJumpHintBadge().Visibility());
+            VERIFY_ARE_EQUAL(1.0, tabRow->WorkspaceQuickJumpIcon().Opacity());
         });
     }
 
@@ -4680,6 +4805,39 @@ namespace TerminalAppLocalTests
             VERIFY_IS_TRUE(impl->_jumpSearchRow().Visibility() == Visibility::Collapsed);
             palette.EnableTabSearchMode();
             VERIFY_IS_TRUE(impl->_jumpPreview().Visibility() == Visibility::Collapsed);
+        });
+    }
+
+    void TabTests::WorkspaceQuickJumpPaletteActionsViewModel()
+    {
+        TestOnUIThread([]() {
+            const auto settings = CascadiaSettings::LoadDefaults();
+            winrt::Microsoft::Terminal::Settings::Editor::ActionsViewModel actionsVM{ settings };
+            VERIFY_IS_TRUE(actionsVM.CommandList().Size() > 0u);
+
+            bool foundAgyAccounts = false;
+            bool foundOpenSettings = false;
+            for (const auto& cmdVM : actionsVM.CommandList())
+            {
+                if (cmdVM.ID() == L"Terminal.OpenAgyAccounts")
+                {
+                    foundAgyAccounts = true;
+                    VERIFY_IS_NOT_NULL(cmdVM.ActionArgsVM());
+                    VERIFY_IS_FALSE(cmdVM.ActionArgsVM().HasArgs());
+                    VERIFY_IS_NOT_NULL(cmdVM.ActionArgsVM().ArgValues());
+                    VERIFY_ARE_EQUAL(0u, cmdVM.ActionArgsVM().ArgValues().Size());
+                }
+                else if (cmdVM.ID() == L"Terminal.OpenSettingsUI")
+                {
+                    foundOpenSettings = true;
+                    VERIFY_IS_NOT_NULL(cmdVM.ActionArgsVM());
+                    VERIFY_IS_TRUE(cmdVM.ActionArgsVM().HasArgs());
+                    VERIFY_IS_TRUE(cmdVM.ActionArgsVM().ArgValues().Size() > 0u);
+                }
+            }
+
+            VERIFY_IS_TRUE(foundAgyAccounts);
+            VERIFY_IS_TRUE(foundOpenSettings);
         });
     }
 

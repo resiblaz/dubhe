@@ -198,15 +198,21 @@ namespace winrt::TerminalApp::implementation
     //   Below the profiles are the static menu items: settings, command palette
     void TerminalPage::_CreateNewTabFlyout()
     {
-        _CreateNewTabFlyoutForButton(_newTabButton);
-        _CreateNewTabFlyoutForButton(_workspaceNewTabButton);
+        if (_newTabButton)
+        {
+            _newTabButton.Flyout(_BuildNewTabFlyout(_newTabButton));
+        }
+        if (_workspaceNewTabDropdownButton)
+        {
+            _workspaceNewTabDropdownButton.Flyout(_BuildNewTabFlyout(_workspaceNewTabDropdownButton));
+        }
     }
 
-    void TerminalPage::_CreateNewTabFlyoutForButton(const MUX::Controls::SplitButton& button)
+    WUX::Controls::MenuFlyout TerminalPage::_BuildNewTabFlyout(const WUX::FrameworkElement& host)
     {
-        if (!button)
+        if (!host)
         {
-            return;
+            return nullptr;
         }
 
         auto newTabFlyout = WUX::Controls::MenuFlyout{};
@@ -216,9 +222,9 @@ namespace winrt::TerminalApp::implementation
         // matching presenter style to its popup as MenuFlyout is hosted outside
         // the titlebar's visual tree and does not inherit those local resources.
         const auto presenterStyleKey = box_value(L"WorkspaceMenuFlyoutPresenterStyle");
-        if (button.Resources().HasKey(presenterStyleKey))
+        if (host.Resources().HasKey(presenterStyleKey))
         {
-            newTabFlyout.MenuFlyoutPresenterStyle(button.Resources().Lookup(presenterStyleKey).as<WUX::Style>());
+            newTabFlyout.MenuFlyoutPresenterStyle(host.Resources().Lookup(presenterStyleKey).as<WUX::Style>());
         }
 
         // Create profile entries from the NewTabMenu configuration using a
@@ -291,9 +297,13 @@ namespace winrt::TerminalApp::implementation
             newTabFlyout.Items().Append(quickJump);
             const auto quickJumpChord = actionMap.GetKeyBindingForAction(L"Terminal.QuickJump");
             const auto quickJumpKey = KeyChordSerialization::ToString(quickJumpChord);
-            WorkspaceQuickJumpKey().Text(quickJumpKey);
-            WorkspaceQuickJumpKeycap().Visibility(!quickJumpKey.empty() && _workspaceSurfaceTabBar.ActualWidth() >= 520 ? Visibility::Visible : Visibility::Collapsed);
-            ToolTipService::SetToolTip(WorkspaceQuickJumpButton(), box_value(quickJump.Text() + L"  " + quickJumpKey));
+            if (_workspaceQuickJumpButton)
+            {
+                const auto tooltipText = quickJumpKey.empty() ?
+                                             quickJump.Text() :
+                                             winrt::hstring{ quickJump.Text() + L"  " + quickJumpKey };
+                ToolTipService::SetToolTip(_workspaceQuickJumpButton, box_value(tooltipText));
+            }
             if (quickJumpChord)
             {
                 _SetAcceleratorForMenuItem(quickJump, quickJumpChord);
@@ -377,7 +387,7 @@ namespace winrt::TerminalApp::implementation
                     TelemetryPrivacyDataTag(PDT_ProductAndServiceUsage));
             }
         });
-        button.Flyout(newTabFlyout);
+        return newTabFlyout;
     }
 
     // Method Description:
@@ -672,8 +682,17 @@ namespace winrt::TerminalApp::implementation
     // Shows the dropdown flyout.
     void TerminalPage::_OpenNewTabDropdown()
     {
-        const auto button = _SidebarController().Enabled ? _workspaceNewTabButton : _newTabButton;
-        button.Flyout().ShowAt(button);
+        if (_SidebarController().Enabled)
+        {
+            if (_workspaceNewTabDropdownButton && _workspaceNewTabDropdownButton.Flyout())
+            {
+                _workspaceNewTabDropdownButton.Flyout().ShowAt(_workspaceNewTabDropdownButton);
+            }
+        }
+        else if (_newTabButton && _newTabButton.Flyout())
+        {
+            _newTabButton.Flyout().ShowAt(_newTabButton);
+        }
     }
 
     void TerminalPage::_OpenNewTerminalViaDropdown(const NewTerminalArgs newTerminalArgs)
